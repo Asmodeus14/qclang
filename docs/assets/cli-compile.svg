@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="781" height="408" viewBox="0 0 781 408" role="img" aria-label="qclang qclang compile examples/bell.qc --show">
+<svg xmlns="http://www.w3.org/2000/svg" width="652" height="408" viewBox="0 0 652 408" role="img" aria-label="qclang qclang compile examples/bell.qc --show">
 <title>qclang compile examples/bell.qc --show</title>
-<rect width="781" height="408" rx="10" fill="#1e2229"/>
-<path d="M0,10 a10,10 0 0 1 10,-10 h761 a10,10 0 0 1 10,10 v18 h-781 z" fill="#2b313a"/>
+<rect width="652" height="408" rx="10" fill="#1e2229"/>
+<path d="M0,10 a10,10 0 0 1 10,-10 h632 a10,10 0 0 1 10,10 v18 h-652 z" fill="#2b313a"/>
 <circle cx="18" cy="14" r="5" fill="#ff5f57"/><circle cx="36" cy="14" r="5" fill="#febc2e"/><circle cx="54" cy="14" r="5" fill="#28c840"/>
 <text x="74" y="18" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="12" fill="#9aa4b2">qclang compile examples/bell.qc --show</text>
 <text x="16" y="44" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#8fd18f" font-weight="bold">$ </tspan><tspan fill="#d7dde5" font-weight="bold">qclang compile examples/bell.qc --show</tspan></text>
@@ -20,5 +20,5 @@
 <text x="16" y="296" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5"> 11 | measure q[1] -&gt; c[1];</tspan></text>
 <text x="16" y="314" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">----------------------</tspan></text>
 <text x="16" y="350" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#8fd18f" font-weight="bold">[OK]</tspan><tspan fill="#d7dde5"> All files compiled successfully.</tspan></text>
-<text x="16" y="394" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="10.5" fill="#7f8794">exit status 0 · Captured from qclang 0.2.2 (commit b0b2126 + uncommitted changes) on Windows 11 by script/docs/capture_cli.py</text>
+<text x="16" y="394" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="10.5" fill="#7f8794">exit status 0 · Captured from qclang 0.2.2 (commit 3edd7e7) on Windows 11 by script/docs/capture_cli.py</text>
 </svg>

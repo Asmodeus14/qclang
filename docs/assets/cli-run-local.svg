@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="781" height="570" viewBox="0 0 781 570" role="img" aria-label="qclang qclang run examples/bell.qc --provider local --shots 1000">
+<svg xmlns="http://www.w3.org/2000/svg" width="652" height="570" viewBox="0 0 652 570" role="img" aria-label="qclang qclang run examples/bell.qc --provider local --shots 1000">
 <title>qclang run examples/bell.qc --provider local --shots 1000</title>
-<rect width="781" height="570" rx="10" fill="#1e2229"/>
-<path d="M0,10 a10,10 0 0 1 10,-10 h761 a10,10 0 0 1 10,10 v18 h-781 z" fill="#2b313a"/>
+<rect width="652" height="570" rx="10" fill="#1e2229"/>
+<path d="M0,10 a10,10 0 0 1 10,-10 h632 a10,10 0 0 1 10,10 v18 h-652 z" fill="#2b313a"/>
 <circle cx="18" cy="14" r="5" fill="#ff5f57"/><circle cx="36" cy="14" r="5" fill="#febc2e"/><circle cx="54" cy="14" r="5" fill="#28c840"/>
 <text x="74" y="18" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="12" fill="#9aa4b2">qclang run examples/bell.qc --provider local --shots 1000</text>
 <text x="16" y="44" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#8fd18f" font-weight="bold">$ </tspan><tspan fill="#d7dde5" font-weight="bold">qclang run examples/bell.qc --provider local --shots 1000</tspan></text>
@@ -23,9 +23,9 @@
 <text x="16" y="368" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">Backend        : qclang-statevector</tspan></text>
 <text x="16" y="386" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">Status         : DONE</tspan></text>
 <text x="16" y="422" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">bits    count    prob   (bit order: c[n-1] ... c[0])</tspan></text>
-<text x="16" y="440" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">11        522   0.522   </tspan><tspan fill="#56d4dd">█████████████████████</tspan></text>
-<text x="16" y="458" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">00        478   0.478   </tspan><tspan fill="#56d4dd">███████████████████</tspan></text>
+<text x="16" y="440" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">00        502   0.502   </tspan><tspan fill="#56d4dd">████████████████████</tspan></text>
+<text x="16" y="458" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">11        498   0.498   </tspan><tspan fill="#56d4dd">████████████████████</tspan></text>
 <text x="16" y="476" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#8fd18f" font-weight="bold">[OK]</tspan><tspan fill="#d7dde5"> Result written to examples/bell.counts.json</tspan></text>
 <text x="16" y="512" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#8fd18f" font-weight="bold">[OK]</tspan><tspan fill="#d7dde5"> Output written to examples/bell.qasm</tspan></text>
-<text x="16" y="556" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="10.5" fill="#7f8794">exit status 0 · Captured from qclang 0.2.2 (commit b0b2126 + uncommitted changes) on Windows 11 by script/docs/capture_cli.py</text>
+<text x="16" y="556" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="10.5" fill="#7f8794">exit status 0 · Captured from qclang 0.2.2 (commit 3edd7e7) on Windows 11 by script/docs/capture_cli.py</text>
 </svg>
