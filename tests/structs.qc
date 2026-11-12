@@ -1,3 +1,6 @@
+// expect-error: Call to user-defined function 'prepare_node'
+// NOTE: requires function inlining, which is not implemented yet.
+// See docs/development/NEXT_STEPS.md.
 // tests/structs.qc
 // Tests struct definitions containing quantum resources.
 

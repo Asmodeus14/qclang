@@ -1,3 +1,8 @@
+// expect-error: Use of moved quantum value 'bob'
+// NOTE: as written, this program violates QCLang's affine rules: `bob` is moved
+// into `teleport(...)` and then measured in `main`. It also needs function
+// inlining and classical feed-forward (if (m == 1) X(bob)), which the
+// OpenQASM 2.0 backend does not support yet. See docs/development/NEXT_STEPS.md.
 // tests/teleport.qc
 // Implements the Quantum Teleportation Protocol.
 
