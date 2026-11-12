@@ -62,6 +62,9 @@ pub struct QirBuilder {
     /// (e.g. a `return` inside a measurement-dependent `if`). Quantum
     /// operations after that point cannot be emitted unconditionally.
     divergence: Option<String>,
+    /// Source location of the construct currently being lowered; attached to
+    /// every emitted op so later diagnostics can point at the source.
+    loc: SourceLoc,
 }
 
 impl Default for QirBuilder {
@@ -79,6 +82,7 @@ impl QirBuilder {
             warnings: Vec::new(),
             iterations: 0,
             divergence: None,
+            loc: SourceLoc::new(0, 0),
         }
     }
 
@@ -187,11 +191,45 @@ impl QirBuilder {
 
     // ------------------------------------------------------------- statements
 
+    /// Append `op` to the current block, tagged with the current source location.
+    fn emit(&self, func: &mut QirFunction, op: QirOp) {
+        func.add_op_at(op, self.loc);
+    }
+
+    /// Record source-level names (`a`, `q[1]`, `p.x`) for the qubits in `value`.
+    fn name_qubits(name: &str, value: &Val, func: &mut QirFunction) {
+        match value {
+            Val::Qubit(q) => {
+                func.qubit_names
+                    .entry(*q)
+                    .or_insert_with(|| name.to_string());
+            }
+            Val::Array(items) => {
+                for (i, v) in items.iter().enumerate() {
+                    Self::name_qubits(&format!("{}[{}]", name, i), v, func);
+                }
+            }
+            Val::Tuple(items) => {
+                for (i, v) in items.iter().enumerate() {
+                    Self::name_qubits(&format!("{}.{}", name, i), v, func);
+                }
+            }
+            Val::Struct(fields) => {
+                for (f, v) in fields {
+                    Self::name_qubits(&format!("{}.{}", name, f), v, func);
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn lower_stmt(&mut self, stmt: &Stmt, func: &mut QirFunction) -> Lower<Flow> {
         let line = stmt.span().line;
+        self.loc = SourceLoc::new(line, stmt.span().column);
         match stmt {
             Stmt::Let(name, ty, expr, _, _) => {
                 let value = self.lower_let(ty, expr, line, func)?;
+                Self::name_qubits(name, &value, func);
                 self.bind(name, value);
                 Ok(Flow::Normal)
             }
@@ -402,19 +440,25 @@ impl QirBuilder {
 
     fn alloc_qubit(&mut self, one: bool, func: &mut QirFunction) -> QubitId {
         let qubit = func.allocate_qubit();
-        func.add_op(QirOp::AllocQubit {
-            qubit,
-            init_state: Some(if one { BitState::One } else { BitState::Zero }),
-        });
+        self.emit(
+            func,
+            QirOp::AllocQubit {
+                qubit,
+                init_state: Some(if one { BitState::One } else { BitState::Zero }),
+            },
+        );
         qubit
     }
 
     fn alloc_cbit(&mut self, func: &mut QirFunction) -> CbitId {
         let cbit = func.allocate_cbit();
-        func.add_op(QirOp::AllocCbit {
-            cbit,
-            init_value: Some(0),
-        });
+        self.emit(
+            func,
+            QirOp::AllocCbit {
+                cbit,
+                init_value: Some(0),
+            },
+        );
         cbit
     }
 
@@ -434,7 +478,8 @@ impl QirBuilder {
                 if let Val::Cbit(slot) = self.eval_place(target, func)?.current {
                     let qubit = self.qubit_operand(arg, line, func)?;
                     self.check_unconditional(line)?;
-                    func.add_op(QirOp::Measure { qubit, cbit: slot });
+                    self.loc = SourceLoc::new(rhs.span().line, rhs.span().column);
+                    self.emit(func, QirOp::Measure { qubit, cbit: slot });
                     return Ok(Val::Cbit(slot));
                 }
             }
@@ -589,11 +634,14 @@ impl QirBuilder {
             Expr::Measure(arg, _) => {
                 let qubit = self.qubit_operand(arg, line, func)?;
                 self.check_unconditional(line)?;
+                self.loc = SourceLoc::new(line, expr.span().column);
                 let cbit = self.alloc_cbit(func);
-                func.add_op(QirOp::Measure { qubit, cbit });
+                self.emit(func, QirOp::Measure { qubit, cbit });
                 Ok(Val::Cbit(cbit))
             }
-            Expr::GateApply(gate, args, _) => self.lower_gate(gate, args, line, func),
+            Expr::GateApply(gate, args, span) => {
+                self.lower_gate(gate, args, SourceLoc::new(span.line, span.column), func)
+            }
             Expr::Index(base, index, _) => {
                 let base = self.eval(base, func)?;
                 let idx = self.const_int(index, func, "an index")?;
@@ -724,9 +772,10 @@ impl QirBuilder {
         &mut self,
         gate: &AstGate,
         args: &[Expr],
-        line: usize,
+        loc: SourceLoc,
         func: &mut QirFunction,
     ) -> Lower<Val> {
+        let line = loc.line;
         let angle = match gate {
             AstGate::RX(a) | AstGate::RY(a) | AstGate::RZ(a) => match self.eval(a, func)? {
                 Val::Int(i) => Some(i as f64),
@@ -751,6 +800,9 @@ impl QirBuilder {
             operands.push(self.eval(arg, func)?);
         }
 
+        // Operand evaluation may have moved `self.loc`; tag the gate with its own position.
+        self.loc = loc;
+
         // Single-qubit gate on a whole register: apply it to every element.
         if operands.len() == 1 {
             if let Val::Array(items) = &operands[0] {
@@ -771,11 +823,14 @@ impl QirBuilder {
                 }
                 self.check_unconditional(line)?;
                 for q in &qubits {
-                    func.add_op(QirOp::ApplyGate {
-                        gate: qir_gate.clone(),
-                        args: vec![QirValue::Qubit(*q)],
-                        result: None,
-                    });
+                    self.emit(
+                        func,
+                        QirOp::ApplyGate {
+                            gate: qir_gate.clone(),
+                            args: vec![QirValue::Qubit(*q)],
+                            result: None,
+                        },
+                    );
                 }
                 return Ok(operands.remove(0));
             }
@@ -819,11 +874,14 @@ impl QirBuilder {
         }
 
         self.check_unconditional(line)?;
-        func.add_op(QirOp::ApplyGate {
-            gate: qir_gate,
-            args: qubits.iter().map(|q| QirValue::Qubit(*q)).collect(),
-            result: None,
-        });
+        self.emit(
+            func,
+            QirOp::ApplyGate {
+                gate: qir_gate,
+                args: qubits.iter().map(|q| QirValue::Qubit(*q)).collect(),
+                result: None,
+            },
+        );
         Ok(Val::Qubit(qubits[0]))
     }
 }

@@ -5,7 +5,7 @@
 // qubit id, it can check the affine rules *exactly*, including uses that the
 // AST-level ownership checker cannot resolve (e.g. `measure(q[i])` in a loop).
 use super::*;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 pub struct QirAnalyzer {
     errors: Vec<String>,
@@ -87,14 +87,26 @@ impl QirAnalyzer {
 
         let mut allocated: HashSet<QubitId> = HashSet::new();
         let mut cbits: HashSet<CbitId> = HashSet::new();
-        let mut measured: HashSet<QubitId> = HashSet::new();
+        // qubit -> where it was measured
+        let mut measured: HashMap<QubitId, Option<SourceLoc>> = HashMap::new();
+        let name = |q: &QubitId| func.describe_qubit(*q);
+        let at = |loc: Option<SourceLoc>| match loc {
+            Some(l) => format!(" (measured at line {})", l),
+            None => String::new(),
+        };
 
-        for op in &block.ops {
+        for (i, op) in block.ops.iter().enumerate() {
+            let loc = block.loc(i);
+            let mut error = |message: String| {
+                self.errors.push(match loc {
+                    Some(l) => format!("line {}: {}", l, message),
+                    None => message,
+                })
+            };
             match op {
                 QirOp::AllocQubit { qubit, .. } => {
                     if !allocated.insert(*qubit) {
-                        self.errors
-                            .push(format!("Qubit {} is allocated twice", qubit));
+                        error(format!("Qubit {} is allocated twice", name(qubit)));
                     }
                 }
                 QirOp::AllocCbit { cbit, .. } => {
@@ -104,27 +116,34 @@ impl QirAnalyzer {
                     let mut seen = HashSet::new();
                     for arg in args {
                         let QirValue::Qubit(q) = arg else {
-                            self.errors
-                                .push(format!("Gate {:?} has a non-qubit operand {:?}", gate, arg));
+                            error(format!("Gate {:?} has a non-qubit operand {:?}", gate, arg));
                             continue;
                         };
                         if !allocated.contains(q) {
-                            self.errors
-                                .push(format!("Gate {:?} uses unallocated qubit {}", gate, q));
+                            error(format!(
+                                "Gate {:?} uses unallocated qubit {}",
+                                gate,
+                                name(q)
+                            ));
                         }
-                        if measured.contains(q) {
-                            self.errors.push(format!(
-                                "Qubit {} is used by gate {:?} after it was measured",
-                                q, gate
+                        if let Some(m) = measured.get(q) {
+                            error(format!(
+                                "Qubit {} is used by gate {:?} after it was measured{}",
+                                name(q),
+                                gate,
+                                at(*m)
                             ));
                         }
                         if !seen.insert(*q) {
-                            self.errors
-                                .push(format!("Gate {:?} names qubit {} more than once", gate, q));
+                            error(format!(
+                                "Gate {:?} names qubit {} more than once",
+                                gate,
+                                name(q)
+                            ));
                         }
                     }
                     if args.len() != gate.arity() {
-                        self.errors.push(format!(
+                        error(format!(
                             "Gate {:?} expects {} operand(s), got {}",
                             gate,
                             gate.arity(),
@@ -134,18 +153,22 @@ impl QirAnalyzer {
                 }
                 QirOp::Measure { qubit, cbit } => {
                     if !allocated.contains(qubit) {
-                        self.errors
-                            .push(format!("Measurement of unallocated qubit {}", qubit));
+                        error(format!("Measurement of unallocated qubit {}", name(qubit)));
                     }
                     if !cbits.contains(cbit) {
-                        self.errors.push(format!(
+                        error(format!(
                             "Measurement into unallocated classical bit {}",
                             cbit
                         ));
                     }
-                    if !measured.insert(*qubit) {
-                        self.errors
-                            .push(format!("Qubit {} is measured more than once", qubit));
+                    if let Some(m) = measured.get(qubit) {
+                        error(format!(
+                            "Qubit {} is measured more than once{}",
+                            name(qubit),
+                            at(*m).replace("measured at", "first measured at")
+                        ));
+                    } else {
+                        measured.insert(*qubit, loc);
                     }
                 }
                 QirOp::Reset { qubit } => {

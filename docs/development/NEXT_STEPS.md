@@ -4,7 +4,7 @@ These eight tasks follow the stabilisation pass, in dependency order. Each is sm
 
 | # | Task | Roadmap | Depends on | Size |
 |---|---|---|---|---|
-| 1 | Carry source spans into the IR | IM-1 | — | M |
+| 1 | ~~Carry source spans into the IR~~ **done** | IM-1 | — | M |
 | 2 | Prune unused IR operations; rename `qir/` to avoid confusion with QIR-Alliance QIR | IM-3 | — | S |
 | 3 | Named quantum and classical registers in OpenQASM output | ST-1 | 1 | M |
 | 4 | Function inlining with ownership transfer and a recursion check | ST-2 | 1 | M |
@@ -13,7 +13,11 @@ These eight tasks follow the stabilisation pass, in dependency order. Each is sm
 | 7 | Stable textual IR and IR-level golden tests | ST-5 | 1, 2 | M |
 | 8 | Commutation-aware gate cancellation on a circuit DAG | MT-1 | 5, 7 | L |
 
-## 1. Spans in the IR
+## 1. Spans in the IR (done)
+
+Implemented as `QirBlock::locs` (one `Option<SourceLoc>` per op, kept in sync by `add_op_at`/`retain_ops`/`remove_ops`) and `QirFunction::qubit_names`. The verifier now reports, for example, `IR verification error at line 5:19: Qubit q[1] (q1) is measured more than once (first measured at line 4:42)`. Still open: parser `Span::start/end` count tokens rather than bytes, and lowering errors report only the line.
+
+Original plan:
 * Add an optional span to every `QirOp` (a parallel `Vec<Span>` in `QirBlock` keeps the op enum small).
 * Make parser spans real byte ranges: today `Span::start/end` count tokens.
 * **Done when:** `qclang compile` on `compiler/tests/ui/fail/unrolled_double_measure.qc` prints `line 5` in the IR verification error, and `tests/affine.rs` asserts it.

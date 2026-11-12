@@ -10,7 +10,9 @@ pub use analysis::QirAnalyzer;
 pub use builder::QirBuilder;
 pub use operations::{QirGate, QirOp};
 pub use optimizer::QirOptimizer;
-pub use types::{BitState, BlockId, CbitId, QirParam, QirType, QirValue, QubitId, TempId};
+pub use types::{
+    BitState, BlockId, CbitId, QirParam, QirType, QirValue, QubitId, SourceLoc, TempId,
+};
 
 use std::collections::{HashMap, HashSet};
 
@@ -36,12 +38,17 @@ pub struct QirFunction {
     pub next_qubit_id: usize,
     pub next_cbit_id: usize,
     pub next_temp_id: usize,
+    /// Source-level name of each qubit (e.g. `q[1]`, `a`), for diagnostics.
+    pub qubit_names: HashMap<QubitId, String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct QirBlock {
     pub id: BlockId,
     pub ops: Vec<QirOp>,
+    /// Source location of each op (`locs[i]` belongs to `ops[i]`); `None` for
+    /// compiler-generated ops. Use the `QirBlock` methods to keep both in sync.
+    pub locs: Vec<Option<SourceLoc>>,
     pub predecessors: Vec<BlockId>,
     pub successors: Vec<BlockId>,
     pub live_qubits: HashSet<QubitId>,
@@ -226,6 +233,7 @@ impl QirFunction {
             QirBlock {
                 id: entry_block,
                 ops: Vec::new(),
+                locs: Vec::new(),
                 predecessors: Vec::new(),
                 successors: Vec::new(),
                 live_qubits: HashSet::new(),
@@ -244,6 +252,7 @@ impl QirFunction {
             next_qubit_id: 0,
             next_cbit_id: 0,
             next_temp_id: 0,
+            qubit_names: HashMap::new(),
         }
     }
 
@@ -256,6 +265,7 @@ impl QirFunction {
             QirBlock {
                 id,
                 ops: Vec::new(),
+                locs: Vec::new(),
                 predecessors: Vec::new(),
                 successors: Vec::new(),
                 live_qubits: HashSet::new(),
@@ -275,8 +285,20 @@ impl QirFunction {
     }
 
     pub fn add_op(&mut self, op: QirOp) {
-        let block = self.get_current_block_mut();
-        block.ops.push(op);
+        self.get_current_block_mut().add_op(op);
+    }
+
+    /// Append an op that originates from `loc` in the source.
+    pub fn add_op_at(&mut self, op: QirOp, loc: SourceLoc) {
+        self.get_current_block_mut().add_op_at(op, Some(loc));
+    }
+
+    /// Human-readable description of a qubit: `q[1] (q1)` or just `q1`.
+    pub fn describe_qubit(&self, qubit: QubitId) -> String {
+        match self.qubit_names.get(&qubit) {
+            Some(name) => format!("{} ({})", name, qubit),
+            None => qubit.to_string(),
+        }
     }
 
     pub fn add_jump(&mut self, target: BlockId) {
@@ -347,7 +369,41 @@ impl QirFunction {
 
 impl QirBlock {
     pub fn add_op(&mut self, op: QirOp) {
+        self.add_op_at(op, None);
+    }
+
+    pub fn add_op_at(&mut self, op: QirOp, loc: Option<SourceLoc>) {
         self.ops.push(op);
+        self.locs.push(loc);
+    }
+
+    /// Source location of op `i`, if known.
+    pub fn loc(&self, i: usize) -> Option<SourceLoc> {
+        self.locs.get(i).copied().flatten()
+    }
+
+    /// Keep only the ops for which `keep` returns true (and their locations).
+    pub fn retain_ops(&mut self, mut keep: impl FnMut(&QirOp) -> bool) {
+        let mask: Vec<bool> = self.ops.iter().map(&mut keep).collect();
+        let mut i = 0;
+        self.ops.retain(|_| {
+            i += 1;
+            mask[i - 1]
+        });
+        self.locs.resize(mask.len(), None);
+        let mut j = 0;
+        self.locs.retain(|_| {
+            j += 1;
+            mask[j - 1]
+        });
+    }
+
+    /// Remove ops `range` (and their locations).
+    pub fn remove_ops(&mut self, range: std::ops::Range<usize>) {
+        self.ops.drain(range.clone());
+        if self.locs.len() >= range.end {
+            self.locs.drain(range);
+        }
     }
 
     pub fn add_live_qubit(&mut self, qubit: QubitId) {

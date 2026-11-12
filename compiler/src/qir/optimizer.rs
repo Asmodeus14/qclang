@@ -91,7 +91,7 @@ impl QirOptimizer {
         }
 
         for block in func.blocks.values_mut() {
-            block.ops.retain(|op| match op {
+            block.retain_ops(|op| match op {
                 QirOp::ApplyGate { args, .. } => {
                     let qubits = qubits_of(args);
                     qubits.is_empty() || qubits.iter().any(|q| live.contains(q))
@@ -119,7 +119,7 @@ impl QirOptimizer {
                     _ => false,
                 };
                 if cancels {
-                    block.ops.drain(i..i + 2);
+                    block.remove_ops(i..i + 2);
                     // Re-examine the pair that has just become adjacent.
                     i = i.saturating_sub(1);
                 } else {

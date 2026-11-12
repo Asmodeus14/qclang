@@ -205,7 +205,7 @@ fn indexed_measurement_in_loop_is_allowed() {
 
 #[test]
 fn repeated_indexed_measurement_caught_by_ir_verifier() {
-    err(
+    let errors = err(
         &main_with(
             "qreg q[2] = |00>;
              for i in range(0, 2) { let a: cbit = measure(q[i]); }
@@ -213,12 +213,24 @@ fn repeated_indexed_measurement_caught_by_ir_verifier() {
         ),
         "measured more than once",
     );
+    // IR-level diagnostics carry the source location and the source name.
+    assert_eq!(
+        errors[0],
+        "IR verification error at line 4:51: Qubit q[0] (q0) is measured more than once (first measured at line 3:51)"
+    );
 }
 
 #[test]
 fn gate_after_indexed_measurement_caught_by_ir_verifier() {
-    err(
-        &main_with("qreg q[2] = |00>; for i in range(0, 2) { let a: cbit = measure(q[i]); } let k: int = 0; H(q[k]);"),
-        "after it was measured",
+    let stmts = "qreg q[2] = |00>; for i in range(0, 2) { let a: cbit = measure(q[i]); } let k: int = 0; H(q[k]);";
+    let errors = err(&main_with(stmts), "after it was measured");
+    let h_col = stmts.find("H(q[k])").unwrap() + 1;
+    let m_col = stmts.find("measure").unwrap() + 1;
+    assert_eq!(
+        errors[0],
+        format!(
+            "IR verification error at line 2:{}: Qubit q[0] (q0) is used by gate H after it was measured (measured at line 2:{})",
+            h_col, m_col
+        )
     );
 }

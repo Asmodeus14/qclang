@@ -282,3 +282,58 @@ fn statistics_and_depth() {
     let s = stats("qubit a = |1>;");
     assert_eq!((s.gates, s.depth), (1, 1));
 }
+
+#[test]
+fn ir_ops_carry_source_locations() {
+    let src = "fn main() -> int {\n    qubit a = |0>;\n    H(a);\n    let r: cbit = measure(a);\n    return 0;\n}\n";
+    let res = Compiler::compile_with_stats(src, false).unwrap();
+    let f = &res.ir.functions[0];
+    let block = &f.blocks[&f.entry_block];
+    assert_eq!(block.locs.len(), block.ops.len());
+    let loc_of = |pred: &dyn Fn(&QirOp) -> bool| {
+        let i = block.ops.iter().position(pred).unwrap();
+        block.loc(i).map(|l| (l.line, l.column))
+    };
+    assert_eq!(
+        loc_of(&|op| matches!(op, QirOp::AllocQubit { .. })),
+        Some((2, 5))
+    );
+    assert_eq!(
+        loc_of(&|op| matches!(op, QirOp::ApplyGate { .. })),
+        Some((3, 5))
+    );
+    assert_eq!(
+        loc_of(&|op| matches!(op, QirOp::Measure { .. })),
+        Some((4, 19))
+    );
+    assert_eq!(f.describe_qubit(qclang_compiler::qir::QubitId(0)), "a (q0)");
+}
+
+#[test]
+fn optimizer_keeps_locations_in_sync() {
+    let src = main_with("qreg q[2] = |00>; qubit s = |0>; H(q[0]); X(q[0]); X(q[0]); H(q[0]); X(s); H(q[1]); let r: cbit = measure(q[1]);");
+    let res = Compiler::compile_with_stats(&src, true).unwrap();
+    let f = &res.ir.functions[0];
+    let block = &f.blocks[&f.entry_block];
+    assert_eq!(block.locs.len(), block.ops.len());
+    // the surviving H(q[1]) still points at its own source position
+    let i = block
+        .ops
+        .iter()
+        .position(|op| matches!(op, QirOp::ApplyGate { .. }))
+        .unwrap();
+    let col = src.lines().nth(1).unwrap().find("H(q[1])").unwrap() + 1;
+    assert_eq!(block.loc(i).map(|l| (l.line, l.column)), Some((2, col)));
+}
+
+#[test]
+fn register_elements_are_named() {
+    let res =
+        Compiler::compile_with_stats(&main_with("qreg data[2] = |00>; qubit anc = |1>;"), false)
+            .unwrap();
+    let f = &res.ir.functions[0];
+    let names: Vec<String> = (0..3)
+        .map(|i| f.describe_qubit(qclang_compiler::qir::QubitId(i)))
+        .collect();
+    assert_eq!(names, vec!["data[0] (q0)", "data[1] (q1)", "anc (q2)"]);
+}

@@ -7,7 +7,7 @@
 ```text
 QirModule { name, functions: [QirFunction], ... }
 QirFunction { name, return_type, entry_block, blocks: {BlockId -> QirBlock} }
-QirBlock { ops: [QirOp], ... }
+QirBlock { ops: [QirOp], locs: [Option<SourceLoc>], ... }   // locs[i] = source line:column of ops[i]
 ```
 
 After lowering, a module contains exactly **one function (`main`) with one block**. All classical computation has already been evaluated (see [Classical control flow](../language/classical-control-flow.md)).
@@ -25,6 +25,10 @@ After lowering, a module contains exactly **one function (`main`) with one block
 Gates: `H X Y Z S Sdg T Tdg RX(θ) RY(θ) RZ(θ) U3 CNOT SWAP Toffoli`. The front end currently produces `H X Y Z S T RX RY RZ CNOT SWAP`.
 
 `QirOp` also defines classical, memory, struct, array and control-flow operations (`BinaryOp`, `Load`, `Phi`, `Branch`, …). **The builder does not produce them**, the verifier rejects them, and the emitter cannot express them. They are vocabulary reserved for a future IR with run-time classical control. See the IR evolution phase in the [roadmap](../development/ROADMAP.md).
+
+## Source locations
+
+Every op the builder emits is tagged with the `line:column` of the construct it came from (`QirBlock::locs`), and `QirFunction::qubit_names` maps each qubit id to its source name (`q[1]`, `anc`, `p.a`). The optimizer keeps `locs` in sync when it removes ops. The verifier uses both to report errors such as `at line 5:19: Qubit q[1] (q1) is measured more than once (first measured at line 4:42)`.
 
 ## Identity of qubits and bits
 

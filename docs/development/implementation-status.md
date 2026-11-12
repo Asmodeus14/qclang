@@ -16,7 +16,7 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | Type checking (conditions, calls, returns, gates) | Implemented | `semantics/analyzer.rs` | `tests/semantics.rs`, `tests/ui` | |
 | Definite-return analysis | Implemented | `analyzer.rs` | `tests/semantics.rs` | conservative (ignores loops) |
 | Affine: no cloning (moves) | Implemented | `semantics/ownership_checker.rs` | `tests/affine.rs` | moves through computed indices are not tracked |
-| Affine: measurement consumes | Implemented | ownership checker + `qir/analysis.rs` | `tests/affine.rs` | IR-level errors name IR qubits, not source lines |
+| Affine: measurement consumes | Implemented | ownership checker + `qir/analysis.rs` | `tests/affine.rs` | |
 | Affine: distinct gate operands | Implemented | ownership checker + builder + verifier | `tests/affine.rs` | |
 | Affine: branch join | Implemented | ownership checker | `tests/affine.rs` | flow-insensitive: does not evaluate constant conditions |
 | Affine: loops | Implemented | ownership checker + verifier | `tests/affine.rs` | rejects consuming outer values even in 1-iteration loops |
@@ -41,7 +41,7 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | Internal IR with explicit qubit/cbit ids | Implemented | `qir/` | `tests/lowering.rs` | single block; classical/control-flow ops defined but unused |
 | IR text dump (`-f qir`) | Implemented | `qir/mod.rs::to_text` | `tests/lowering.rs`, `tests/cli.rs` | no parser; format not stable |
 | IR verifier | Implemented | `qir/analysis.rs` | `tests/affine.rs`, `tests/ui` | straight-line IR only |
-| Source spans in IR | Planned | — | — | |
+| Source locations in IR (line:column per op, qubit source names) | Implemented | `qir/mod.rs` (`QirBlock::locs`, `QirFunction::qubit_names`) | `tests/lowering.rs`, `tests/affine.rs` | parser `Span::start/end` still count tokens, not bytes; lowering errors report the line only |
 | QIR-Alliance (LLVM) QIR import/export | Not implemented | — | — | the `qir/` module is unrelated |
 
 ## Optimizer

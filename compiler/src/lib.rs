@@ -161,7 +161,7 @@ impl Compiler {
             return Err(verifier
                 .get_errors()
                 .iter()
-                .map(|e| format!("IR verification error: {}", e))
+                .map(|e| verification_error("IR verification error", e))
                 .collect());
         }
 
@@ -172,7 +172,7 @@ impl Compiler {
                 return Err(verifier
                     .get_errors()
                     .iter()
-                    .map(|e| format!("IR verification error after optimization: {}", e))
+                    .map(|e| verification_error("IR verification error after optimization", e))
                     .collect());
             }
         }
@@ -207,6 +207,15 @@ impl Compiler {
             Ok(res) => (Ok(res.qasm), res.stats),
             Err(e) => (Err(e), CompileStats::default()),
         }
+    }
+}
+
+/// Format a verifier message, which may start with a `line L:C:` location.
+fn verification_error(prefix: &str, message: &str) -> String {
+    if message.starts_with("line ") {
+        format!("{} at {}", prefix, message)
+    } else {
+        format!("{}: {}", prefix, message)
     }
 }
 
