@@ -1,0 +1,84 @@
+# Testing
+
+All Rust tests live in `compiler/tests/` and run with:
+
+```bash
+cd compiler
+cargo test
+```
+
+## Suites
+
+| File | What it covers | Tests |
+|---|---|---|
+| `lexer.rs` | tokens, positions (incl. CRLF, non-ASCII columns), lexical errors | 15 |
+| `parser.rs` | precedence, associativity, declarations, control flow, recovery, EOF | 16 |
+| `semantics.rs` | types, scopes, mutability, calls, returns, gates, measure | 31 |
+| `affine.rs` | every ownership rule, valid and invalid; IR-verifier cases | 21 |
+| `lowering.rs` | compile-time evaluation, unrolling, rejection of unsupported constructs, IR shape, stats/depth | 28 |
+| `optimizer.rs` | pass behaviour + randomized statevector equivalence (2 × 200 circuits) | 11 |
+| `golden.rs` | `examples/*.qc` and `tests/golden/*.qc` vs. checked-in `.qasm`; structural QASM checks | 3 |
+| `ui.rs` | `tests/ui/fail/*.qc` and `examples/invalid/*.qc` must fail with the expected error | 2 (24 programs) |
+| `cli.rs` | the real `qclang` binary: exit codes, formats, `check`, `run`, `test`, `info`, `capabilities` | 21 |
+
+Helpers are in `tests/common/`. `statevector.rs` is an **independent** simulator that parses emitted OpenQASM text. It deliberately shares no code with the compiler.
+
+## Golden files
+
+* `examples/*.qc` → `examples/*.qasm` (compiled without `-O`)
+* `compiler/tests/golden/*.qc` → `*.qasm`; a `.O.qc` suffix compiles with `-O`
+
+After an intentional output change:
+
+```bash
+UPDATE_GOLDEN=1 cargo test --test golden
+git diff -- examples compiler/tests/golden    # review every change
+```
+
+## Expected-failure programs
+
+Each file in `compiler/tests/ui/fail/` (and `examples/invalid/`) starts with:
+
+```rust
+// expect-error: used after measurement
+```
+
+The test passes only if compilation fails with an error that contains that text. The CLI uses the same convention:
+
+```bash
+qclang test compiler/tests/ui/fail
+qclang test tests          # the original sample programs
+qclang test examples
+```
+
+## Adding a test for a bug fix
+
+1. Reproduce the bug with the smallest program.
+2. Add a test in the matching suite with a `// Regression:` comment that describes the old behaviour.
+3. For language features, add both a valid and an invalid example.
+4. Make sure the test fails without your fix.
+
+## Independent QASM validation
+
+`script/validate_qasm.py` uses Qiskit's OpenQASM 2.0 parser (`qiskit.qasm2.loads`, legacy `qelib1.inc`) to parse every checked-in `.qasm` file. It also compares the ideal statevectors of the Bell, GHZ and register-loop examples with analytic results.
+
+```bash
+python -m venv .venv
+.venv/bin/pip install qiskit          # .venv\Scripts\pip on Windows
+.venv/bin/python script/validate_qasm.py
+```
+
+Last recorded run (2026-11-12, Qiskit 2.6.2): 15 files parsed, 3 statevector checks, 0 failures. Qiskit is not a project dependency, and CI does not run this script.
+
+## Full quality gate
+
+```bash
+cd compiler
+cargo fmt --check
+cargo clippy --all-targets --all-features -- -D warnings
+cargo test
+cargo build --release
+cd ../runtime && cargo build
+```
+
+CI (`.github/workflows/ci.yml`) runs these on Linux and Windows, plus `qclang test` on `tests/`, `examples/` and `examples/invalid/`.

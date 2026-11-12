@@ -1,148 +1,149 @@
-<img width="849" height="383" alt="image" src="https://github.com/user-attachments/assets/fdf3d4da-0f6c-4186-9a69-a7a67f8a8ad0" />
+<img width="849" height="383" alt="QCLang banner" src="https://github.com/user-attachments/assets/fdf3d4da-0f6c-4186-9a69-a7a67f8a8ad0" />
 
-# ⚛️ QCLang
+# QCLang
 
-> **Schrödinger’s Companion** — a modern, type-safe quantum systems programming language.
+**A small, statically typed quantum programming language whose compiler enforces the no-cloning theorem at compile time and emits OpenQASM 2.0.**
 
 ![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)
-![Version](https://img.shields.io/badge/version-0.1.4-green.svg)
-![Status](https://img.shields.io/badge/status-active-success.svg)
+![Version](https://img.shields.io/badge/version-0.2.2-green.svg)
+![Target](https://img.shields.io/badge/target-OpenQASM%202.0-6b4fd8.svg)
 
-QCLang is a high-level programming language designed to bridge the gap between **classical systems programming** and **quantum circuit execution**.  
-It features a Rust-inspired syntax, a strict **affine type system** for quantum safety, and compilation to **OpenQASM 2.0**.
-
-```
-
-      /\_/\ 
-     ( o.o )      Q U A N T U M   C A T
-      > ^ <    Schrödinger’s Companion
-
-
-````
-
----
-
-## ✨ Features
-
-- **Hybrid Control Flow**  
-  Seamlessly mix classical logic (`if`, `for`, `while`) with quantum operations.
-
-- **Quantum Safety (Affine Types)**  
-  Compile-time enforcement of the *No-Cloning Theorem*:
-  - Prevents quantum variable reassignment  
-  - Prevents use-after-measurement
-
-- **Modern, Familiar Syntax**  
-  Strong typing, structs, tuples, and type aliases inspired by Rust.
-
-- **QIR & Optimizing Backend**  
-  Generates optimized **OpenQASM 2.0** (QIR phase in progress).
-
-- **Detailed Diagnostics**  
-  Helpful compile-time errors with actionable hints.
-
----
-
-## 🚀 Getting Started
-
-### Prerequisites
-- Rust (latest stable)
-- Cargo
-
-### Installation (from source)
-
-```bash
-git clone https://github.com/Asmodeus14/qclang.git
-cd qclang
-cargo install --path .
-````
-
----
-
-## 📦 Releases
-
-Prebuilt binaries and versioned releases are available for download.
-
-👉 **Download from GitHub Releases:**
-[https://github.com/Asmodeus14/qclang/releases](https://github.com/Asmodeus14/qclang/releases)
-
-Each release includes:
-
-* `qclang` CLI binary
-* Release notes
-* Supported platform details
-
-> This is the recommended way to install QCLang if you don’t want to build from source.
-
----
-
-## 🧪 Usage
-
-Compile a `.qc` file to OpenQASM:
-
-```bash
-qclang compile my_circuit.qc --show
-```
-
-Run syntax checks only:
-
-```bash
-qclang check my_circuit.qc
-```
-
----
-
-## 📖 Syntax Example
-
-### Bell State Preparation
+QCLang combines Rust-flavoured syntax with an **affine type discipline for qubits**: a qubit can be moved but never copied, and a measured qubit is consumed. The compiler checks this before any circuit is produced. Classical code such as loops, conditionals and arithmetic runs *at compile time*, and the result is a flat, verified quantum circuit.
 
 ```rust
 fn main() -> int {
-    // Initialize quantum register
-    qreg q[2] = |00>;
+    qubit q = |0>;
+    let r: cbit = measure(q);
+    X(q);                     // error: Qubit 'q' used after measurement (measured at line 3)
+    return 0;
+}
+```
 
-    // Apply gates (affine: no reassignment)
-    H(q[0]);
-    CNOT(q[0], q[1]);
+## Why it is interesting
 
-    // Measurement consumes the qubits
-    let r1: cbit = measure(q[0]);
-    let r2: cbit = measure(q[1]);
+* **Quantum safety in the type system.** Cloning a qubit, using it after measurement, measuring it twice, or passing the same qubit twice to one gate are all compile-time errors. Branches and loops are taken into account. See [Affine ownership](docs/language/affine-ownership.md).
+* **Two-layer checking.** An AST-level ownership checker gives source-located errors. An IR verifier then re-checks linearity *exactly* on the unrolled circuit, which catches cases such as `measure(q[i])` in two loops.
+* **Honest compilation.** Anything the OpenQASM 2.0 target cannot express faithfully (quantum operations conditioned on measurements, `qif`, calls that would need inlining) is rejected with an error that names the construct. Nothing is silently dropped.
+* **Verified optimizations.** `-O` performs inverse-gate cancellation and dead-qubit elimination. Both passes are tested for equivalence with an independent statevector simulator on randomized circuits.
+
+## Current status (v0.2.2)
+
+| Area | Status |
+|---|---|
+| Lexer, parser, type checker | Implemented |
+| Affine ownership checking | Implemented (AST + IR level) |
+| Compile-time evaluation, loop unrolling, constant `if` | Implemented |
+| OpenQASM 2.0 backend: `h x y z s t rx ry rz cx`, SWAP | Implemented; output validated with Qiskit's `qasm2` parser |
+| Optimizer (`-O`) | Implemented: 2 passes |
+| Local statevector simulator (`qclang run --simulate`) | Experimental |
+| User function calls, `qif`, measurement-conditioned gates | Rejected with an error (planned) |
+| OpenQASM 3, QIR-Alliance QIR, hardware execution | Not implemented |
+| `runtime/` crate | Placeholder (empty) |
+
+The full table is in [docs/development/implementation-status.md](docs/development/implementation-status.md).
+
+## Architecture
+
+<p align="center"><img src="docs/assets/compiler-pipeline.svg" alt="QCLang compilation pipeline" width="640"></p>
+
+"QIR" in the source tree (`compiler/src/qir/`) is QCLang's **own internal IR**. It is *not* the QIR Alliance / LLVM Quantum Intermediate Representation. See [Compiler architecture](docs/compiler/architecture.md).
+
+## Example: a Bell pair
+
+[`examples/bell.qc`](examples/bell.qc):
+
+```rust
+fn main() -> int {
+    qubit a = |0>;
+    qubit b = |0>;
+
+    H(a);        // a -> (|0> + |1>) / sqrt(2)
+    CNOT(a, b);  // entangle: (|00> + |11>) / sqrt(2)
+
+    let ra: cbit = measure(a);   // measurement consumes `a`
+    let rb: cbit = measure(b);   // ... and `b`
 
     return 0;
 }
 ```
 
-See `syntax.md` for the full language specification.
+## Installation
 
----
+From source (requires a recent stable Rust toolchain):
 
-## 🛠️ Project Structure
+```bash
+git clone https://github.com/Asmodeus14/qclang.git
+cd qclang
+cargo install --path compiler      # installs the `qclang` binary
+```
 
-* `src/lexer.rs` — Tokenizer (Logos)
-* `src/parser.rs` — Recursive descent parser
-* `src/semantics/` — Type system & ownership checks
-* `src/qir/` — Quantum Intermediate Representation
-* `src/codegen/` — OpenQASM 2.0 backend
+Prebuilt Linux and Windows binaries for tagged versions are on [GitHub Releases](https://github.com/Asmodeus14/qclang/releases). See [Installation](docs/getting-started/installation.md).
 
----
+## Compiling
 
-## 🤝 Contributing
+```bash
+qclang compile examples/bell.qc --show     # writes examples/bell.qasm
+qclang compile examples/bell.qc -O         # with optimizations
+qclang compile examples/bell.qc -f json    # statistics + QASM as JSON
+qclang check   examples/invalid/*.qc       # front-end only; exit status 1 on errors
+```
 
-Contributions are welcome!
-Please see `CONTRIBUTING.md` for guidelines.
+Generated OpenQASM (this is the exact content of [`examples/bell.qasm`](examples/bell.qasm)):
 
-This project is especially friendly to:
+```qasm
+// Generated by QCLang (OpenQASM 2.0 backend)
+OPENQASM 2.0;
+include "qelib1.inc";
 
-* Compiler enthusiasts
-* Quantum computing researchers
-* Systems programmers
+qreg q[2];
+creg c[2];
 
----
+h q[0];
+cx q[0], q[1];
+measure q[0] -> c[0];
+measure q[1] -> c[1];
+```
 
-## 📄 License
+<p align="center"><img src="docs/assets/bell-circuit.svg" alt="Bell circuit drawn from the compiled QASM" width="420"></p>
 
-Licensed under the **Apache License 2.0**.
-See the `LICENSE` file for details.
+<p align="center"><img src="docs/assets/cli-affine-error.svg" alt="Real qclang output for two affine-ownership errors" width="720"></p>
 
+QCLang produces OpenQASM *text*. Running it on a simulator or on quantum hardware requires an external tool such as Qiskit. QCLang does not submit jobs anywhere.
 
+## Documentation
+
+| | |
+|---|---|
+| [Getting started](docs/getting-started/quickstart.md) | Install, compile, first program |
+| [Language](docs/language/syntax.md) | Syntax, types, affine ownership, control flow, gates |
+| [Compiler](docs/compiler/architecture.md) | Pipeline, IR, optimizations, code generation |
+| [CLI](docs/cli/commands.md) | Every `qclang` command and flag |
+| [Development](docs/development/testing.md) | Testing, contributing, audit, status, roadmap |
+| [Documentation index](docs/README.md) | Everything else |
+
+## Roadmap
+
+The next batch of work is defined in [NEXT_STEPS.md](docs/development/NEXT_STEPS.md):
+
+1. Source spans in the IR.
+2. Named registers in the output.
+3. Function inlining with ownership transfer.
+4. Classical feed-forward (`if (c == 1)`).
+5. More gates and constants.
+6. An IR text format with golden tests.
+7. A commutation-aware optimizer.
+8. An OpenQASM 3 emitter.
+
+The longer-term research plan is in [ROADMAP.md](docs/development/ROADMAP.md).
+
+## Contributing
+
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and the [testing guide](docs/development/testing.md). Before opening a PR, run:
+
+```bash
+cd compiler && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+```
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md).

@@ -5,6 +5,56 @@ All notable changes to the **QCLang** project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+A stabilization pass: the compiler now either produces a correct circuit or rejects the program with an error that names the problem. Details: [docs/development/FINAL_REPORT.md](docs/development/FINAL_REPORT.md).
+
+### Fixed (silent miscompilations)
+- `RX`/`RY`/`RZ` always emitted angle `0`; angles are now evaluated at compile time.
+- `if`/`else` emitted **both** branches. Conditions are now evaluated at compile time, and only the taken branch is lowered.
+- `qfor` and `qif` bodies were silently dropped. `qfor` now unrolls like `for`; `qif` is rejected with an error.
+- `range(a, b, step)` ignored `step`.
+- Assignments (`x = …`, `x += …`) had no effect on compile-time values used later.
+- Gates on a whole register (`H(q)`) were dropped. Single-qubit gates now apply to every element.
+- Every function was emitted into one circuit with clashing qubit numbers. Only `main` is now lowered, and calls to user functions are rejected until inlining exists.
+- Operations through struct/tuple fields and on unresolved operands were dropped silently. They are now lowered or rejected.
+- `-O` deleted every gate of a measurement-free circuit.
+- `CNOT(q, q)` produced invalid OpenQASM (`cx q[0], q[0]`).
+
+### Fixed (type safety and diagnostics)
+- Affine ownership was not enforced at all: the ownership checker existed but was never called. Cloning, use after measurement, double measurement and duplicate gate operands are now errors, including across branches and loops. The IR verifier re-checks linearity on the unrolled circuit.
+- Lexical errors were printed but did not stop compilation.
+- Token line numbers were off by one at the start of a line.
+- `true`/`false` were not recognised.
+- Conditions, call arguments, return values, gate operand types and index assignments are now type-checked. Calling a function defined later in the file no longer fails.
+- Parser recovery no longer skips the following function. Tuple destructuring and top-level statements are reported instead of silently discarded.
+- The spurious "return statement checking not implemented" warning is gone.
+
+### Changed
+- The CLI exits with status `1` on failure (previously always `0`).
+- `qclang test` actually compiles programs and compares them with `.qasm` files. It previously printed a hard-coded table of PASS results.
+- `-f json` writes statistics, warnings and QASM; `-f qir` writes a labelled internal-IR dump; `-f both` writes both. All formats previously wrote QASM.
+- OpenQASM output: registers are sized to what is allocated (omitted when empty), and `|1>` preparation is emitted at the allocation point.
+- `run` reports real circuit depth (previously the gate count).
+- `info` reports the correct license (Apache-2.0) and the host architecture.
+- One version source (`Cargo.toml`) for the library, banner and CLI.
+- The optimizer iterates gate cancellation and dead-qubit elimination to a fixed point; nested pairs such as `H X X H` cancel.
+- The experimental simulator honours `|1>` initialisation and supports Y, Z, S, T, RX, RY, RZ and SWAP.
+
+### Added
+- 148 Rust tests: lexer, parser, semantics, affine ownership, lowering, optimizer (including randomized statevector-equivalence tests), golden QASM, invalid programs and CLI.
+- `examples/` with golden outputs, and `script/validate_qasm.py` (Qiskit-based OpenQASM validation).
+- A reorganised `docs/` tree with generated diagrams and captured CLI output.
+- CI workflow (`.github/workflows/ci.yml`) for Linux and Windows.
+
+### Removed
+- The `qclang-test` demo binary (`src/main.rs`) and the unused legacy IR (`src/ir.rs`).
+- Empty "constant folding" and "CSE" optimizer stubs (folding now happens during lowering).
+
+### Fixed (repository)
+- The `runtime` crate manifest referenced a non-existent package name and did not build.
+- `.gitignore` did not ignore `target/`, and `build.rs` watched the wrong `.git` path.
+
 ## [0.2.1] - 2025-01-30
 
 ### Added
@@ -21,11 +71,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added `qclang benchmark` to measure compiler throughput.
 - **CI/CD**: automated release pipeline now builds, renames, and packages binaries for Windows (`.zip`) and Linux (`.tar.gz`) automatically.
 
+> *Correction (2026-11):* in this release `qclang test` printed a fixed table of results without running anything, and `run` only simulated H/X/CNOT. See [Unreleased].
+
 ### Changed
 - **Compiler Backend**:
   - `QirBuilder` rewritten to correctly handle `measure()` statements as values.
   - Fixed array indexing logic in quantum registers (`q[0]`).
 - **Output**: Improved compilation summary stats (Qubit count, Gate depth, Measurement count).
+
+> *Correction:* "Gate depth" was the gate count.
 
 ### Fixed
 - **Critical Bug**: Fixed an issue where the optimizer incorrectly marked *all* qubits as dead if they were measured into a variable (e.g., `cbit c = measure(q);`), resulting in empty QASM output.
@@ -40,11 +94,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **CLI Improvements**: Added `--show` flag to display compilation phases and final OpenQASM output.
 - **ASCII Art**: "Quantum Cat" logo added to compiler startup sequence.
 
+> *Correction:* "QIR" here is QCLang's internal IR, not QIR-Alliance QIR. Constant folding was an empty function. `qfor`/`qif` were parsed, but their bodies were dropped during lowering.
+
 ### Changed
 - **Semantic Analysis**: Stricter enforcement of Affine Typing.
   - *Fix*: Reassigning a `qubit` variable now raises a hard semantic error.
   - *Fix*: Using a qubit after `measure()` is now correctly blocked.
 - **Parser**: Updated gate application syntax to forbid assignment (e.g., `q = H(q)` is now invalid; use `H(q)`).
+
+> *Correction:* use after `measure()` was **not** blocked: the ownership checker was never invoked. It is enforced as of [Unreleased].
 
 ### Fixed
 - Fixed semantic error hints for immutable variable assignment.
@@ -54,3 +112,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial Parser and Lexer implementation.
 - Basic AST structure.
 - OpenQASM 2.0 code generation backbone.
+
+> *Note:* this entry predates 0.1.4 despite its higher number. It appears to be mislabelled and is kept for history.

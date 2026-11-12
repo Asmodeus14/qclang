@@ -1,0 +1,78 @@
+# Implementation status
+
+Audited 2026-11-12 against QCLang 0.2.2 (working tree after the stabilization pass). A feature is marked **Implemented** only if it is lowered correctly end-to-end *and* covered by tests.
+
+Legend: **Implemented** · **Partially implemented** · **Experimental** · **Planned** · **Not implemented**
+
+## Front end
+
+| Feature | Status | Location | Tests | Known limitations |
+|---|---|---|---|---|
+| Lexer with accurate positions and error reporting | Implemented | `lexer.rs` | `tests/lexer.rs` | ASCII identifiers only; no string escapes; `t.0.1` lexes `0.1` as a float |
+| Parser with recovery | Implemented | `parser.rs` | `tests/parser.rs` | indexing only on names; no postfix after a struct literal |
+| `^`, `++`, `--` operators | Not implemented | `lexer.rs` | — | lexed, rejected by the parser |
+| Tuple destructuring | Not implemented | `parser.rs` | `tests/parser.rs` | reported as unsupported |
+| Primitive types, arrays, tuples, structs, aliases | Implemented | `semantics/` | `tests/semantics.rs` | no generics; arrays only of classical types |
+| Type checking (conditions, calls, returns, gates) | Implemented | `semantics/analyzer.rs` | `tests/semantics.rs`, `tests/ui` | |
+| Definite-return analysis | Implemented | `analyzer.rs` | `tests/semantics.rs` | conservative (ignores loops) |
+| Affine: no cloning (moves) | Implemented | `semantics/ownership_checker.rs` | `tests/affine.rs` | moves through computed indices are not tracked |
+| Affine: measurement consumes | Implemented | ownership checker + `qir/analysis.rs` | `tests/affine.rs` | IR-level errors name IR qubits, not source lines |
+| Affine: distinct gate operands | Implemented | ownership checker + builder + verifier | `tests/affine.rs` | |
+| Affine: branch join | Implemented | ownership checker | `tests/affine.rs` | flow-insensitive: does not evaluate constant conditions |
+| Affine: loops | Implemented | ownership checker + verifier | `tests/affine.rs` | rejects consuming outer values even in 1-iteration loops |
+| Inter-procedural ownership (returning qubits) | Partially implemented | ownership checker | `tests/affine.rs` | checked inside functions, but calls cannot be lowered |
+
+## Lowering and IR
+
+| Feature | Status | Location | Tests | Known limitations |
+|---|---|---|---|---|
+| Compile-time evaluation of int/float/bool | Implemented | `qir/builder.rs` | `tests/lowering.rs` | overflow and ÷0 are errors |
+| `for` / `qfor` unrolling with step | Implemented | builder | `tests/lowering.rs` | 100,000-iteration budget; `qfor` = `for` |
+| `while` with compile-time condition | Implemented | builder | `tests/lowering.rs` | |
+| `break` / `continue` / early `return` | Implemented | builder | `tests/lowering.rs` | |
+| Constant `if` | Implemented | builder | `tests/lowering.rs` | |
+| Measurement-dependent classical code | Partially implemented | builder | `tests/lowering.rs` | accepted with a warning only if quantum-free; not represented in QASM |
+| Classical feed-forward (`if (c==1) X(q)`) | Planned | — | `tests/ui/fail/runtime_feedforward.qc` | rejected |
+| `qif` / `qelse` | Not implemented | parsed in `parser.rs` | `tests/ui/fail/qif.qc` | rejected |
+| User function calls / inlining | Planned | — | `tests/lowering.rs` | rejected; only `main` is lowered |
+| Local structs/tuples holding qubits | Implemented | builder | `tests/lowering.rs` | |
+| Register broadcast for 1-qubit gates | Implemented | builder | `tests/lowering.rs` | |
+| Measurement into cbit array slots | Implemented | builder | `tests/lowering.rs` | requires `mut` |
+| Internal IR with explicit qubit/cbit ids | Implemented | `qir/` | `tests/lowering.rs` | single block; classical/control-flow ops defined but unused |
+| IR text dump (`-f qir`) | Implemented | `qir/mod.rs::to_text` | `tests/lowering.rs`, `tests/cli.rs` | no parser; format not stable |
+| IR verifier | Implemented | `qir/analysis.rs` | `tests/affine.rs`, `tests/ui` | straight-line IR only |
+| Source spans in IR | Planned | — | — | |
+| QIR-Alliance (LLVM) QIR import/export | Not implemented | — | — | the `qir/` module is unrelated |
+
+## Optimizer
+
+| Feature | Status | Location | Tests | Known limitations |
+|---|---|---|---|---|
+| Adjacent inverse-gate cancellation | Implemented | `qir/optimizer.rs` | `tests/optimizer.rs` (randomized equivalence) | no commutation |
+| Dead-qubit elimination | Implemented | `qir/optimizer.rs` | `tests/optimizer.rs` | preserves measured distribution only; skipped without measurements |
+| Constant folding | Implemented (in the builder) | `qir/builder.rs` | `tests/lowering.rs` | |
+| Rotation merging, commutation, gate fusion, routing | Planned | — | — | |
+
+## Backend
+
+| Feature | Status | Location | Tests | Known limitations |
+|---|---|---|---|---|
+| OpenQASM 2.0 emission | Implemented | `codegen/qasm.rs` | `tests/golden.rs`, Qiskit script | single `q`/`c` registers; user names not preserved |
+| Gates `h x y z s t rx ry rz cx`, SWAP decomposition | Implemented | codegen | `tests/golden.rs` | `sdg tdg ccx u3` supported by the emitter but not producible from source |
+| Statistics and depth | Implemented | codegen | `tests/lowering.rs`, `tests/cli.rs` | |
+| Validation with an independent parser | Implemented (manual) | `script/validate_qasm.py` | — | not in CI |
+| OpenQASM 2.0 `if`, `barrier`, `reset`, custom `gate` | Not implemented | — | — | |
+| OpenQASM 3 | Planned | — | — | |
+
+## Runtime and tools
+
+| Feature | Status | Location | Tests | Known limitations |
+|---|---|---|---|---|
+| Statevector simulator (`run --simulate`) | Experimental | `simulator.rs` | `tests/cli.rs` | one shot, no seed, no noise, dense 2ⁿ |
+| `runtime` crate | Not implemented | `runtime/` | builds in CI | placeholder |
+| Hardware / cloud execution | Not implemented | — | — | |
+| CLI: compile, check, run, test, info, capabilities, version, benchmark, repl | Implemented | `bin/qclang.rs` | `tests/cli.rs` | `repl` is single-line |
+| CLI: update | Implemented (untested) | `bin/qclang.rs` | — | needs network; not exercised by tests |
+| CI for tests | Implemented | `.github/workflows/ci.yml` | — | not yet observed running on GitHub |
+| Release workflow | Implemented | `.github/workflows/release.yaml` | — | uses archived `actions-rs/toolchain` |
+| LSP, syntax highlighting, package manager | Planned | — | — | |

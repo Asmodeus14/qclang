@@ -1,0 +1,155 @@
+# QCLang roadmap
+
+This roadmap starts from the state described in [FINAL_REPORT.md](FINAL_REPORT.md) and [implementation-status.md](implementation-status.md). It is organised by time horizon. Each task has an ID, objective, technical explanation, dependencies, affected areas, acceptance criteria, complexity (S/M/L/XL) and testing requirements. The first concrete batch is [NEXT_STEPS.md](NEXT_STEPS.md).
+
+## Guiding decisions
+
+1. **Keep QCLang's own IR, and make it a proper circuit IR.** QCLang's value is in its front end (affine typing, compile-time classical evaluation). Its IR must preserve source spans and ownership facts, and nothing external does that for us. Adopting LLVM/QIR-Alliance QIR *as the internal IR* would mean a C++ toolchain dependency and an SSA/pointer model that hides the circuit structure our optimizer needs. MLIR quantum dialects (e.g. those used by CUDA-Q or Catalyst) are a better conceptual fit, but tie the project to the LLVM build. **Recommendation:** evolve `qir/` into an explicitly ordered, span-carrying circuit IR with a DAG view, and treat OpenQASM 3 and QIR-Alliance QIR as *export targets*. Rename the module to avoid confusion with QIR-Alliance QIR (e.g. `cir/`).
+2. **Separate compiler backends from execution providers.** A backend turns IR into an artifact (OpenQASM 2/3, QIR). A provider submits an artifact somewhere (local simulator, Qiskit runtime, vendor cloud) and returns results. Compiling to QASM never implies execution.
+3. **Only verifiable transformations.** Every optimization lands with randomized equivalence tests against an independent simulator, as the current passes do.
+4. **Fail loudly.** New language features are either fully lowered or rejected. No partial support.
+
+## Standards and projects referenced
+
+| Project | Relevance |
+|---|---|
+| [OpenQASM 2.0](https://arxiv.org/abs/1707.03429) | current target; `qelib1.inc` gate set |
+| [OpenQASM 3](https://openqasm.com/) (3.1 released) | next target: classical types, `if`/`while` on measurement results, subroutines, `switch` |
+| [QIR Alliance spec](https://github.com/qir-alliance/qir-spec) (Base and Adaptive profiles, v1.0) | LLVM-based IR accepted by several hardware providers; Adaptive profile allows mid-circuit classical control |
+| [Qiskit](https://github.com/Qiskit/qiskit) | `qasm2`/`qasm3` import used for validation; transpiler as a reference for routing/basis translation |
+| [Cirq](https://github.com/quantumlib/Cirq) | Moment-based circuit model; QASM import |
+| [LLVM](https://llvm.org/) / [MLIR](https://mlir.llvm.org/) | QIR is LLVM IR; MLIR dialects inspire IR layering |
+
+---
+
+## Immediate priorities (stabilisation follow-ups)
+
+### IM-1 Source spans through lowering
+* **Objective:** IR verifier and lowering errors point at `line:column`, as front-end errors do.
+* **Technical:** add `span: Span` to `QirOp` (or a side table keyed by op index). Thread `Expr::span()` through `QirBuilder`, and fix synthetic spans in `parser.rs` (`position` counts tokens, not bytes).
+* **Dependencies:** none. **Affected:** `ast.rs`, `parser.rs`, `qir/operations.rs`, `qir/builder.rs`, `qir/analysis.rs`.
+* **Acceptance:** every `IR verification error` includes a source line. `affine.rs` IR-level tests assert line numbers.
+* **Complexity:** M. **Tests:** update `tests/affine.rs`, `tests/ui`.
+
+### IM-2 Observe CI on GitHub and fix the release workflow
+* **Objective:** green CI on Linux and Windows. The release workflow should use the maintained `dtolnay/rust-toolchain`.
+* **Affected:** `.github/workflows/*.yml`.
+* **Acceptance:** CI passes on a PR. A test tag builds both release archives.
+* **Complexity:** S. **Tests:** CI itself.
+
+### IM-3 Prune or implement unused IR vocabulary
+* **Objective:** `QirOp` contains ~15 variants that nothing produces (`Load`, `Phi`, `Branch`, …). Remove them until IR-2 needs them, or gate them behind the new control-flow design.
+* **Affected:** `qir/operations.rs`, `qir/mod.rs`.
+* **Acceptance:** every `QirOp` variant is produced by the builder and handled by the verifier and every backend.
+* **Complexity:** S. **Tests:** existing suites.
+
+---
+
+## Short-term development (language completeness on OpenQASM 2.0)
+
+### ST-1 Named registers in output
+* **Objective:** preserve user names. `qreg q[3]` + `qubit anc` should become `qreg q[3]; qreg anc[1];`, and a `cbit` array `c` should become `creg c[n]`.
+* **Technical:** record a register name and offset per allocation in the IR. The emitter groups allocations by register. Name mangling avoids clashes with OpenQASM keywords.
+* **Dependencies:** IM-1 (shares IR metadata changes). **Affected:** builder, `qir/types.rs`, `codegen/qasm.rs`, goldens.
+* **Acceptance:** all goldens show user names; Qiskit validation passes; `measure` targets the user's array.
+* **Complexity:** M. **Tests:** golden regeneration, `validate_qasm.py`.
+
+### ST-2 Function inlining with ownership transfer
+* **Objective:** calls to user functions compile. A function taking `qubit` consumes it, and returning `qubit` hands it back.
+* **Technical:** inline at lowering time: evaluate arguments, bind parameters to the caller's values in a fresh scope, lower the body, and use the `return` value. Reject recursion (call-graph check). The ownership checker already treats arguments as moves; it must also treat the call result as a fresh owned value.
+* **Dependencies:** IM-1 (spans for errors inside inlined bodies). **Affected:** `qir/builder.rs`, `semantics/ownership_checker.rs`, `semantics/analyzer.rs` (recursion detection).
+* **Acceptance:** `tests/structs.qc` compiles (with its expect-error header removed); recursion gives a clear error; ownership tests cover pass-and-return.
+* **Complexity:** M. **Tests:** lowering, affine, golden.
+
+### ST-3 Classical feed-forward via OpenQASM 2.0 `if`
+* **Objective:** support `if (r == 1) { X(q); }` where `r` is a measurement result.
+* **Technical:** OpenQASM 2.0 only allows `if (creg == int) <single gate>;` on a *whole* classical register. The approach: allocate each measurement-tested `cbit` into its own one-bit `creg` (needs ST-1), and lower a branch whose body is a sequence of gates conditioned on one `cbit == const` into a sequence of `if` instructions. Reject anything more complex (else-branches become `if (c==0)`; nested or compound conditions are rejected). Extend the verifier and the test simulator to model conditional gates.
+* **Dependencies:** ST-1. **Affected:** builder (runtime-region handling), IR (`ConditionalGate` op), verifier, emitter, simulator, `tests/common/statevector.rs`.
+* **Acceptance:** a corrected `teleport.qc` (passing qubits by inlining, with Bob's corrections) compiles. Qiskit simulation of the output shows Bob's qubit equals the input state for |0⟩, |1⟩ and |+⟩ inputs.
+* **Complexity:** L. **Tests:** lowering, golden, Qiskit-based teleportation check.
+
+### ST-4 Gate set and constants
+* **Objective:** add `Sdg`, `Tdg`, `CZ`, `CCX` (Toffoli), `U(θ,φ,λ)`, and a built-in `PI` constant.
+* **Dependencies:** none. **Affected:** see the "New gate" row in [contributing.md](contributing.md).
+* **Acceptance:** each gate has lowering, golden and equivalence coverage. Cancellation rules include `S·Sdg` and `CZ·CZ`.
+* **Complexity:** S. **Tests:** as listed.
+
+### ST-5 Stable textual IR with golden tests
+* **Objective:** make `-f qir` a documented, parseable format, and use it for IR-level golden tests that are independent of the backend.
+* **Dependencies:** IM-1, IM-3. **Complexity:** M.
+* **Acceptance:** round-trip `print → parse → print` is the identity on all goldens.
+
+---
+
+## Medium-term development
+
+### MT-1 Circuit DAG and commutation-aware optimization (Phase C/E)
+* **Why:** adjacency-only cancellation misses most real opportunities (`H(a) H(b) H(a)`).
+* **Technical:** build a dependency DAG over qubit wires; cancel inverse pairs that are adjacent *on every wire they touch*; merge consecutive rotations about the same axis (`RZ(a) RZ(b) → RZ(a+b)`, dropping `RZ(2πk)` only up to global phase, and documented as such); apply a small set of verified commutation rules (diagonal gates commute with CNOT controls, X with CNOT targets).
+* **Dependencies:** ST-5 (IR goldens), ST-4. **Complexity:** L.
+* **Risks:** global-phase subtleties; equivalence must be checked up to global phase for rotation merging. The test harness needs a phase-insensitive comparison.
+* **Acceptance:** randomized equivalence (state, up to documented phase) on 1000+ circuits; measurable gate-count and depth reduction on a benchmark set committed to the repo.
+
+### MT-2 Resource estimation (Phase C)
+* **Objective:** report qubits, gate counts by type, T-count, CNOT count, depth and T-depth (`qclang compile -f json`).
+* **Dependencies:** MT-1 (DAG). **Complexity:** S–M.
+* **Acceptance:** numbers match Qiskit's `count_ops`/`depth` on all goldens.
+
+### MT-3 OpenQASM 3 backend (Phase D)
+* **Why:** OpenQASM 3 (current release 3.1) expresses mid-circuit measurement feedback, loops and subroutines natively, which are exactly the constructs QCLang currently rejects.
+* **Technical:** a second emitter over the same IR. Start with the OpenQASM 2-equivalent subset plus `if` on bits (ST-3), then optionally emit `for` loops instead of unrolling.
+* **Dependencies:** ST-1, ST-3. **Complexity:** M.
+* **Risks:** the spec evolves; target 3.1 explicitly. Validate with `qiskit.qasm3` (`qiskit-qasm3-import`) or the reference `openqasm3` parser.
+* **Acceptance:** all examples emit OpenQASM 3 that the reference parser accepts, with simulation equivalence to the OpenQASM 2 output.
+
+### MT-4 Qiskit execution provider (Phase D, provider ≠ backend)
+* **Objective:** `qclang run --provider qiskit-aer --shots N` produces counts by calling an external Python environment. It is optional and off by default.
+* **Technical:** a subprocess bridge passing QASM over stdin; no Python linked into the compiler. Clear errors if Python or Qiskit is missing.
+* **Dependencies:** none (works with OpenQASM 2 output). **Complexity:** M.
+* **Risks:** environment fragility on Windows; must never be required by `cargo test`.
+* **Acceptance:** documented; integration test gated on an environment variable.
+
+### MT-5 Developer experience (Phase F)
+* Rich diagnostics with source excerpts and carets (the `SemanticError::format_with_source` helper exists but is unused); then consider `codespan-reporting`. **S–M**
+* Syntax highlighting (a TextMate grammar for VS Code). **S**
+* Multi-line REPL. **S**
+
+---
+
+## Long-term research directions
+
+### LT-1 Richer quantum type system (Phase B)
+* **Options studied:** (a) linear rather than affine qubits, requiring an explicit `discard`/`reset`, which catches forgotten qubits; (b) borrowed qubit references (`&qubit`) for gate-like functions that do not consume, in the style of Rust's borrow checker (Silq's *qfree*/*const* annotations are related prior work); (c) typed registers with lengths in the type (`qreg<N>`) and const generics.
+* **Compatibility:** (b) fits the current path-based checker (borrows are "use" actions already). (a) is a small change to the end-of-scope check. (c) needs generics.
+* **Recommendation:** implement (b) first, together with ST-2, because it makes reusable gate functions possible without moving qubits.
+* **Risks:** soundness of borrows across loops and branches. Write the rules down in [quantum-semantics.md](../research/quantum-semantics.md) before implementing them.
+
+### LT-2 Quantum functions and circuit abstractions
+* User-defined gates (`gate bell(a, b) { ... }`) lowered to OpenQASM `gate` definitions; automatic `controlled(...)` and `adjoint(...)` for qfree bodies (compare Q# functors and Silq). **XL**
+* Depends on LT-1, MT-1.
+
+### LT-3 QIR-Alliance export (Phase D)
+* Emit Base-profile QIR (LLVM IR text: `__quantum__qis__h__body`, …) from the circuit IR. Adaptive profile once ST-3 exists. Validate with an existing QIR tool (e.g. the PyQIR parser).
+* Depends on ST-1, ST-3. **L**. Only worth doing when a target provider requires QIR.
+
+### LT-4 Hardware-aware compilation (Phase E)
+* Basis translation, qubit allocation and routing under a coupling map, with verification by simulation on small devices. This duplicates mature work in Qiskit's transpiler, so prefer delegating to the provider (MT-4) unless QCLang's ownership information enables something better (e.g. early qubit reuse after measurement).
+
+### LT-5 Modules and packages (Phase F)
+* `mod`/`use` with file-based modules; later a manifest. Depends on ST-2. **L**.
+
+### LT-6 Language Server Protocol
+* Diagnostics and hover through `tower-lsp`, reusing the front end. Depends on IM-1 and MT-5. **M**.
+
+---
+
+## Phase map
+
+| Phase (from the original brief) | Tasks |
+|---|---|
+| A: correctness and stability | IM-1, IM-2, IM-3, ST-5 |
+| B: advanced language | ST-2, ST-4, LT-1, LT-2, LT-5 |
+| C: IR evolution | IM-3, ST-5, MT-1, MT-2 |
+| D: backend ecosystem | ST-3, MT-3, MT-4, LT-3 |
+| E: advanced optimization | MT-1, LT-4 |
+| F: developer experience | MT-5, LT-6 |

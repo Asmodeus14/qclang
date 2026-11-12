@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="781" height="246" viewBox="0 0 781 246" role="img" aria-label="qclang qclang compile examples/invalid/use_after_measure.qc examples/invalid/no_cloning.qc">
+<title>qclang compile examples/invalid/use_after_measure.qc examples/invalid/no_cloning.qc</title>
+<rect width="781" height="246" rx="10" fill="#1e2229"/>
+<path d="M0,10 a10,10 0 0 1 10,-10 h761 a10,10 0 0 1 10,10 v18 h-781 z" fill="#2b313a"/>
+<circle cx="18" cy="14" r="5" fill="#ff5f57"/><circle cx="36" cy="14" r="5" fill="#febc2e"/><circle cx="54" cy="14" r="5" fill="#28c840"/>
+<text x="74" y="18" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="12" fill="#9aa4b2">qclang compile examples/invalid/use_after_measure.qc examples/invalid/no_cloning.qc</text>
+<text x="16" y="44" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#8fd18f" font-weight="bold">$ </tspan><tspan fill="#d7dde5" font-weight="bold">qclang compile examples/invalid/use_after_measure.qc examples/invalid/no_cloning.qc</tspan></text>
+<text x="16" y="62" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#6cb6ff" font-weight="bold">[INFO]</tspan><tspan fill="#d7dde5"> Compilation started (Optimization: Disabled)</tspan></text>
+<text x="16" y="80" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#ef6b73" font-weight="bold">[ERR]</tspan><tspan fill="#d7dde5"> Compilation failed: examples/invalid/use_after_measure.qc</tspan></text>
+<text x="16" y="98" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  - Semantic error at line 9:7: Qubit &#x27;q&#x27; used after measurement (measured at line 8)</tspan></text>
+<text x="16" y="116" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  hint: Quantum values are affine: measurement consumes the qubit</tspan></text>
+<text x="16" y="134" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#ef6b73" font-weight="bold">[ERR]</tspan><tspan fill="#d7dde5"> Compilation failed: examples/invalid/no_cloning.qc</tspan></text>
+<text x="16" y="152" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  - Semantic error at line 8:7: Use of moved quantum value &#x27;a&#x27; (moved at line 7)</tspan></text>
+<text x="16" y="170" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  hint: Quantum values cannot be copied (no-cloning); use the new binding instead</tspan></text>
+<text x="16" y="188" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#ef6b73" font-weight="bold">[ERR]</tspan><tspan fill="#d7dde5"> Compiled 0/2 files.</tspan></text>
+<text x="16" y="232" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="10.5" fill="#7f8794">exit status 1 · Captured from qclang 0.2.2 (commit 83b1185 + uncommitted changes) on Windows 11 by script/docs/capture_cli.py</text>
+</svg>

@@ -1,0 +1,58 @@
+# Compilation pipeline
+
+| # | Phase | Code | Input → output | Diagnostics prefix |
+|---|---|---|---|---|
+| 1 | Lexing | `lexer::lex` | text → tokens (line, column) | `Lexical error at line L:C:` |
+| 2 | Parsing | `parser::Parser::parse_program` | tokens → `ast::Program` | `Syntax error at line L:C:` |
+| 3 | Semantic analysis | `semantics::SemanticAnalyzer` | AST → typed AST (checked) | `Semantic error at line L:C:` |
+| 4 | Ownership check | `semantics::OwnershipChecker` | AST → checked | `Semantic error at line L:C:` |
+| 5 | Lowering | `qir::builder::QirBuilder` | AST → `QirModule` (main only) | `Lowering error at line L:` |
+| 6 | Verification | `qir::analysis::QirAnalyzer` | IR → checked | `IR verification error:` |
+| 7 | Optimization (`-O`) | `qir::optimizer::QirOptimizer` | IR → IR, then re-verified | `IR verification error after optimization:` |
+| 8 | Emission | `codegen::QASMGenerator` | IR → OpenQASM 2.0 + stats | (internal errors only) |
+
+Each phase runs only if the previous phases succeeded.
+
+## 1. Lexing
+
+`lex()` scans with `logos` and tracks lines incrementally, so positions are exact (columns count characters, not bytes). Unknown characters, integers that overflow `i64`, and unterminated strings are errors, and lexing continues so that all of them are reported.
+
+## 2. Parsing
+
+Recursive descent with one token of lookahead (plus a speculative type parse for `(`-prefixed declarations). The parser recovers at statement and item boundaries. Unsupported-but-recognised syntax (tuple destructuring) is reported explicitly rather than ignored.
+
+## 3. Semantic analysis
+
+Two passes. The first collects aliases, structs and **all** function signatures, so calls may precede definitions. The second checks each function body. See [Type system](../language/type-system.md).
+
+## 4. Ownership check
+
+Tracks moved and measured *resource paths* (`q`, `q[2]`, `s.field`) through statements, joins branch states, and rejects consumption of outer values inside loops. See [Affine ownership](../language/affine-ownership.md).
+
+## 5. Lowering
+
+The builder walks `main` with a scoped environment of compile-time values (`int`, `float`, `bool`, `string`, qubit ids, cbit slots, arrays, tuples, structs, and a *run-time* marker). It:
+
+* allocates qubits and cbits with explicit ids;
+* folds expressions and evaluates angles and indices;
+* unrolls loops (100,000-iteration budget) and lowers only taken branches;
+* rejects user function calls, `qif`, and quantum operations under run-time control;
+* emits warnings for classical-only code that depends on measurements.
+
+See [Classical control flow](../language/classical-control-flow.md).
+
+## 6. Verification
+
+Checks block structure (terminators, nothing after a terminator) and linearity on the ordered op stream: allocation before use, no use after measurement, no double measurement, distinct operands, correct arity, and measurement targets that are allocated cbits.
+
+## 7. Optimization
+
+Optional. Two passes are iterated to a fixed point, then the result is verified again. See [Optimization](optimization.md).
+
+## 8. Emission
+
+Translates the single block of `main` to OpenQASM 2.0 and computes statistics. See [Code generation](code-generation.md).
+
+## Worked example
+
+![bell.qc through the pipeline](../assets/ir-lowering.svg)
