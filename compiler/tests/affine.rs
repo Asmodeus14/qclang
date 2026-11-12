@@ -1,0 +1,224 @@
+//! Affine ownership rules for quantum values. Every rule has a valid and an
+//! invalid example. Rules that need unrolling are enforced by the IR verifier;
+//! those tests are marked as such.
+mod common;
+use common::{err, main_with, ok};
+
+// --- no cloning (move semantics) -------------------------------------------
+
+#[test]
+fn binding_moves_a_qubit() {
+    ok(&main_with("qubit a = |0>; let b: qubit = a; H(b);"));
+    err(
+        &main_with("qubit a = |0>; let b: qubit = a; H(a);"),
+        "Use of moved quantum value 'a'",
+    );
+}
+
+#[test]
+fn gate_result_moves_its_operand() {
+    // `let b = H(a)` acts on `a` in place and moves it into `b`.
+    ok(&main_with("qubit a = |0>; let b: qubit = H(a); X(b);"));
+    err(
+        &main_with("qubit a = |0>; let b: qubit = H(a); X(a);"),
+        "moved",
+    );
+}
+
+#[test]
+fn passing_to_a_function_moves() {
+    err(
+        "fn take(q: qubit) -> () { H(q); return; }
+         fn main() -> int { qubit a = |0>; take(a); X(a); return 0; }",
+        "Use of moved quantum value 'a'",
+    );
+}
+
+#[test]
+fn storing_in_a_tuple_moves() {
+    err(
+        &main_with("qubit a = |0>; let t: (qubit, int) = (a, 1); H(a);"),
+        "moved",
+    );
+}
+
+#[test]
+fn register_elements_are_tracked_individually() {
+    ok(&main_with(
+        "qreg q[2] = |00>; let a: qubit = q[0]; H(q[1]);",
+    ));
+    err(
+        &main_with("qreg q[2] = |00>; let a: qubit = q[0]; H(q[0]);"),
+        "moved",
+    );
+    // using the whole register after moving one element overlaps
+    err(
+        &main_with("qreg q[2] = |00>; let a: qubit = q[0]; H(q);"),
+        "moved",
+    );
+}
+
+#[test]
+fn classical_values_are_freely_copyable() {
+    ok(&main_with(
+        "let x: int = 1; let y: int = x; let z: int = x + y;",
+    ));
+}
+
+// --- measurement consumes ---------------------------------------------------
+
+#[test]
+fn use_after_measurement() {
+    ok(&main_with("qubit q = |0>; H(q); let r: cbit = measure(q);"));
+    err(
+        &main_with("qubit q = |0>; let r: cbit = measure(q); H(q);"),
+        "used after measurement",
+    );
+}
+
+#[test]
+fn double_measurement() {
+    err(
+        &main_with("qubit q = |0>; let r: cbit = measure(q); let s: cbit = measure(q);"),
+        "measured twice",
+    );
+}
+
+#[test]
+fn moving_after_measurement() {
+    err(
+        &main_with("qubit q = |0>; let r: cbit = measure(q); let p: qubit = q;"),
+        "after measurement",
+    );
+}
+
+#[test]
+fn measuring_one_element_leaves_others_usable() {
+    ok(&main_with(
+        "qreg q[2] = |00>; let r: cbit = measure(q[0]); H(q[1]);",
+    ));
+    err(
+        &main_with("qreg q[2] = |00>; let r: cbit = measure(q[0]); H(q);"),
+        "used after measurement",
+    );
+}
+
+#[test]
+fn struct_field_measurement() {
+    let prelude = "struct Node { id: int, q: qubit, };";
+    // Measuring the qubit field leaves the classical field usable.
+    ok(&format!(
+        "{} fn main() -> int {{ let n: Node = Node {{ id: 1, q: |0> }}; let r: cbit = measure(n.q); let i: int = n.id; return 0; }}",
+        prelude
+    ));
+    err(
+        &format!(
+            "{} fn main() -> int {{ let n: Node = Node {{ id: 1, q: |0> }}; let r: cbit = measure(n.q); H(n.q); return 0; }}",
+            prelude
+        ),
+        "used after measurement",
+    );
+}
+
+// --- distinct operands ------------------------------------------------------
+
+#[test]
+fn gate_operands_must_be_distinct() {
+    ok(&main_with("qubit a = |0>; qubit b = |0>; CNOT(a, b);"));
+    err(
+        &main_with("qubit a = |0>; CNOT(a, a);"),
+        "passed more than once",
+    );
+    err(
+        &main_with("qreg q[2] = |00>; SWAP(q[1], q[1]);"),
+        "passed more than once",
+    );
+}
+
+#[test]
+fn duplicate_operands_via_loop_index_caught_after_unrolling() {
+    // `q[i]` is not a literal index, so the AST checker cannot decide; the
+    // lowering step rejects it once `i` is known.
+    err(
+        &main_with("qreg q[2] = |00>; let i: int = 1; CNOT(q[i], q[1]);"),
+        "passed more than once",
+    );
+}
+
+// --- branches ---------------------------------------------------------------
+
+#[test]
+fn measured_in_one_branch_counts_as_consumed() {
+    err(
+        &main_with("qubit q = |0>; let b: bool = true; if (b) { let r: cbit = measure(q); } H(q);"),
+        "may have been measured",
+    );
+}
+
+#[test]
+fn measured_in_both_branches_is_definitely_consumed() {
+    err(
+        &main_with(
+            "qubit q = |0>; let b: bool = true; if (b) { let r: cbit = measure(q); } else { let s: cbit = measure(q); } X(q);",
+        ),
+        "used after measurement",
+    );
+}
+
+#[test]
+fn branches_start_from_the_same_state() {
+    // Measuring in the `then` branch must not affect the `else` branch.
+    ok(&main_with(
+        "qubit q = |0>; let b: bool = true; if (b) { let r: cbit = measure(q); } else { H(q); let s: cbit = measure(q); }",
+    ));
+}
+
+// --- loops ------------------------------------------------------------------
+
+#[test]
+fn consuming_an_outer_qubit_in_a_loop_is_rejected() {
+    err(
+        &main_with("qubit q = |0>; for i in range(0, 2) { let r: cbit = measure(q); }"),
+        "inside a loop",
+    );
+    err(
+        &main_with(
+            "qubit q = |0>; let mut i: int = 0; while (i < 1) { let p: qubit = q; i += 1; }",
+        ),
+        "inside a loop",
+    );
+}
+
+#[test]
+fn qubits_declared_inside_a_loop_are_fresh_each_iteration() {
+    ok(&main_with(
+        "for i in range(0, 3) { qubit t = |0>; H(t); let r: cbit = measure(t); }",
+    ));
+}
+
+#[test]
+fn indexed_measurement_in_loop_is_allowed() {
+    ok(&main_with(
+        "qreg q[3] = |000>; for i in range(0, 3) { let r: cbit = measure(q[i]); }",
+    ));
+}
+
+#[test]
+fn repeated_indexed_measurement_caught_by_ir_verifier() {
+    err(
+        &main_with(
+            "qreg q[2] = |00>;
+             for i in range(0, 2) { let a: cbit = measure(q[i]); }
+             for i in range(0, 2) { let b: cbit = measure(q[i]); }",
+        ),
+        "measured more than once",
+    );
+}
+
+#[test]
+fn gate_after_indexed_measurement_caught_by_ir_verifier() {
+    err(
+        &main_with("qreg q[2] = |00>; for i in range(0, 2) { let a: cbit = measure(q[i]); } let k: int = 0; H(q[k]);"),
+        "after it was measured",
+    );
+}
