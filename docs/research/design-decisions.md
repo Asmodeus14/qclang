@@ -42,6 +42,16 @@ See guiding decision 1 in [ROADMAP.md](../development/ROADMAP.md). In short: QIR
 
 **Why.** `release.yaml` packages binaries from `compiler/target/...`. A root workspace would move `target/` and break releases. Revisit when the release workflow is updated (IM-2).
 
+## D8. Hardware execution through a Python/Qiskit bridge (2026-11)
+
+**Decision.** The `qiskit-sim`, `ibm-fake` and `ibm` providers call an embedded Python script that uses the official Qiskit SDKs, instead of calling IBM's REST API from Rust. The built-in Rust simulator remains the default provider.
+
+**Why.** IBM devices only accept circuits already transpiled to their native gates and qubit connectivity. Qiskit's preset pass managers do this with up-to-date device data. A Rust re-implementation would be large, would lag behind device changes, and would be hard to verify. The bridge also gives the noisy `ibm-fake` device models for free, and they exercise the exact hardware code path locally. Credentials stay with the Qiskit SDK.
+
+**Costs.** A Python dependency for these providers (optional; the compiler and `local` provider need none). Errors cross a process boundary, which the JSON protocol handles. Qiskit-backed tests run only when `QCLANG_PYTHON` is set.
+
+**Alternatives.** Pure-Rust REST for IBM (rejected: transpilation). IonQ's REST API, which accepts gate-level JSON and could be called from Rust (a candidate for a second provider). QIR submission via Azure Quantum (needs QIR export, roadmap LT-3).
+
 ## D7. Single OpenQASM register per kind, numbered by allocation (inherited)
 
 Simple and verifiable, but it loses user names. Named registers are next-steps item 3.

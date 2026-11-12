@@ -13,6 +13,7 @@
 pub mod ast;
 pub mod codegen;
 pub mod error;
+pub mod execution;
 pub mod lexer;
 pub mod parser;
 pub mod qir;
@@ -102,10 +103,12 @@ impl Compiler {
             "• Dead-qubit elimination (preserves measured-bit distribution)",
             "Backend",
             "• OpenQASM 2.0 (qelib1.inc): h x y z s t rx ry rz cx; SWAP as 3 cx",
-            "Experimental",
-            "• Local dense statevector simulator (`qclang run --simulate`)",
+            "Execution (`qclang run --provider ...`)",
+            "• local: built-in statevector simulator (no dependencies)",
+            "• qiskit-sim: ideal Qiskit simulation; ibm-fake: noisy local models of IBM devices",
+            "• ibm: real IBM Quantum hardware via Qiskit Runtime (needs Python, qiskit-ibm-runtime and an IBM Quantum account)",
             "Not supported yet",
-            "• User function calls (inlining), qif, run-time classical control of quantum ops, OpenQASM 3, QIR-Alliance QIR, hardware execution",
+            "• User function calls (inlining), qif, run-time classical control of quantum ops, OpenQASM 3, QIR-Alliance QIR, non-IBM hardware",
         ]
     }
 

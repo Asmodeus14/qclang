@@ -58,10 +58,43 @@ Runs lexing, parsing, type checking and ownership checking without lowering or w
 ## `run`
 
 ```bash
-qclang run [--simulate] [--no-opt] <INPUT>
+qclang run [OPTIONS] <INPUT>
 ```
 
-Compiles one file (optimizations **on** unless `--no-opt`), writes `<INPUT>.qasm`, and prints a summary and statistics (qubits, classical bits, gates, measurements, depth). `--simulate` additionally runs one shot on the [experimental simulator](../runtime/runtime-architecture.md).
+Compiles one file (optimizations **on** unless `--no-opt`), writes `<INPUT>.qasm`, and prints a summary and statistics (qubits, classical bits, gates, measurements, depth). With `--provider` it also **executes** the circuit and prints the measured counts.
+
+| Option | Description |
+|---|---|
+| `--provider <P>` | `local` (built-in simulator), `qiskit-sim` (Qiskit ideal), `ibm-fake` (noisy model of an IBM device), `ibm` (**real IBM Quantum hardware**). See [Runtime architecture](../runtime/runtime-architecture.md) |
+| `--backend <NAME>` | Device, e.g. `ibm_brisbane` or `FakeSherbrooke`. Default: least busy device (`ibm`), `FakeBrisbane` (`ibm-fake`) |
+| `--shots <N>` | Number of shots (default 1024) |
+| `--optimization-level <0-3>` | Qiskit transpiler level for device providers (default 1) |
+| `--no-wait` | Submit and return with the job id (`ibm`); fetch the result later with `qclang job` |
+| `--timeout <SECS>` | Stop waiting after SECS seconds; the job keeps running |
+| `--simulate` | Print a one-shot measurement log from the built-in simulator |
+| `--no-opt` | Disable QCLang's optimizer |
+
+Results are saved to `<INPUT>.counts.json`. Bit strings are `c[n-1] … c[0]` (classical bit 0 is rightmost). Hardware setup: [Running on IBM Quantum hardware](../runtime/ibm-quantum.md).
+
+## `job`
+
+```bash
+qclang job <JOB_ID>
+```
+
+Shows the status of an IBM Quantum job, and its counts once it has finished.
+
+## `backends`
+
+```bash
+qclang backends [--provider ibm|ibm-fake|qiskit-sim|local]
+```
+
+Lists the devices a provider can use (for `ibm`: operational devices, least busy first).
+
+## `providers`
+
+Reports which providers are usable on this machine: the Python interpreter, installed Qiskit packages, and whether IBM Quantum credentials are configured. It never prints secrets.
 
 ## `test`
 

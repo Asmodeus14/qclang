@@ -11,6 +11,46 @@ use std::f64::consts::{PI, SQRT_2};
 pub struct Simulator {
     state: Vec<Complex<f64>>,
     num_qubits: usize,
+    /// Classical bits written by measurements during the last execution.
+    cbits: Vec<u8>,
+}
+
+/// Run `module` `shots` times on fresh simulators and count the outcomes.
+///
+/// Keys are classical-register bit strings in Qiskit's order: `c[n-1]...c[0]`
+/// (classical bit 0 is the rightmost character).
+pub fn sample(
+    module: &QirModule,
+    shots: usize,
+) -> Result<std::collections::BTreeMap<String, usize>, String> {
+    let ncbits = module
+        .functions
+        .iter()
+        .flat_map(|f| f.blocks.values())
+        .flat_map(|b| b.ops.iter())
+        .filter_map(|op| match op {
+            QirOp::AllocCbit { cbit, .. } => Some(cbit.0 + 1),
+            _ => None,
+        })
+        .max()
+        .unwrap_or(0);
+    if ncbits == 0 {
+        return Err("The program has no measurements, so there is nothing to sample".to_string());
+    }
+    let mut counts = std::collections::BTreeMap::new();
+    for _ in 0..shots {
+        let mut sim = Simulator::new();
+        sim.cbits = vec![0; ncbits];
+        sim.execute(module)?;
+        let key: String = sim
+            .cbits
+            .iter()
+            .rev()
+            .map(|b| if *b == 1 { '1' } else { '0' })
+            .collect();
+        *counts.entry(key).or_insert(0) += 1;
+    }
+    Ok(counts)
 }
 
 impl Simulator {
@@ -18,6 +58,7 @@ impl Simulator {
         Self {
             state: vec![Complex::new(1.0, 0.0)],
             num_qubits: 0,
+            cbits: Vec::new(),
         }
     }
 
@@ -58,8 +99,12 @@ impl Simulator {
                             // FIX: Correct borrowing for arguments
                             self.apply_gate(gate, args)?;
                         }
-                        QirOp::Measure { qubit, .. } => {
+                        QirOp::Measure { qubit, cbit } => {
                             let result = self.measure(qubit.0);
+                            if cbit.0 >= self.cbits.len() {
+                                self.cbits.resize(cbit.0 + 1, 0);
+                            }
+                            self.cbits[cbit.0] = result;
                             output.push_str(&format!("  MEASURE q[{}] -> {}\n", qubit.0, result));
                         }
                         // --- Control Flow Handling ---

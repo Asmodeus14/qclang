@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1012" height="390" viewBox="0 0 1012 390" role="img" aria-label="qclang qclang capabilities">
+<svg xmlns="http://www.w3.org/2000/svg" width="1012" height="426" viewBox="0 0 1012 426" role="img" aria-label="qclang qclang capabilities">
 <title>qclang capabilities</title>
-<rect width="1012" height="390" rx="10" fill="#1e2229"/>
+<rect width="1012" height="426" rx="10" fill="#1e2229"/>
 <path d="M0,10 a10,10 0 0 1 10,-10 h992 a10,10 0 0 1 10,10 v18 h-1012 z" fill="#2b313a"/>
 <circle cx="18" cy="14" r="5" fill="#ff5f57"/><circle cx="36" cy="14" r="5" fill="#febc2e"/><circle cx="54" cy="14" r="5" fill="#28c840"/>
 <text x="74" y="18" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="12" fill="#9aa4b2">qclang capabilities</text>
@@ -17,9 +17,11 @@
 <text x="16" y="224" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  • Dead-qubit elimination (preserves measured-bit distribution)</tspan></text>
 <text x="16" y="242" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5" font-weight="bold">Backend</tspan></text>
 <text x="16" y="260" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  • OpenQASM 2.0 (qelib1.inc): h x y z s t rx ry rz cx; SWAP as 3 cx</tspan></text>
-<text x="16" y="278" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5" font-weight="bold">Experimental</tspan></text>
-<text x="16" y="296" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  • Local dense statevector simulator (`qclang run --simulate`)</tspan></text>
-<text x="16" y="314" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5" font-weight="bold">Not supported yet</tspan></text>
-<text x="16" y="332" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  • User function calls (inlining), qif, run-time classical control of quantum ops, OpenQASM 3, QIR-Alliance QIR, hardware execution</tspan></text>
-<text x="16" y="376" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="10.5" fill="#7f8794">exit status 0 · Captured from qclang 0.2.2 (commit 83b1185 + uncommitted changes) on Windows 11 by script/docs/capture_cli.py</text>
+<text x="16" y="278" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5" font-weight="bold">Execution (`qclang run --provider ...`)</tspan></text>
+<text x="16" y="296" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  • local: built-in statevector simulator (no dependencies)</tspan></text>
+<text x="16" y="314" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  • qiskit-sim: ideal Qiskit simulation; ibm-fake: noisy local models of IBM devices</tspan></text>
+<text x="16" y="332" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  • ibm: real IBM Quantum hardware via Qiskit Runtime (needs Python, qiskit-ibm-runtime and an IBM Quantum account)</tspan></text>
+<text x="16" y="350" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5" font-weight="bold">Not supported yet</tspan></text>
+<text x="16" y="368" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  • User function calls (inlining), qif, run-time classical control of quantum ops, OpenQASM 3, QIR-Alliance QIR, non-IBM hardware</tspan></text>
+<text x="16" y="412" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="10.5" fill="#7f8794">exit status 0 · Captured from qclang 0.2.2 (commit b0b2126 + uncommitted changes) on Windows 11 by script/docs/capture_cli.py</text>
 </svg>

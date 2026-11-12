@@ -68,9 +68,12 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 
 | Feature | Status | Location | Tests | Known limitations |
 |---|---|---|---|---|
-| Statevector simulator (`run --simulate`) | Experimental | `simulator.rs` | `tests/cli.rs` | one shot, no seed, no noise, dense 2ⁿ |
-| `runtime` crate | Not implemented | `runtime/` | builds in CI | placeholder |
-| Hardware / cloud execution | Not implemented | — | — | |
+| Built-in simulator (`--provider local`, `--simulate`) | Implemented | `simulator.rs`, `execution/mod.rs` | `tests/execution.rs`, `tests/cli.rs` | no seed, no noise, dense 2ⁿ |
+| Qiskit ideal simulation (`--provider qiskit-sim`) | Implemented | `execution/`, `qiskit_bridge.py` | `tests/execution.rs` (when `QCLANG_PYTHON` set) | needs Python + qiskit |
+| Noisy IBM device models (`--provider ibm-fake`) | Implemented | `execution/`, `qiskit_bridge.py` | `tests/execution.rs` (when `QCLANG_PYTHON` set) | needs qiskit-ibm-runtime + qiskit-aer |
+| Real IBM Quantum hardware (`--provider ibm`, `job`, `backends`) | Implemented (not yet run against the live service) | `execution/`, `qiskit_bridge.py` | missing-credentials path only | needs an IBM Quantum account; shares the transpile/submit code with `ibm-fake` |
+| Other hardware vendors (IonQ, Braket, Azure) | Planned | — | — | |
+| `runtime` crate | Not implemented | `runtime/` | builds in CI | placeholder; execution lives in `compiler/src/execution/` |
 | CLI: compile, check, run, test, info, capabilities, version, benchmark, repl | Implemented | `bin/qclang.rs` | `tests/cli.rs` | `repl` is single-line |
 | CLI: update | Implemented (untested) | `bin/qclang.rs` | — | needs network; not exercised by tests |
 | CI for tests | Implemented | `.github/workflows/ci.yml` | — | not yet observed running on GitHub |

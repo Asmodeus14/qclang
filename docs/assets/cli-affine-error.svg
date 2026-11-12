@@ -13,5 +13,5 @@
 <text x="16" y="152" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  - Semantic error at line 8:7: Use of moved quantum value &#x27;a&#x27; (moved at line 7)</tspan></text>
 <text x="16" y="170" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  hint: Quantum values cannot be copied (no-cloning); use the new binding instead</tspan></text>
 <text x="16" y="188" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#ef6b73" font-weight="bold">[ERR]</tspan><tspan fill="#d7dde5"> Compiled 0/2 files.</tspan></text>
-<text x="16" y="232" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="10.5" fill="#7f8794">exit status 1 · Captured from qclang 0.2.2 (commit 83b1185 + uncommitted changes) on Windows 11 by script/docs/capture_cli.py</text>
+<text x="16" y="232" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="10.5" fill="#7f8794">exit status 1 · Captured from qclang 0.2.2 (commit b0b2126 + uncommitted changes) on Windows 11 by script/docs/capture_cli.py</text>
 </svg>

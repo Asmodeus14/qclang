@@ -102,7 +102,10 @@ This roadmap starts from the state described in [FINAL_REPORT.md](FINAL_REPORT.m
 * **Risks:** the spec evolves; target 3.1 explicitly. Validate with `qiskit.qasm3` (`qiskit-qasm3-import`) or the reference `openqasm3` parser.
 * **Acceptance:** all examples emit OpenQASM 3 that the reference parser accepts, with simulation equivalence to the OpenQASM 2 output.
 
-### MT-4 Qiskit execution provider (Phase D, provider ≠ backend)
+### MT-4 Qiskit execution provider (Phase D, provider ≠ backend) — **implemented (2026-11)**
+* Delivered as `--provider qiskit-sim | ibm-fake | ibm` with `qclang job`, `backends` and `providers`; see [ibm-quantum.md](../runtime/ibm-quantum.md). Remaining: a live-service integration test (needs an account in CI secrets), further vendors (IonQ, Braket), and moving providers into the `runtime` crate (needs a separate CLI crate).
+
+Original plan:
 * **Objective:** `qclang run --provider qiskit-aer --shots N` produces counts by calling an external Python environment. It is optional and off by default.
 * **Technical:** a subprocess bridge passing QASM over stdin; no Python linked into the compiler. Clear errors if Python or Qiskit is missing.
 * **Dependencies:** none (works with OpenQASM 2 output). **Complexity:** M.

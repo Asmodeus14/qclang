@@ -1,37 +1,53 @@
 # Runtime architecture
 
-## Current state
+Compiling and executing are separate steps. The compiler turns a `.qc` program into OpenQASM 2.0. An **execution provider** takes that circuit and runs it. Generating QASM never executes anything by itself.
 
-| Component | Location | Status |
-|---|---|---|
-| `qclang-runtime` crate | `runtime/` | **Placeholder.** It builds and re-exports the compiler version, and has no other functionality. |
-| Statevector simulator | `compiler/src/simulator.rs` | **Experimental.** Used by `qclang run --simulate`. |
-| Hardware / cloud execution | none | **Not implemented** |
-
-Earlier documentation described a "Phase 2.1 quantum runtime" and execution of QIR modules. That overstated what existed: the runtime crate was empty and its manifest did not resolve. The manifest now builds, and the crate is documented as a placeholder.
-
-## The experimental simulator
-
-`Simulator::execute(&QirModule)` runs the verified IR of `main`:
-
-* **State:** a dense vector of 2ⁿ complex amplitudes. Qubit *k* is bit *k* of the basis index. Memory grows as 16·2ⁿ bytes, so roughly 20–25 qubits is the practical limit.
-* **Allocation:** each `AllocQubit` doubles the state. `|1>` initialisation applies X.
-* **Gates:** H, X, Y, Z, S, S†, T, T†, RX, RY, RZ, CNOT and SWAP. Any other gate is an error.
-* **Measurement:** samples an outcome with `rand` and collapses and renormalises the state. Each run is **one shot**; the log shows the outcome of each measurement.
-* **No noise model, no shots/counts aggregation, no seeding option.**
-
-```bash
-qclang run examples/bell.qc --simulate
+```
+qclang run prog.qc --provider <P> [--backend DEVICE] [--shots N]
+          │
+          ├─ compile ──▶ verified IR + OpenQASM 2.0
+          │
+          └─ execute (compiler/src/execution/)
+               ├─ local       built-in statevector simulator (Rust, no dependencies)
+               └─ Python bridge (qiskit_bridge.py, embedded in the binary)
+                    ├─ qiskit-sim   Qiskit StatevectorSampler (ideal, local)
+                    ├─ ibm-fake     transpile + SamplerV2 on a noisy local model of an IBM device
+                    └─ ibm          transpile + SamplerV2 on real IBM Quantum hardware (Qiskit Runtime)
 ```
 
-The simulator is useful for smoke-testing small programs. It is not a substitute for a validated simulator. The test suite verifies emitted QASM with an independent simulator and with Qiskit instead (see [Testing](../development/testing.md)).
+## Providers
 
-## Intended direction
+| Provider | Runs on | Noise | Needs | Status |
+|---|---|---|---|---|
+| `local` (default) | QCLang's dense statevector simulator | none | nothing | Implemented |
+| `qiskit-sim` | Qiskit `StatevectorSampler` | none | Python + `qiskit` | Implemented, tested |
+| `ibm-fake` | Qiskit Aer, using a calibrated model of a real IBM device | device model | + `qiskit-ibm-runtime`, `qiskit-aer` | Implemented, tested |
+| `ibm` | **real IBM Quantum hardware** | real | + `qiskit-ibm-runtime`, IBM Quantum account | Implemented. Shares its code with `ibm-fake`; not yet run against IBM's service in testing |
 
-A real runtime would separate three concerns, as described in the [roadmap](../development/ROADMAP.md):
+Setup and usage for IBM hardware: **[Running on IBM Quantum hardware](ibm-quantum.md)**.
 
-1. **Compiler backends** produce artifacts (OpenQASM 2/3, possibly QIR-Alliance QIR).
-2. **Execution providers** submit artifacts to simulators or hardware (e.g. through Qiskit or vendor SDKs), and handle credentials, queues and results.
-3. **Host-side classical code** consumes results.
+All providers report results the same way: `counts` maps classical-register bit strings (`c[n-1] … c[0]`, Qiskit order) to numbers of shots. `qclang run` prints them as a histogram and saves them to `<file>.counts.json`.
 
-None of these provider integrations exist today.
+![qclang run --provider local](../assets/cli-run-local.svg)
+
+## The Python bridge
+
+* Embedded with `include_str!` and written to the temp directory on first use, so there is nothing extra to install or locate.
+* Run with `$QCLANG_PYTHON`, or `python3`/`python` if that is unset.
+* Protocol: command-line arguments select the command; OpenQASM is sent on stdin; progress messages go to stderr (shown to the user); the last stdout line is a JSON object, `{"error": ...}` on failure.
+* Credentials are read by the Qiskit SDK itself, from a saved account or `QISKIT_IBM_TOKEN`/`QISKIT_IBM_INSTANCE`. QCLang never sees them on its command line or in its output.
+
+Why Python rather than calling IBM's REST API from Rust: hardware jobs must be transpiled to the device's native gates and qubit connectivity, and Qiskit's transpiler is the maintained, device-aware implementation. Re-implementing it in Rust would be large and error-prone. See design decision D8 in [design-decisions.md](../research/design-decisions.md).
+
+## The built-in simulator (`local`)
+
+`compiler/src/simulator.rs`:
+
+* **State:** a dense vector of 2ⁿ complex amplitudes. Qubit *k* is bit *k* of the basis index. Memory grows as 16·2ⁿ bytes, so roughly 20–25 qubits is the practical limit.
+* **Gates:** H, X, Y, Z, S, S†, T, T†, RX, RY, RZ, CNOT, SWAP. `|1>` initialisation is applied as X.
+* **Measurement:** sampled with `rand`, followed by collapse and renormalisation. `--provider local --shots N` re-runs the circuit N times on fresh states. `--simulate` prints a one-shot measurement log.
+* **No noise model, no seeding option.**
+
+## The `runtime/` crate
+
+`runtime/` is still a placeholder. Execution lives in the compiler crate (`compiler/src/execution/`) because the `qclang` binary is built from that crate, and a separate crate that depends on the compiler cannot also be used by its binary. Moving providers into `runtime/` would require splitting the CLI into its own crate. That is tracked in the [roadmap](../development/ROADMAP.md).

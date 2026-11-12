@@ -15,6 +15,13 @@ Without any of these, colour is used only when stdout is a terminal. Precedence 
 
 Progress bars are drawn only when stderr is a terminal.
 
+## Execution providers
+
+| Variable | Effect |
+|---|---|
+| `QCLANG_PYTHON` | Python interpreter used for the `qiskit-sim`, `ibm-fake` and `ibm` providers (default: `python3`, or `python` on Windows) |
+| `QISKIT_IBM_TOKEN`, `QISKIT_IBM_INSTANCE` | IBM Quantum credentials, read by the Qiskit SDK. Alternatively, save an account once; see [IBM Quantum](../runtime/ibm-quantum.md) |
+
 ## Output streams
 
 * **stdout:** informational lines, generated code (`--show`), statistics, test tables.
@@ -35,7 +42,7 @@ This means `qclang compile x.qc --show --silent > out.txt` captures only the cod
 | Command | Files |
 |---|---|
 | `compile` | `<name>.qasm` / `<name>.json` / `<name>.qir.txt` depending on `-f`, next to the input or in `-o DIR` |
-| `run` | `<input>.qasm` next to the input |
+| `run` | `<input>.qasm` next to the input; with `--provider`, also `<input>.counts.json` |
 | `test --report` | `test_report.json` in the current directory |
 
-`*.qir.txt` and `test_report.json` are listed in `.gitignore`.
+`*.qir.txt`, `*.counts.json` and `test_report.json` are listed in `.gitignore`.

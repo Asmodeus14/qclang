@@ -25,6 +25,7 @@ fn main() -> int {
 * **Two-layer checking.** An AST-level ownership checker gives source-located errors. An IR verifier then re-checks linearity *exactly* on the unrolled circuit, which catches cases such as `measure(q[i])` in two loops.
 * **Honest compilation.** Anything the OpenQASM 2.0 target cannot express faithfully (quantum operations conditioned on measurements, `qif`, calls that would need inlining) is rejected with an error that names the construct. Nothing is silently dropped.
 * **Verified optimizations.** `-O` performs inverse-gate cancellation and dead-qubit elimination. Both passes are tested for equivalence with an independent statevector simulator on randomized circuits.
+* **Runs on real quantum hardware.** `qclang run prog.qc --provider ibm` transpiles the circuit for an IBM Quantum device, submits it and prints the measured counts. `--provider ibm-fake` previews the same run on a noisy local model of the device.
 
 ## Current status (v0.2.2)
 
@@ -35,10 +36,11 @@ fn main() -> int {
 | Compile-time evaluation, loop unrolling, constant `if` | Implemented |
 | OpenQASM 2.0 backend: `h x y z s t rx ry rz cx`, SWAP | Implemented; output validated with Qiskit's `qasm2` parser |
 | Optimizer (`-O`) | Implemented: 2 passes |
-| Local statevector simulator (`qclang run --simulate`) | Experimental |
+| Execution: built-in simulator, Qiskit simulator, noisy IBM device models | Implemented (`qclang run --provider local\|qiskit-sim\|ibm-fake`) |
+| Execution on real IBM Quantum hardware | Implemented (`--provider ibm`; needs Python, Qiskit and an IBM Quantum account) |
 | User function calls, `qif`, measurement-conditioned gates | Rejected with an error (planned) |
-| OpenQASM 3, QIR-Alliance QIR, hardware execution | Not implemented |
-| `runtime/` crate | Placeholder (empty) |
+| OpenQASM 3, QIR-Alliance QIR, non-IBM hardware | Not implemented |
+| `runtime/` crate | Placeholder (execution lives in `compiler/src/execution/`) |
 
 The full table is in [docs/development/implementation-status.md](docs/development/implementation-status.md).
 
@@ -108,7 +110,15 @@ measure q[1] -> c[1];
 
 <p align="center"><img src="docs/assets/cli-affine-error.svg" alt="Real qclang output for two affine-ownership errors" width="720"></p>
 
-QCLang produces OpenQASM *text*. Running it on a simulator or on quantum hardware requires an external tool such as Qiskit. QCLang does not submit jobs anywhere.
+## Running it
+
+```bash
+qclang run examples/bell.qc --provider local --shots 1000      # built-in simulator
+qclang run examples/bell.qc --provider ibm-fake                # noisy model of an IBM device (local)
+qclang run examples/bell.qc --provider ibm                     # real IBM Quantum hardware
+```
+
+The hardware providers go through Qiskit (Python), which transpiles the circuit to the device's native gates. See [Running on IBM Quantum hardware](docs/runtime/ibm-quantum.md) for setup (`pip install qiskit-ibm-runtime` and an IBM Quantum account).
 
 ## Documentation
 
@@ -118,6 +128,7 @@ QCLang produces OpenQASM *text*. Running it on a simulator or on quantum hardwar
 | [Language](docs/language/syntax.md) | Syntax, types, affine ownership, control flow, gates |
 | [Compiler](docs/compiler/architecture.md) | Pipeline, IR, optimizations, code generation |
 | [CLI](docs/cli/commands.md) | Every `qclang` command and flag |
+| [IBM Quantum](docs/runtime/ibm-quantum.md) | Running programs on real quantum hardware |
 | [Development](docs/development/testing.md) | Testing, contributing, audit, status, roadmap |
 | [Documentation index](docs/README.md) | Everything else |
 
@@ -125,7 +136,7 @@ QCLang produces OpenQASM *text*. Running it on a simulator or on quantum hardwar
 
 The next batch of work is defined in [NEXT_STEPS.md](docs/development/NEXT_STEPS.md):
 
-1. Source spans in the IR.
+1. ~~Source spans in the IR~~ (done).
 2. Named registers in the output.
 3. Function inlining with ownership transfer.
 4. Classical feed-forward (`if (c == 1)`).

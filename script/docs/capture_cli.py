@@ -33,6 +33,12 @@ CAPTURES = [
     ("cli-semantic-error.svg", ["check", "examples/invalid/type_error.qc"]),
     ("cli-affine-error.svg", ["compile", "examples/invalid/use_after_measure.qc", "examples/invalid/no_cloning.qc"]),
     ("cli-test.svg", ["test", "examples/invalid"]),
+    ("cli-run-local.svg", ["run", "examples/bell.qc", "--provider", "local", "--shots", "1000"]),
+]
+
+# Captured only when QCLANG_PYTHON points at a Python with qiskit-ibm-runtime and qiskit-aer.
+QISKIT_CAPTURES = [
+    ("cli-run-ibm-fake.svg", ["run", "examples/bell.qc", "--provider", "ibm-fake", "--shots", "2000"]),
 ]
 
 # Terminal palette (dark theme, similar to common defaults).
@@ -148,7 +154,12 @@ def main():
     shutil.copytree(ROOT / "examples", work / "examples")
     env = dict(os.environ, CLICOLOR_FORCE="1", COLUMNS="100")
     ASSETS.mkdir(parents=True, exist_ok=True)
-    for name, args in CAPTURES:
+    captures = list(CAPTURES)
+    if os.environ.get("QCLANG_PYTHON"):
+        captures += QISKIT_CAPTURES
+    else:
+        print("QCLANG_PYTHON not set: skipping Qiskit-backed captures")
+    for name, args in captures:
         # Merge stderr into stdout at the OS level so lines keep their real order
         # (diagnostics go to stderr, progress and results to stdout).
         res = subprocess.run([str(EXE), *args], cwd=work, env=env,

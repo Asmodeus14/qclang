@@ -2,6 +2,7 @@
 use clap::{Parser, Subcommand, ValueEnum};
 use colored::*;
 use indicatif::{ProgressBar, ProgressStyle};
+use qclang_compiler::execution::{self, ExecutionResult, Provider, RunRequest};
 use qclang_compiler::{CompilationResult, CompileStats, Compiler};
 use self_update::cargo_crate_version;
 use std::fs;
@@ -64,14 +65,55 @@ enum Commands {
         /// Input QCLang file
         input: PathBuf,
 
-        /// Also run the experimental local statevector simulator
+        /// Also run one shot on the built-in simulator and print a measurement log
         #[arg(long)]
         simulate: bool,
 
         /// Disable optimizations for this run
         #[arg(long)]
         no_opt: bool,
+
+        /// Execute the circuit: local, qiskit-sim, ibm-fake or ibm (real hardware)
+        #[arg(long)]
+        provider: Option<Provider>,
+
+        /// Device to use (e.g. ibm_brisbane, FakeSherbrooke); default: least busy / FakeBrisbane
+        #[arg(long)]
+        backend: Option<String>,
+
+        /// Number of shots
+        #[arg(long, default_value_t = 1024)]
+        shots: usize,
+
+        /// Qiskit transpiler optimization level for device providers (0-3)
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u8).range(0..=3))]
+        optimization_level: u8,
+
+        /// Submit and return immediately with the job id (fetch later with `qclang job`)
+        #[arg(long)]
+        no_wait: bool,
+
+        /// Stop waiting after this many seconds (the job keeps running)
+        #[arg(long, default_value_t = 0)]
+        timeout: u64,
     },
+
+    /// Show the status and results of an IBM Quantum job
+    #[command(arg_required_else_help = true)]
+    Job {
+        /// Job id printed by `qclang run --provider ibm`
+        job_id: String,
+    },
+
+    /// List devices available to an execution provider
+    Backends {
+        /// local, qiskit-sim, ibm-fake or ibm
+        #[arg(long, default_value = "ibm")]
+        provider: Provider,
+    },
+
+    /// Check which execution providers are usable (Python, Qiskit, IBM credentials)
+    Providers,
 
     /// Compile every .qc file in a directory and compare with its .qasm file
     Test {
@@ -177,7 +219,26 @@ fn main() -> ExitCode {
             input,
             simulate,
             no_opt,
-        } => run_file(&input, simulate, !no_opt, cli.verbose),
+            provider,
+            backend,
+            shots,
+            optimization_level,
+            no_wait,
+            timeout,
+        } => {
+            let request = provider.map(|provider| RunRequest {
+                provider,
+                backend,
+                shots,
+                optimization_level,
+                wait: !no_wait,
+                timeout_secs: timeout,
+            });
+            run_file(&input, simulate, !no_opt, cli.verbose, request.as_ref())
+        }
+        Commands::Job { job_id } => show_job(&job_id),
+        Commands::Backends { provider } => show_backends(provider),
+        Commands::Providers => show_providers(),
         Commands::Test {
             dir,
             pattern,
@@ -566,7 +627,13 @@ fn compile_files(
     }
 }
 
-fn run_file(input_path: &Path, simulate: bool, optimize: bool, verbose: bool) -> bool {
+fn run_file(
+    input_path: &Path,
+    simulate: bool,
+    optimize: bool,
+    verbose: bool,
+    request: Option<&RunRequest>,
+) -> bool {
     println!(
         "{} Processing: {}",
         "[INFO]".blue().bold(),
@@ -638,6 +705,12 @@ fn run_file(input_path: &Path, simulate: bool, optimize: bool, verbose: bool) ->
         println!();
     }
 
+    if let Some(request) = request {
+        if !run_on_provider(input_path, &res, request) {
+            ok = false;
+        }
+    }
+
     let output_path = input_path.with_extension("qasm");
     if let Err(e) = fs::write(&output_path, &res.qasm) {
         eprintln!(
@@ -658,6 +731,205 @@ fn run_file(input_path: &Path, simulate: bool, optimize: bool, verbose: bool) ->
         show_generated_code(&res.qasm, "Generated OpenQASM");
     }
     ok
+}
+
+/// Execute a compiled program on a provider, print and save the result.
+fn run_on_provider(input_path: &Path, res: &CompilationResult, request: &RunRequest) -> bool {
+    println!("{}", "Execution".bold().underline());
+    if request.provider.is_hardware() {
+        println!(
+            "{} Submitting to IBM Quantum hardware ({} shots). This uses your account's QPU time, and queues can be long.",
+            "[INFO]".blue().bold(),
+            request.shots
+        );
+    } else {
+        println!(
+            "{} Running on provider '{}' ({} shots)...",
+            "[INFO]".blue().bold(),
+            request.provider.name(),
+            request.shots
+        );
+    }
+    let result = match execution::execute(&res.qasm, &res.ir, request) {
+        Ok(result) => result,
+        Err(e) => {
+            eprintln!("{} Execution failed: {}", "[ERR]".red().bold(), e);
+            return false;
+        }
+    };
+    print_execution(&result);
+    let counts_path = input_path.with_extension("counts.json");
+    let json = serde_json::to_string_pretty(&result.raw).unwrap_or_default();
+    match fs::write(&counts_path, json + "\n") {
+        Ok(()) => println!(
+            "{} Result written to {}",
+            "[OK]".green().bold(),
+            counts_path.display()
+        ),
+        Err(e) => {
+            eprintln!(
+                "{} Cannot write {}: {}",
+                "[ERR]".red().bold(),
+                counts_path.display(),
+                e
+            );
+            return false;
+        }
+    }
+    println!();
+    !matches!(result.status.as_str(), "ERROR" | "CANCELLED")
+}
+
+/// Print an execution result: provider, job, status and a counts histogram.
+fn print_execution(result: &ExecutionResult) {
+    println!("{:<15}: {}", "Provider", result.provider);
+    println!("{:<15}: {}", "Backend", result.backend);
+    if let Some(id) = &result.job_id {
+        println!("{:<15}: {}", "Job id", id);
+    }
+    println!("{:<15}: {}", "Status", result.status);
+    if let Some(t) = result.raw.get("transpiled") {
+        println!(
+            "{:<15}: depth {} after transpilation, ops {}",
+            "Device circuit", t["depth"], t["ops"]
+        );
+    }
+    let Some(counts) = &result.counts else {
+        if let Some(id) = &result.job_id {
+            println!(
+                "{} Results are not ready yet. Check later with: qclang job {}",
+                "[INFO]".blue().bold(),
+                id
+            );
+        }
+        return;
+    };
+    let total: usize = counts.values().sum();
+    let mut rows: Vec<(&String, &usize)> = counts.iter().collect();
+    rows.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+    let width = rows.iter().map(|(k, _)| k.len()).max().unwrap_or(4).max(4);
+    println!(
+        "\n{:<width$}  {:>7}  {:>6}   (bit order: c[n-1] ... c[0])",
+        "bits",
+        "count",
+        "prob",
+        width = width
+    );
+    for (bits, n) in rows {
+        let p = *n as f64 / total.max(1) as f64;
+        println!(
+            "{:<width$}  {:>7}  {:>6.3}   {}",
+            bits,
+            n,
+            p,
+            "█".repeat((p * 40.0).round() as usize).cyan(),
+            width = width
+        );
+    }
+}
+
+fn show_job(job_id: &str) -> bool {
+    match execution::job_status(job_id) {
+        Ok(result) => {
+            print_execution(&result);
+            !matches!(result.status.as_str(), "ERROR" | "CANCELLED")
+        }
+        Err(e) => {
+            eprintln!("{} {}", "[ERR]".red().bold(), e);
+            false
+        }
+    }
+}
+
+fn show_backends(provider: Provider) -> bool {
+    match execution::list_backends(provider) {
+        Ok(list) => {
+            println!("{:<24} {:>7} {:>13}", "Backend", "Qubits", "Pending jobs");
+            println!("{:-<46}", "-");
+            for b in list {
+                let field = |k: &str| match &b[k] {
+                    serde_json::Value::Null => "-".to_string(),
+                    serde_json::Value::String(s) => s.clone(),
+                    v => v.to_string(),
+                };
+                println!(
+                    "{:<24} {:>7} {:>13}",
+                    field("name"),
+                    field("qubits"),
+                    field("pending_jobs")
+                );
+            }
+            true
+        }
+        Err(e) => {
+            eprintln!("{} {}", "[ERR]".red().bold(), e);
+            false
+        }
+    }
+}
+
+fn show_providers() -> bool {
+    let line = |name: &str, ok: bool, detail: &str| {
+        let status = if ok {
+            "available  ".green()
+        } else {
+            "unavailable".red()
+        };
+        println!("{:<12} {} {}", name, status, detail.dimmed());
+    };
+    line("local", true, "built-in statevector simulator");
+    let report = match execution::doctor() {
+        Ok(r) => r,
+        Err(e) => {
+            for p in ["qiskit-sim", "ibm-fake", "ibm"] {
+                line(p, false, "needs Python with Qiskit");
+            }
+            eprintln!("{} {}", "[WARN]".yellow().bold(), e);
+            return true;
+        }
+    };
+    let has = |k: &str| report[k].is_string();
+    let version = |k: &str| report[k].as_str().unwrap_or("").to_string();
+    line(
+        "qiskit-sim",
+        has("qiskit"),
+        &if has("qiskit") {
+            format!("ideal simulation, qiskit {}", version("qiskit"))
+        } else {
+            "pip install qiskit".to_string()
+        },
+    );
+    let fake_ok = has("qiskit_ibm_runtime") && has("qiskit_aer");
+    line(
+        "ibm-fake",
+        fake_ok,
+        if fake_ok {
+            "noisy local models of IBM devices"
+        } else {
+            "pip install qiskit-ibm-runtime qiskit-aer"
+        },
+    );
+    let ibm_ok = has("qiskit_ibm_runtime") && has("ibm_credentials");
+    line(
+        "ibm",
+        ibm_ok,
+        &if !has("qiskit_ibm_runtime") {
+            "pip install qiskit-ibm-runtime".to_string()
+        } else if !has("ibm_credentials") {
+            "no IBM Quantum credentials found (see docs/runtime/ibm-quantum.md)".to_string()
+        } else {
+            format!(
+                "real hardware; credentials from {}",
+                version("ibm_credentials")
+            )
+        },
+    );
+    println!(
+        "\nPython: {} {}",
+        execution::python_command(),
+        version("python")
+    );
+    true
 }
 
 fn show_version(verbose: bool) {

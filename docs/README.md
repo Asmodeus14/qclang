@@ -23,7 +23,8 @@ Where a feature is parsed but not compiled, or is only planned, the page says so
 - [Code generation](compiler/code-generation.md): the OpenQASM 2.0 emitter
 
 ## Runtime
-- [Runtime architecture](runtime/runtime-architecture.md): what exists (a simulator) and what doesn't (a runtime)
+- [Runtime architecture](runtime/runtime-architecture.md): execution providers (built-in simulator, Qiskit, IBM devices)
+- [Running on IBM Quantum hardware](runtime/ibm-quantum.md): setup, usage, costs, troubleshooting
 - [Execution model](runtime/execution-model.md): what a compiled program means, and how to run it elsewhere
 
 ## CLI

@@ -23,7 +23,9 @@ compiler/                     crate `qclang_compiler` (library + `qclang` binary
     analysis.rs               IR verifier (structure + qubit linearity)
     optimizer.rs              gate cancellation, dead-qubit elimination
   src/codegen/qasm.rs         IR -> OpenQASM 2.0, statistics, depth
-  src/simulator.rs            experimental dense statevector simulator
+  src/simulator.rs            dense statevector simulator (the `local` provider)
+  src/execution/              execution providers: local, qiskit-sim, ibm-fake, ibm
+    qiskit_bridge.py          embedded Python bridge to Qiskit / IBM Quantum
   src/error.rs                CompilerError (currently unused by the pipeline)
   src/bin/qclang.rs           CLI (clap)
   tests/                      integration tests (see development/testing.md)

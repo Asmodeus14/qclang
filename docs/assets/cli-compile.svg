@@ -20,5 +20,5 @@
 <text x="16" y="296" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5"> 11 | measure q[1] -&gt; c[1];</tspan></text>
 <text x="16" y="314" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">----------------------</tspan></text>
 <text x="16" y="350" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#8fd18f" font-weight="bold">[OK]</tspan><tspan fill="#d7dde5"> All files compiled successfully.</tspan></text>
-<text x="16" y="394" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="10.5" fill="#7f8794">exit status 0 · Captured from qclang 0.2.2 (commit 83b1185 + uncommitted changes) on Windows 11 by script/docs/capture_cli.py</text>
+<text x="16" y="394" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="10.5" fill="#7f8794">exit status 0 · Captured from qclang 0.2.2 (commit b0b2126 + uncommitted changes) on Windows 11 by script/docs/capture_cli.py</text>
 </svg>
