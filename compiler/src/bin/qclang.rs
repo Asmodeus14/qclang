@@ -1,12 +1,13 @@
-// compiler/src/bin/qclang.rs - PROFESSIONAL CLI (PHASE 2.1)
+// compiler/src/bin/qclang.rs - the `qclang` command-line interface
 use clap::{Parser, Subcommand, ValueEnum};
 use colored::*;
-use indicatif::{ProgressBar, ProgressStyle, MultiProgress};
-use qclang_compiler::{Compiler, CompileStats};
+use indicatif::{ProgressBar, ProgressStyle};
+use qclang_compiler::{CompilationResult, CompileStats, Compiler};
 use self_update::cargo_crate_version;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 const APP_NAME: &str = "qclang";
@@ -16,54 +17,54 @@ const REPO_URL: &str = "https://github.com/Asmodeus14/qclang";
 #[command(name = APP_NAME)]
 #[command(author = "QCLang Team")]
 #[command(version = cargo_crate_version!())]
-#[command(about = "Quantum Computation Language Compiler", long_about = None)]
+#[command(about = "QCLang compiler: affine-typed quantum programs to OpenQASM 2.0", long_about = None)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
-    
+
     #[arg(long, global = true, help = "Disable colored output")]
     no_color: bool,
-    
+
     #[arg(short, long, global = true, help = "Verbose output")]
     verbose: bool,
-    
+
     #[arg(long, global = true, help = "Silent mode (no banners, minimal output)")]
     silent: bool,
 }
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Compile QCLang source files to OpenQASM
+    /// Compile QCLang source files to OpenQASM 2.0
     #[command(arg_required_else_help = true)]
     Compile {
         /// Input QCLang files
         #[arg(required = true, num_args = 1..)]
         input: Vec<PathBuf>,
-        
-        /// Output directory
+
+        /// Output directory (default: next to each input file)
         #[arg(short, long)]
         output: Option<PathBuf>,
-        
+
         /// Output format
         #[arg(short = 'f', long, default_value = "qasm")]
         format: OutputFormat,
-        
-        /// Show generated code
+
+        /// Print the generated code
         #[arg(short, long)]
         show: bool,
-        
-        /// Enable optimizations (Dead Qubit Elimination, Gate Cancellation)
+
+        /// Enable optimizations (gate cancellation, dead-qubit elimination)
         #[arg(short = 'O', long)]
         optimize: bool,
     },
-    
-    /// Compile and show detailed statistics
+
+    /// Compile one file and print circuit statistics
     #[command(arg_required_else_help = true)]
     Run {
         /// Input QCLang file
         input: PathBuf,
-        
-        /// Simulate execution
+
+        /// Also run the experimental local statevector simulator
         #[arg(long)]
         simulate: bool,
 
@@ -71,24 +72,28 @@ enum Commands {
         #[arg(long)]
         no_opt: bool,
     },
-    
-    /// Run the test suite
+
+    /// Compile every .qc file in a directory and compare with its .qasm file
     Test {
-        /// Run specific test pattern
+        /// Directory containing .qc files (default: ./tests)
+        #[arg(default_value = "tests")]
+        dir: PathBuf,
+
+        /// Only run files whose name contains this pattern
         #[arg(short, long)]
         pattern: Option<String>,
-        
-        /// Generate test report
+
+        /// Write a JSON report to test_report.json
         #[arg(long)]
         report: bool,
     },
-    
-    /// Update qclang to the latest version
+
+    /// Update qclang from GitHub Releases
     Update {
         /// Update to a specific release tag
         #[arg(short, long)]
         tag: Option<String>,
-        
+
         /// Auto-select the latest version
         #[arg(long)]
         latest: bool,
@@ -98,150 +103,175 @@ enum Commands {
         force: bool,
     },
 
-    /// Show project information and repository details
+    /// Show project information
     Info,
 
-    /// Show compiler capabilities
+    /// Show what this build of the compiler supports
     Capabilities,
-    
-    /// Validate syntax without compilation
+
+    /// Check files (lexing, parsing, types, ownership) without generating code
     Check {
         /// Input QCLang files
         #[arg(required = true, num_args = 1..)]
         input: Vec<PathBuf>,
-        
-        /// Show AST
+
+        /// Print the AST of each file
         #[arg(long)]
         ast: bool,
     },
-    
-    /// Show compiler version and info
+
+    /// Show compiler version
     Version,
-    
-    /// Benchmark compiler performance
+
+    /// Measure compile time of a small built-in program
     Benchmark {
         /// Number of iterations
         #[arg(short, long, default_value_t = 1000)]
         iterations: usize,
     },
-    
-    /// Interactive REPL mode
+
+    /// Interactive mode: compile single-line `fn main() ...` programs
     Repl,
 }
 
-#[derive(ValueEnum, Clone, Debug)]
+#[derive(ValueEnum, Clone, Debug, PartialEq)]
 enum OutputFormat {
+    /// OpenQASM 2.0 (.qasm)
     Qasm,
+    /// Statistics, warnings and QASM as JSON (.json)
     Json,
+    /// Both .qasm and .json
     Both,
+    /// QCLang internal IR text dump (.qir.txt); not QIR-Alliance QIR
     Qir,
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> ExitCode {
     let cli = Cli::parse();
-    
+
     if cli.no_color {
         colored::control::set_override(false);
     }
-    
-    // Only show banner on interactive commands (Repl, Info) or if explicitly requested via version
-    if !cli.silent && (matches!(cli.command, Commands::Repl | Commands::Info | Commands::Version)) {
+
+    if !cli.silent && matches!(cli.command, Commands::Info | Commands::Version) {
         print_banner();
     }
-    
-    match cli.command {
-        Commands::Compile { input, output, format, show, optimize } => {
-            compile_files(input, output.as_deref(), format, show, optimize, cli.verbose)?;
-        }
-        Commands::Run { input, simulate, no_opt } => {
-            run_file(&input, simulate, !no_opt, cli.verbose)?;
-        }
-        Commands::Test { pattern, report } => {
-            run_tests(pattern, report, cli.verbose)?;
-        }
-        Commands::Update { tag, latest, force } => {
-            if let Err(e) = handle_update_command(tag, latest, force) {
-                eprintln!("{} Update failed: {}", "[ERR]".red().bold(), e);
-                
-                // LINUX HINT
-                #[cfg(target_os = "linux")]
-                if e.to_string().contains("Permission denied") {
-                    eprintln!("{} Hint: Run with sudo: `sudo qclang update`", "[INFO]".blue().bold());
-                }
 
-                // WINDOWS HINT
-                #[cfg(target_os = "windows")]
-                if e.to_string().contains("Access is denied") {
-                    eprintln!("\n{}", "PERMISSION ERROR:".red().bold());
-                    eprintln!("  Windows blocked the update because QCLang is installed in a protected folder.");
-                    eprintln!("  To fix this:");
-                    eprintln!("  1. Close this terminal.");
-                    eprintln!("  2. Right-click your terminal icon.");
-                    eprintln!("  3. Select 'Run as Administrator'.");
-                    eprintln!("  4. Run `qclang update` again.");
+    let ok = match cli.command {
+        Commands::Compile {
+            input,
+            output,
+            format,
+            show,
+            optimize,
+        } => compile_files(
+            input,
+            output.as_deref(),
+            format,
+            show,
+            optimize,
+            cli.verbose,
+            cli.silent,
+        ),
+        Commands::Run {
+            input,
+            simulate,
+            no_opt,
+        } => run_file(&input, simulate, !no_opt, cli.verbose),
+        Commands::Test {
+            dir,
+            pattern,
+            report,
+        } => run_tests(&dir, pattern.as_deref(), report),
+        Commands::Update { tag, latest, force } => {
+            match handle_update_command(tag, latest, force) {
+                Ok(()) => true,
+                Err(e) => {
+                    eprintln!("{} Update failed: {}", "[ERR]".red().bold(), e);
+
+                    #[cfg(target_os = "linux")]
+                    if e.to_string().contains("Permission denied") {
+                        eprintln!(
+                            "{} Hint: Run with sudo: `sudo qclang update`",
+                            "[INFO]".blue().bold()
+                        );
+                    }
+
+                    #[cfg(target_os = "windows")]
+                    if e.to_string().contains("Access is denied") {
+                        eprintln!("\n{}", "PERMISSION ERROR:".red().bold());
+                        eprintln!("  Windows blocked the update because QCLang is installed in a protected folder.");
+                        eprintln!("  Re-run `qclang update` from a terminal started with 'Run as Administrator'.");
+                    }
+                    false
                 }
-                
-                std::process::exit(1);
             }
         }
         Commands::Info => {
             show_info();
+            true
         }
         Commands::Capabilities => {
             show_capabilities();
+            true
         }
-        Commands::Check { input, ast } => {
-            check_files(&input, ast, cli.verbose)?;
-        }
+        Commands::Check { input, ast } => check_files(&input, ast),
         Commands::Version => {
             show_version(cli.verbose);
+            true
         }
-        Commands::Benchmark { iterations } => {
-            run_benchmark(iterations)?;
-        }
-        Commands::Repl => {
-            start_repl()?;
-        }
+        Commands::Benchmark { iterations } => run_benchmark(iterations),
+        Commands::Repl => start_repl().is_ok(),
+    };
+
+    if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
     }
-    
-    Ok(())
 }
 
 fn print_banner() {
-    let cat_art = r#"
-    ╔══════════════════════════════════════════════════════════════════╗
-    ║                                                                  ║
-    ║                /\_/\      Q U A N T U M   C A T                  ║
-    ║               ( o.o )     Schrödinger's Companion                ║
-    ║                > ^ <                                             ║
-    ║                           QCLang Compiler v0.6.0                 ║
-    ║          ░░░░░░  ░░░░░░  ░░░░░░  ░░░░░░                          ║
-    ║          ░░      ░░  ░░  ░░      ░░  ░░                          ║
-    ║          ░░░░░░  ░░░░░░  ░░░░░░  ░░░░░░                          ║
-    ║              ░░  ░░  ░░      ░░  ░░  ░░                          ║
-    ║          ░░░░░░  ░░  ░░  ░░░░░░  ░░  ░░                          ║
-    ║                                                                  ║
-    ╚══════════════════════════════════════════════════════════════════╝
-    "#;
+    let cat_art = format!(
+        r#"
+      /\_/\      Q U A N T U M   C A T
+     ( o.o )     Schrödinger's Companion
+      > ^ <      QCLang Compiler v{}
+"#,
+        qclang_compiler::VERSION
+    );
     println!("{}", cat_art.cyan().bold());
 }
 
 fn show_info() {
     println!("{:<15} : {}", "Repository", REPO_URL.underline().blue());
     println!("{:<15} : {}", "Version", cargo_crate_version!().green());
-    println!("{:<15} : {}", "License", "Apache-2.0 / MIT");
-    println!("{:<15} : {}", "Architecture", "x86_64 (Quantum IR Backend)");
-    println!("{:<15} : {}", "Optimizations", "Gate Cancellation, Dead Qubit Elimination");
+    println!("{:<15} : {}", "Commit", qclang_compiler::git_commit_hash());
+    println!("{:<15} : Apache-2.0", "License");
+    println!(
+        "{:<15} : {}-{}",
+        "Host",
+        std::env::consts::ARCH,
+        std::env::consts::OS
+    );
+    println!("{:<15} : OpenQASM 2.0", "Target");
+    println!(
+        "{:<15} : Gate cancellation, dead-qubit elimination (with -O)",
+        "Optimizations"
+    );
     println!();
     println!("{}", "Description:".bold());
-    println!("  QCLang is a high-performance, systems-level quantum programming language");
-    println!("  designed for safety and speed. It compiles to optimized OpenQASM 2.0");
-    println!("  and features a unique ownership-based type system to prevent quantum errors.");
+    println!("  QCLang is a quantum programming language with Rust-inspired syntax and");
+    println!("  affine (use-at-most-once) checking of qubits. It compiles to OpenQASM 2.0.");
 }
 
 // ---------------- Update Logic ----------------
 
-fn handle_update_command(tag: Option<String>, latest: bool, force: bool) -> Result<(), Box<dyn std::error::Error>> {
+fn handle_update_command(
+    tag: Option<String>,
+    latest: bool,
+    force: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(t) = tag {
         return perform_update(&t, force);
     }
@@ -268,25 +298,33 @@ fn handle_update_command(tag: Option<String>, latest: bool, force: bool) -> Resu
     println!("{:-<50}", "-");
     println!("{:<5} | {:<20} | {:<10}", "Index", "Version", "Status");
     println!("{:-<50}", "-");
-    
+
     let current_ver = format!("v{}", cargo_crate_version!());
-    
+
     for (i, release) in releases.iter().enumerate() {
-        let status = if release.tag_name == current_ver { "Current" } else { "" };
-        println!("{:<5} | {:<20} | {:<10}", 
-            i.to_string(), 
-            release.tag_name.green(), 
+        let status = if release.tag_name == current_ver {
+            "Current"
+        } else {
+            ""
+        };
+        println!(
+            "{:<5} | {:<20} | {:<10}",
+            i.to_string(),
+            release.tag_name.green(),
             status.dimmed()
         );
     }
     println!("{:-<50}", "-");
 
-    print!("\nSelect version index (0-{}) [default: 0]: ", releases.len() - 1);
+    print!(
+        "\nSelect version index (0-{}) [default: 0]: ",
+        releases.len() - 1
+    );
     io::stdout().flush()?;
 
     let mut input = String::new();
     io::stdin().read_line(&mut input)?;
-    
+
     let selection: usize = if input.trim().is_empty() {
         0
     } else {
@@ -302,8 +340,7 @@ fn handle_update_command(tag: Option<String>, latest: bool, force: bool) -> Resu
 }
 
 struct ReleaseInfo {
-    version: String,
-    tag_name: String, 
+    tag_name: String,
 }
 
 fn fetch_releases() -> Result<Vec<ReleaseInfo>, Box<dyn std::error::Error>> {
@@ -313,24 +350,26 @@ fn fetch_releases() -> Result<Vec<ReleaseInfo>, Box<dyn std::error::Error>> {
         .build()?
         .fetch()?;
 
-    Ok(releases.iter().map(|r| {
-        let raw_version = r.version.trim_start_matches('v');
-        let tag_name = format!("v{}", raw_version);
-        ReleaseInfo {
-            version: r.version.clone(),
-            tag_name,
-        }
-    }).collect())
+    Ok(releases
+        .iter()
+        .map(|r| ReleaseInfo {
+            tag_name: format!("v{}", r.version.trim_start_matches('v')),
+        })
+        .collect())
 }
 
 fn perform_update(tag: &str, force: bool) -> Result<(), Box<dyn std::error::Error>> {
-    let target_os = if cfg!(target_os = "windows") { "windows-x86_64" } else { "linux-x86_64" };
+    let target_os = if cfg!(target_os = "windows") {
+        "windows-x86_64"
+    } else {
+        "linux-x86_64"
+    };
     let current_ver = cargo_crate_version!();
-    
+
     let status = self_update::backends::github::Update::configure()
         .repo_owner("Asmodeus14")
         .repo_name("qclang")
-        .bin_name("qclang") 
+        .bin_name("qclang")
         .show_download_progress(true)
         .current_version(current_ver)
         .target(target_os)
@@ -339,24 +378,38 @@ fn perform_update(tag: &str, force: bool) -> Result<(), Box<dyn std::error::Erro
 
     let latest_version = status.target_version().unwrap_or_default();
     let current_tag = format!("v{}", current_ver);
-    
-    if !force && (latest_version == current_tag || latest_version == current_ver || current_tag == tag) {
+
+    if !force
+        && (latest_version == current_tag || latest_version == current_ver || current_tag == tag)
+    {
         println!("{} Already on version {}", "[OK]".green().bold(), tag);
         return Ok(());
     }
 
     println!("{} Downloading {}...", "[INFO]".blue().bold(), tag);
-    
-    match status.update() {
-        Ok(_) => {
-            println!("{} Successfully updated to {}", "[OK]".green().bold(), tag);
-            Ok(())
-        },
-        Err(e) => Err(Box::new(e)),
-    }
+    status.update()?;
+    println!("{} Successfully updated to {}", "[OK]".green().bold(), tag);
+    Ok(())
 }
 
 // ---------------- Compilation & Execution ----------------
+
+fn json_report(file: &Path, res: &CompilationResult) -> serde_json::Value {
+    serde_json::json!({
+        "file": file.display().to_string(),
+        "compiler_version": qclang_compiler::VERSION,
+        "target": "OpenQASM 2.0",
+        "stats": {
+            "qubits": res.stats.qubits,
+            "cbits": res.stats.cbits,
+            "gates": res.stats.gates,
+            "measurements": res.stats.measurements,
+            "depth": res.stats.depth,
+        },
+        "warnings": res.warnings,
+        "qasm": res.qasm,
+    })
+}
 
 fn compile_files(
     inputs: Vec<PathBuf>,
@@ -365,165 +418,289 @@ fn compile_files(
     show: bool,
     optimize: bool,
     verbose: bool,
-) -> Result<(), Box<dyn std::error::Error>> {
-    if !verbose {
+    silent: bool,
+) -> bool {
+    if !silent {
         let opt_msg = if optimize { "Enabled" } else { "Disabled" };
-        println!("{} Compilation started (Optimization: {})", "[INFO]".blue().bold(), opt_msg);
+        println!(
+            "{} Compilation started (Optimization: {})",
+            "[INFO]".blue().bold(),
+            opt_msg
+        );
     }
-    
+
+    if let Some(dir) = output_dir {
+        if let Err(e) = fs::create_dir_all(dir) {
+            eprintln!(
+                "{} Cannot create output directory {}: {}",
+                "[ERR]".red().bold(),
+                dir.display(),
+                e
+            );
+            return false;
+        }
+    }
+
     let total_files = inputs.len();
     let mut success_count = 0;
-    
-    let multi = MultiProgress::new();
-    let style = ProgressStyle::with_template("{spinner:.cyan} [{elapsed_precise}] [{bar:40.cyan/blue}] {pos}/{len} ({eta}) {msg}")
-        .unwrap()
-        .progress_chars("█▓▒░");
-        
-    let main_pb = multi.add(ProgressBar::new(total_files as u64));
-    main_pb.set_style(style);
-    main_pb.set_message("Initializing...");
-    main_pb.enable_steady_tick(Duration::from_millis(100));
-    
+
+    // The progress bar is hidden automatically when stderr is not a terminal.
+    let pb = ProgressBar::new(total_files as u64);
+    if let Ok(style) =
+        ProgressStyle::with_template("{spinner:.cyan} [{bar:30.cyan/blue}] {pos}/{len} {msg}")
+    {
+        pb.set_style(style.progress_chars("█▓▒░"));
+    }
+    pb.enable_steady_tick(Duration::from_millis(100));
+
     for input_path in inputs {
-        let file_name = input_path.file_name().unwrap_or_default().to_string_lossy();
-        main_pb.set_message(format!("Compiling {}", file_name));
+        let file_name = input_path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
+        pb.set_message(format!("Compiling {}", file_name));
 
         let source = match fs::read_to_string(&input_path) {
             Ok(s) => s,
             Err(e) => {
-                main_pb.suspend(|| eprintln!("{} Failed to read {}: {}", "[ERR]".red().bold(), input_path.display(), e));
+                pb.suspend(|| {
+                    eprintln!(
+                        "{} Failed to read {}: {}",
+                        "[ERR]".red().bold(),
+                        input_path.display(),
+                        e
+                    )
+                });
+                pb.inc(1);
                 continue;
             }
         };
-        
-        let result = Compiler::compile_with_stats(&source, optimize);
-        
-        match result {
+
+        match Compiler::compile_with_stats(&source, optimize) {
             Ok(res) => {
-                success_count += 1;
-                
-                let output_path = if let Some(dir) = output_dir {
-                    dir.join(input_path.file_name().unwrap()).with_extension("qasm")
-                } else {
-                    input_path.with_extension("qasm")
+                let base = match output_dir {
+                    Some(dir) => dir.join(&file_name),
+                    None => input_path.clone(),
                 };
-                
-                match format {
-                    OutputFormat::Qasm => fs::write(&output_path, &res.qasm)?,
-                    _ => fs::write(&output_path, &res.qasm)?, 
+                let mut outputs: Vec<(PathBuf, String)> = Vec::new();
+                if matches!(format, OutputFormat::Qasm | OutputFormat::Both) {
+                    outputs.push((base.with_extension("qasm"), res.qasm.clone()));
                 }
-                
-                if show {
-                    main_pb.suspend(|| show_generated_code(&res.qasm, "Generated OpenQASM"));
+                if matches!(format, OutputFormat::Json | OutputFormat::Both) {
+                    let json = serde_json::to_string_pretty(&json_report(&input_path, &res))
+                        .unwrap_or_default();
+                    outputs.push((base.with_extension("json"), json + "\n"));
                 }
-                
-                if verbose {
-                    main_pb.suspend(|| print_file_stats(&file_name, &res.stats));
+                if format == OutputFormat::Qir {
+                    outputs.push((base.with_extension("qir.txt"), res.ir.to_text()));
                 }
+
+                let mut write_ok = true;
+                for (path, contents) in &outputs {
+                    if let Err(e) = fs::write(path, contents) {
+                        write_ok = false;
+                        pb.suspend(|| {
+                            eprintln!(
+                                "{} Cannot write {}: {}",
+                                "[ERR]".red().bold(),
+                                path.display(),
+                                e
+                            )
+                        });
+                    }
+                }
+                if write_ok {
+                    success_count += 1;
+                }
+
+                pb.suspend(|| {
+                    for w in &res.warnings {
+                        eprintln!("{} {}: {}", "[WARN]".yellow().bold(), file_name, w);
+                    }
+                    if show {
+                        let (label, code) = if format == OutputFormat::Qir {
+                            ("QCLang internal IR", res.ir.to_text())
+                        } else {
+                            ("Generated OpenQASM", res.qasm.clone())
+                        };
+                        show_generated_code(&code, label);
+                    }
+                    if verbose {
+                        for (path, _) in &outputs {
+                            println!("{} Wrote {}", "[OK]".green().bold(), path.display());
+                        }
+                        print_file_stats(&file_name, &res.stats);
+                    }
+                });
             }
             Err(errors) => {
-                main_pb.suspend(|| {
-                    eprintln!("{} Compilation failed: {}", "[ERR]".red().bold(), input_path.display());
+                pb.suspend(|| {
+                    eprintln!(
+                        "{} Compilation failed: {}",
+                        "[ERR]".red().bold(),
+                        input_path.display()
+                    );
                     print_errors(&errors);
                 });
             }
         }
-        main_pb.inc(1);
+        pb.inc(1);
     }
-    
-    main_pb.finish_and_clear();
-    
+
+    pb.finish_and_clear();
+
     if success_count == total_files {
-        println!("{} All files compiled successfully.", "[OK]".green().bold());
+        if !silent {
+            println!("{} All files compiled successfully.", "[OK]".green().bold());
+        }
+        true
     } else {
-        println!("{} Compiled {}/{} files.", "[WARN]".yellow().bold(), success_count, total_files);
+        eprintln!(
+            "{} Compiled {}/{} files.",
+            "[ERR]".red().bold(),
+            success_count,
+            total_files
+        );
+        false
     }
-    Ok(())
 }
 
-fn run_file(
-    input_path: &Path,
-    simulate: bool,
-    optimize: bool,
-    verbose: bool,
-) -> Result<(), Box<dyn std::error::Error>> {
-    println!("{} Processing: {}", "[INFO]".blue().bold(), input_path.display());
-    
-    let source = fs::read_to_string(input_path)?;
+fn run_file(input_path: &Path, simulate: bool, optimize: bool, verbose: bool) -> bool {
+    println!(
+        "{} Processing: {}",
+        "[INFO]".blue().bold(),
+        input_path.display()
+    );
+
+    let source = match fs::read_to_string(input_path) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!(
+                "{} Failed to read {}: {}",
+                "[ERR]".red().bold(),
+                input_path.display(),
+                e
+            );
+            return false;
+        }
+    };
     let start_time = Instant::now();
-    
     let result = Compiler::compile_with_stats(&source, optimize);
     let elapsed = start_time.elapsed();
-    
-    match result {
-        Ok(res) => {
-            let opt_status = if optimize { "Yes" } else { "No" };
-            
-            println!("{}", "Compilation Summary".bold().underline());
-            println!("{:<15}: {}", "Status", "Success".green());
-            println!("{:<15}: {:.4}s", "Time", elapsed.as_secs_f64());
-            println!("{:<15}: {}", "Optimization", opt_status);
-            println!("{:<15}: {}", "Output", "OpenQASM 2.0");
-            println!();
 
-            print_circuit_diagram(&res.stats);
-            
-            println!("\n{}", "Circuit Statistics".bold().underline());
-            println!("{:<15}: {}", "Qubits", res.stats.qubits);
-            println!("{:<15}: {}", "Gates", res.stats.gates);
-            println!("{:<15}: {}", "Measurements", res.stats.measurements);
-            println!("{:<15}: {}", "Depth", res.stats.gates);
-            println!();
-
-            // === SIMULATION BLOCK ===
-            if simulate {
-                println!("{}", "Quantum Simulation".bold().underline());
-                println!("{} Initializing Statevector Simulator...", "[INFO]".blue().bold());
-                
-                let mut sim = qclang_compiler::simulator::Simulator::new();
-                match sim.execute(&res.ir) {
-                    Ok(log) => {
-                        // Print raw log (cleaned of internal emojis if they existed in lib)
-                        println!("{}", log.replace("🚀 ", "").replace("🏁 ", ""));
-                        println!("{} Simulation finished successfully.", "[OK]".green().bold());
-                    }
-                    Err(e) => {
-                        println!("{} Simulation Error: {}", "[ERR]".red().bold(), e);
-                    }
-                }
-                println!();
-            }
-            // ========================
-
-            let output_path = input_path.with_extension("qasm");
-            fs::write(&output_path, &res.qasm)?;
-            println!("{} Output written to {}", "[OK]".green().bold(), output_path.display());
-            
-            if verbose {
-                show_generated_code(&res.qasm, "Generated OpenQASM");
-            }
-        }
+    let res = match result {
+        Ok(res) => res,
         Err(errors) => {
             eprintln!("{} Compilation failed", "[ERR]".red().bold());
             print_errors(&errors);
+            return false;
         }
+    };
+
+    for w in &res.warnings {
+        eprintln!("{} {}", "[WARN]".yellow().bold(), w);
     }
-    Ok(())
+
+    println!("{}", "Compilation Summary".bold().underline());
+    println!("{:<15}: {}", "Status", "Success".green());
+    println!("{:<15}: {:.4}s", "Time", elapsed.as_secs_f64());
+    println!(
+        "{:<15}: {}",
+        "Optimization",
+        if optimize { "Yes" } else { "No" }
+    );
+    println!("{:<15}: OpenQASM 2.0", "Output");
+    println!();
+
+    println!("{}", "Circuit Statistics".bold().underline());
+    println!("{:<15}: {}", "Qubits", res.stats.qubits);
+    println!("{:<15}: {}", "Classical bits", res.stats.cbits);
+    println!("{:<15}: {}", "Gates", res.stats.gates);
+    println!("{:<15}: {}", "Measurements", res.stats.measurements);
+    println!("{:<15}: {}", "Depth", res.stats.depth);
+    println!();
+
+    let mut ok = true;
+    if simulate {
+        println!("{}", "Quantum Simulation (experimental)".bold().underline());
+        let mut sim = qclang_compiler::simulator::Simulator::new();
+        match sim.execute(&res.ir) {
+            Ok(log) => {
+                println!("{}", log);
+                println!("{} Simulation finished.", "[OK]".green().bold());
+            }
+            Err(e) => {
+                eprintln!("{} Simulation error: {}", "[ERR]".red().bold(), e);
+                ok = false;
+            }
+        }
+        println!();
+    }
+
+    let output_path = input_path.with_extension("qasm");
+    if let Err(e) = fs::write(&output_path, &res.qasm) {
+        eprintln!(
+            "{} Cannot write {}: {}",
+            "[ERR]".red().bold(),
+            output_path.display(),
+            e
+        );
+        return false;
+    }
+    println!(
+        "{} Output written to {}",
+        "[OK]".green().bold(),
+        output_path.display()
+    );
+
+    if verbose {
+        show_generated_code(&res.qasm, "Generated OpenQASM");
+    }
+    ok
 }
 
 fn show_version(verbose: bool) {
-    println!("qclang {} ({})", cargo_crate_version!(), qclang_compiler::build_timestamp());
+    println!("qclang {}", qclang_compiler::VERSION);
     if verbose {
         println!("Commit:  {}", qclang_compiler::git_commit_hash());
         println!("License: Apache-2.0");
     }
 }
 
-fn check_files(inputs: &[PathBuf], show_ast: bool, _verbose: bool) -> Result<(), Box<dyn std::error::Error>> {
-    println!("{} Syntax Check Mode", "[INFO]".blue().bold());
-    
+/// Run the front-end (lexing, parsing, type and ownership checks) on a source.
+fn check_source(source: &str) -> Result<qclang_compiler::ast::Program, Vec<String>> {
+    let (tokens, lex_errors) = qclang_compiler::lexer::lex(source);
+    if !lex_errors.is_empty() {
+        return Err(lex_errors
+            .iter()
+            .map(|e| format!("Lexical error at line {}", e))
+            .collect());
+    }
+    let mut parser = qclang_compiler::parser::Parser::new(tokens.into_iter(), source.to_string());
+    let program = parser.parse_program();
+    if !parser.errors.is_empty() {
+        return Err(parser
+            .errors
+            .iter()
+            .map(|e| format!("Syntax error at line {}", e))
+            .collect());
+    }
+    let mut analyzer = qclang_compiler::semantics::SemanticAnalyzer::new();
+    if let Err(errors) = analyzer.analyze_program(&program) {
+        return Err(errors.iter().map(|e| e.to_string()).collect());
+    }
+    let mut ownership = qclang_compiler::semantics::OwnershipChecker::new(source);
+    ownership.set_type_registry(analyzer.get_type_registry().clone());
+    if let Err(errors) = ownership.check_program(&program) {
+        return Err(errors.iter().map(|e| e.to_string()).collect());
+    }
+    Ok(program)
+}
+
+fn check_files(inputs: &[PathBuf], show_ast: bool) -> bool {
     let mut error_count = 0;
-    
+
     for input_path in inputs {
         let source = match fs::read_to_string(input_path) {
             Ok(s) => s,
@@ -533,94 +710,215 @@ fn check_files(inputs: &[PathBuf], show_ast: bool, _verbose: bool) -> Result<(),
                 continue;
             }
         };
-        
-        let tokens = qclang_compiler::lexer::tokenize(&source);
-        let mut parser = qclang_compiler::parser::Parser::new(tokens.into_iter(), source.clone());
-        let program = parser.parse_program();
-        
-        if parser.errors.is_empty() {
-             let mut analyzer = qclang_compiler::semantics::SemanticAnalyzer::new();
-             if let Err(e) = analyzer.analyze_program(&program) {
-                 println!("{} {}: Semantic Error", "[ERR]".red().bold(), input_path.display());
-                 for err in e { println!("  - {}", err); }
-                 error_count += 1;
-             } else {
-                 println!("{} {}: OK", "[OK]".green().bold(), input_path.display());
-             }
-             if show_ast { println!("{:#?}", program); }
-        } else {
-            println!("{} {}: Syntax Error", "[ERR]".red().bold(), input_path.display());
-            for err in parser.errors { println!("  - {}", err); }
-            error_count += 1;
+
+        match check_source(&source) {
+            Ok(program) => {
+                println!("{} {}: OK", "[OK]".green().bold(), input_path.display());
+                if show_ast {
+                    println!("{:#?}", program);
+                }
+            }
+            Err(errors) => {
+                eprintln!("{} {}", "[ERR]".red().bold(), input_path.display());
+                print_errors(&errors);
+                error_count += 1;
+            }
         }
     }
-    
-    if error_count == 0 {
-        // Silent success for scripts
-    }
-    Ok(())
+
+    error_count == 0
 }
 
-fn start_repl() -> Result<(), Box<dyn std::error::Error>> {
+fn start_repl() -> io::Result<()> {
     print_banner();
+    println!("Enter a complete program on one line, e.g.");
+    println!("  fn main() -> int {{ qubit q = |0>; H(q); cbit r = measure(q); return 0; }}");
     println!("Type 'exit' to quit.");
-    
+
     loop {
         print!("> ");
         io::stdout().flush()?;
-        
+
         let mut input = String::new();
-        io::stdin().read_line(&mut input)?;
+        if io::stdin().read_line(&mut input)? == 0 {
+            break;
+        }
         let input = input.trim();
-        
-        if input == "quit" || input == "exit" { break; }
-        if input.is_empty() { continue; }
-        
-        if input.starts_with("fn") {
-            // Note: REPL logic might need updates if we want to run simulation here too,
-            // but for now we keep it simple compilation.
-            match Compiler::compile_with_stats(input, true) {
-                Ok(res) => println!("{}", res.qasm),
-                Err(e) => for err in e { println!("Error: {}", err); }
+
+        if input == "quit" || input == "exit" {
+            break;
+        }
+        if input.is_empty() {
+            continue;
+        }
+
+        match Compiler::compile_with_stats(input, false) {
+            Ok(res) => {
+                for w in &res.warnings {
+                    println!("warning: {}", w);
+                }
+                println!("{}", res.qasm);
             }
-        } else {
-            println!("Note: Only full functions supported in REPL currently.");
+            Err(e) => {
+                for err in e {
+                    println!("error: {}", err);
+                }
+            }
         }
     }
     Ok(())
 }
 
-fn run_tests(_pattern: Option<String>, report: bool, verbose: bool) -> Result<(), Box<dyn std::error::Error>> {
-    println!("{} Running test suite...", "[INFO]".blue().bold());
-    // Stub
-    let tests = [
-        ("basic_circuit", true),
-        ("entanglement", true),
-        ("teleportation", true),
-        ("phase_estimation", true),
-        ("shors_algorithm", true),
-    ];
+/// Compile every `.qc` file in `dir` (with `-O` only for `*.O.qc` files) and compare the
+/// output with the sibling `.qasm` file, if one exists. A `.qc` file whose
+/// first line is `// expect-error: <text>` must instead fail with an error
+/// containing `<text>`.
+fn run_tests(dir: &Path, pattern: Option<&str>, report: bool) -> bool {
+    let mut files: Vec<PathBuf> = match fs::read_dir(dir) {
+        Ok(entries) => entries
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.extension().is_some_and(|ext| ext == "qc"))
+            .filter(|p| {
+                pattern.is_none_or(|pat| {
+                    p.file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .contains(pat)
+                })
+            })
+            .collect(),
+        Err(e) => {
+            eprintln!(
+                "{} Cannot read test directory {}: {}",
+                "[ERR]".red().bold(),
+                dir.display(),
+                e
+            );
+            return false;
+        }
+    };
+    files.sort();
 
-    println!("{:<20} | {:<10}", "Test Case", "Result");
-    println!("{:-<33}", "-");
-    
-    for (name, passed) in tests {
-        let res = if passed { "PASS".green() } else { "FAIL".red() };
-        println!("{:<20} | {}", name, res);
+    println!(
+        "{} Running {} test file(s) in {}",
+        "[INFO]".blue().bold(),
+        files.len(),
+        dir.display()
+    );
+    println!("{:<32} | {:<6} | Detail", "Test", "Result");
+    println!("{:-<70}", "-");
+
+    let mut results = Vec::new();
+    let mut failed = 0;
+    for path in &files {
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
+        let (passed, detail) = run_one_test(path);
+        if !passed {
+            failed += 1;
+        }
+        let label = if passed { "PASS".green() } else { "FAIL".red() };
+        println!("{:<32} | {:<6} | {}", name, label, detail);
+        results.push(serde_json::json!({"file": name, "passed": passed, "detail": detail}));
     }
-    println!("{:-<33}", "-");
-    
-    if report { println!("Report generated: test_report.json"); }
-    Ok(())
+    println!("{:-<70}", "-");
+    println!("{} passed, {} failed", files.len() - failed, failed);
+
+    if report {
+        let json = serde_json::json!({
+            "compiler_version": qclang_compiler::VERSION,
+            "directory": dir.display().to_string(),
+            "passed": files.len() - failed,
+            "failed": failed,
+            "results": results,
+        });
+        match fs::write(
+            "test_report.json",
+            serde_json::to_string_pretty(&json).unwrap_or_default(),
+        ) {
+            Ok(()) => println!("Report written to test_report.json"),
+            Err(e) => {
+                eprintln!("{} Cannot write report: {}", "[ERR]".red().bold(), e);
+                return false;
+            }
+        }
+    }
+
+    failed == 0 && !files.is_empty()
 }
 
-fn run_benchmark(iterations: usize) -> Result<(), Box<dyn std::error::Error>> {
-    println!("{} Running compiler benchmarks (n={})...", "[INFO]".blue().bold(), iterations);
-    
-    let source = "fn main() -> int { qubit q = |0>; q = H(q); cbit r = measure(q); return 0; }";
-    
-    // Warmup
-    for _ in 0..10 { let _ = Compiler::compile_with_stats(source, true); }
+fn run_one_test(path: &Path) -> (bool, String) {
+    let source = match fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) => return (false, format!("cannot read: {}", e)),
+    };
+    let expected_error = source
+        .lines()
+        .next()
+        .and_then(|l| l.trim().strip_prefix("// expect-error:"))
+        .map(|s| s.trim().to_string());
+    // Same convention as compiler/tests/golden.rs: `name.O.qc` compiles with -O.
+    let optimize = path.to_string_lossy().ends_with(".O.qc");
+
+    match (
+        Compiler::compile_with_stats(&source, optimize),
+        expected_error,
+    ) {
+        (Err(errors), Some(expected)) => {
+            if errors.iter().any(|e| e.contains(&expected)) {
+                (true, "rejected as expected".to_string())
+            } else {
+                (false, format!("wrong error: {}", errors.join(" | ")))
+            }
+        }
+        (Ok(_), Some(expected)) => (
+            false,
+            format!("compiled, but expected error '{}'", expected),
+        ),
+        (Err(errors), None) => (false, errors.join(" | ")),
+        (Ok(res), None) => {
+            let golden = path.with_extension("qasm");
+            match fs::read_to_string(&golden) {
+                Ok(expected) if normalize(&expected) == normalize(&res.qasm) => {
+                    (true, "matches .qasm".to_string())
+                }
+                Ok(_) => (false, format!("output differs from {}", golden.display())),
+                Err(_) => (true, "compiled (no .qasm to compare)".to_string()),
+            }
+        }
+    }
+}
+
+fn normalize(s: &str) -> String {
+    s.replace("\r\n", "\n").trim_end().to_string()
+}
+
+fn run_benchmark(iterations: usize) -> bool {
+    let source =
+        "fn main() -> int { qreg q[3] = |000>; H(q[0]); CNOT(q[0], q[1]); CNOT(q[1], q[2]); \
+                  for i in range(0, 3) { let r: cbit = measure(q[i]); } return 0; }";
+
+    if let Err(e) = Compiler::compile_with_stats(source, true) {
+        eprintln!(
+            "{} Benchmark program failed to compile:",
+            "[ERR]".red().bold()
+        );
+        print_errors(&e);
+        return false;
+    }
+    let iterations = iterations.max(1);
+    println!(
+        "{} Compiling a 3-qubit GHZ program {} times (with -O)...",
+        "[INFO]".blue().bold(),
+        iterations
+    );
+
+    for _ in 0..10 {
+        let _ = Compiler::compile_with_stats(source, true);
+    }
 
     let start = Instant::now();
     for _ in 0..iterations {
@@ -634,21 +932,30 @@ fn run_benchmark(iterations: usize) -> Result<(), Box<dyn std::error::Error>> {
     println!("{:-<50}", "-");
     println!("{:<20} : {:.4} ms", "Average Compile Time", avg);
     println!("{:<20} : {:.2} compiles/sec", "Throughput", ops_per_sec);
-    println!("{:<20} : {:.4} s", "Total Time", total_elapsed.as_secs_f64());
+    println!(
+        "{:<20} : {:.4} s",
+        "Total Time",
+        total_elapsed.as_secs_f64()
+    );
     println!("{:-<50}", "-");
-    
-    Ok(())
+    true
 }
 
 fn show_capabilities() {
-    println!("Compiler Capabilities:");
+    println!("QCLang {} capabilities:", qclang_compiler::VERSION);
     for cap in Compiler::capabilities() {
-        println!(" - {}", cap);
+        if cap.starts_with('•') {
+            println!("  {}", cap);
+        } else {
+            println!("{}", cap.bold());
+        }
     }
 }
 
 fn print_errors(errors: &[String]) {
-    for e in errors { eprintln!("  - {}", e); }
+    for e in errors {
+        eprintln!("  - {}", e);
+    }
 }
 
 fn show_generated_code(code: &str, label: &str) {
@@ -660,9 +967,8 @@ fn show_generated_code(code: &str, label: &str) {
 }
 
 fn print_file_stats(filename: &str, stats: &CompileStats) {
-    println!("Stats for {}: {} qubits, {} gates", filename, stats.qubits, stats.gates);
-}
-
-fn print_circuit_diagram(stats: &CompileStats) {
-    println!("Circuit Topography: [{} Qubits] -- [{} Gates]", stats.qubits, stats.gates);
+    println!(
+        "Stats for {}: {} qubits, {} cbits, {} gates, {} measurements, depth {}",
+        filename, stats.qubits, stats.cbits, stats.gates, stats.measurements, stats.depth
+    );
 }

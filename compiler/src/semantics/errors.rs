@@ -16,23 +16,22 @@ impl SemanticError {
             hint: hint.map(|s| s.to_string()),
         }
     }
-    
+
     pub fn format_with_source(&self, source: &str) -> String {
         let lines: Vec<&str> = source.lines().collect();
         if self.span.line > 0 && self.span.line <= lines.len() {
             let line_content = lines[self.span.line - 1];
             let indicator = " ".repeat(self.span.column.saturating_sub(1)) + "^";
-            
+
             let mut result = format!(
                 "Semantic error at line {}:{}: {}\n  {}\n  {}\n",
-                self.span.line, self.span.column,
-                self.message, line_content, indicator
+                self.span.line, self.span.column, self.message, line_content, indicator
             );
-            
+
             if let Some(hint) = &self.hint {
                 result.push_str(&format!("  hint: {}\n", hint));
             }
-            
+
             result
         } else {
             let mut result = format!("Semantic error: {}", self.message);
@@ -46,8 +45,11 @@ impl SemanticError {
 
 impl std::fmt::Display for SemanticError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Semantic error at line {}:{}: {}", 
-               self.span.line, self.span.column, self.message)?;
+        write!(
+            f,
+            "Semantic error at line {}:{}: {}",
+            self.span.line, self.span.column, self.message
+        )?;
         if let Some(hint) = &self.hint {
             write!(f, "\n  hint: {}", hint)?;
         }

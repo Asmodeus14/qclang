@@ -65,7 +65,7 @@ impl QubitId {
     pub fn new(id: usize) -> Self {
         Self(id)
     }
-    
+
     pub fn id(&self) -> usize {
         self.0
     }
@@ -75,7 +75,7 @@ impl CbitId {
     pub fn new(id: usize) -> Self {
         Self(id)
     }
-    
+
     pub fn id(&self) -> usize {
         self.0
     }
@@ -85,7 +85,7 @@ impl BlockId {
     pub fn new(id: usize) -> Self {
         Self(id)
     }
-    
+
     pub fn id(&self) -> usize {
         self.0
     }
@@ -95,7 +95,7 @@ impl TempId {
     pub fn new(id: usize) -> Self {
         Self(id)
     }
-    
+
     pub fn id(&self) -> usize {
         self.0
     }
@@ -135,18 +135,17 @@ impl QirType {
             _ => false,
         }
     }
-    
+
     pub fn is_classical(&self) -> bool {
         match self {
-            QirType::Cbit | QirType::Int | QirType::Float | 
-            QirType::Bool | QirType::String => true,
+            QirType::Cbit | QirType::Int | QirType::Float | QirType::Bool | QirType::String => true,
             QirType::Tuple(types) => types.iter().all(|t| t.is_classical()),
             QirType::Array(elem_type, _) => elem_type.is_classical(),
             QirType::Struct(_, field_types) => field_types.iter().all(|t| t.is_classical()),
             _ => false,
         }
     }
-    
+
     pub fn size(&self) -> usize {
         match self {
             QirType::Qubit => 1,

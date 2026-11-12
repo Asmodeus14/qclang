@@ -1,19 +1,16 @@
 // src/qir/mod.rs - COMPLETE FIXED VERSION
-pub mod types;
-pub mod operations;
-pub mod builder;
-pub mod optimizer;
 pub mod analysis;
+pub mod builder;
+pub mod operations;
+pub mod optimizer;
+pub mod types;
 
 // Re-export public types
-pub use types::{
-    QubitId, CbitId, BlockId, TempId, QirType, QirParam, 
-    QirValue, BitState
-};
-pub use operations::{QirGate, QirOp};
-pub use builder::QirBuilder;
-pub use optimizer::QirOptimizer;
 pub use analysis::QirAnalyzer;
+pub use builder::QirBuilder;
+pub use operations::{QirGate, QirOp};
+pub use optimizer::QirOptimizer;
+pub use types::{BitState, BlockId, CbitId, QirParam, QirType, QirValue, QubitId, TempId};
 
 use std::collections::{HashMap, HashSet};
 
@@ -62,18 +59,18 @@ impl QirModule {
             metadata: HashMap::new(),
         }
     }
-    
+
     pub fn add_function(&mut self, func: QirFunction) {
         self.functions.push(func);
     }
-    
+
     pub fn add_global_qubit(&mut self) -> QubitId {
         let id = self.global_qubits.len();
         let qubit_id = QubitId::new(id);
         self.global_qubits.push(qubit_id);
         qubit_id
     }
-    
+
     pub fn add_global_cbit(&mut self) -> CbitId {
         let id = self.global_cbits.len();
         let cbit_id = CbitId::new(id);
@@ -81,27 +78,141 @@ impl QirModule {
         cbit_id
     }
 
-    // --- Added Statistics Methods ---
+    fn all_ops(&self) -> impl Iterator<Item = &QirOp> {
+        self.functions
+            .iter()
+            .flat_map(|f| f.blocks.values())
+            .flat_map(|b| b.ops.iter())
+    }
 
+    /// Number of qubits allocated by the module.
     pub fn qubit_count(&self) -> usize {
-        let locals: usize = self.functions.iter().map(|f| f.next_qubit_id).sum();
-        self.global_qubits.len() + locals
+        self.global_qubits.len()
+            + self
+                .all_ops()
+                .filter(|op| matches!(op, QirOp::AllocQubit { .. }))
+                .count()
     }
 
     pub fn gate_count(&self) -> usize {
-        self.functions.iter()
-            .flat_map(|f| f.blocks.values())
-            .flat_map(|b| b.ops.iter())
+        self.all_ops()
             .filter(|op| matches!(op, QirOp::ApplyGate { .. }))
             .count()
     }
 
     pub fn measurement_count(&self) -> usize {
-        self.functions.iter()
-            .flat_map(|f| f.blocks.values())
-            .flat_map(|b| b.ops.iter())
+        self.all_ops()
             .filter(|op| matches!(op, QirOp::Measure { .. }))
             .count()
+    }
+
+    /// Render the module in a human-readable text form (`qclang compile -f qir`).
+    ///
+    /// This is QCLang's own internal IR. It is *not* the QIR Alliance /
+    /// Microsoft LLVM-based Quantum Intermediate Representation.
+    pub fn to_text(&self) -> String {
+        let mut out = String::new();
+        out.push_str(
+            "; QCLang internal IR (not QIR-Alliance/LLVM QIR)
+",
+        );
+        out.push_str(&format!(
+            "module {}
+",
+            self.name
+        ));
+        for func in &self.functions {
+            out.push_str(&format!(
+                "
+fn {}() {{
+",
+                func.name
+            ));
+            let mut ids: Vec<_> = func.blocks.keys().copied().collect();
+            ids.sort_by_key(|b| b.id());
+            for id in ids {
+                out.push_str(&format!(
+                    "  {}:
+",
+                    id
+                ));
+                for op in &func.blocks[&id].ops {
+                    out.push_str(&format!(
+                        "    {}
+",
+                        format_op(op)
+                    ));
+                }
+            }
+            out.push_str(
+                "}
+",
+            );
+        }
+        out
+    }
+}
+
+fn format_value(value: &QirValue) -> String {
+    match value {
+        QirValue::Qubit(q) => q.to_string(),
+        QirValue::Cbit(c) => c.to_string(),
+        QirValue::Int(i) => i.to_string(),
+        QirValue::Float(f) => f.to_string(),
+        QirValue::Bool(b) => b.to_string(),
+        QirValue::String(s) => format!("{:?}", s),
+        QirValue::Temp(t) => format!("%{}", t),
+        QirValue::Variable(v) => format!("${}", v),
+        QirValue::Null => "null".to_string(),
+        QirValue::Tuple(vs) | QirValue::Array(vs) => format!(
+            "[{}]",
+            vs.iter().map(format_value).collect::<Vec<_>>().join(", ")
+        ),
+    }
+}
+
+fn format_op(op: &QirOp) -> String {
+    match op {
+        QirOp::AllocQubit { qubit, init_state } => {
+            let ket = match init_state {
+                Some(BitState::One) => "|1>",
+                _ => "|0>",
+            };
+            format!("{} = alloc_qubit {}", qubit, ket)
+        }
+        QirOp::AllocCbit { cbit, .. } => format!("{} = alloc_cbit", cbit),
+        QirOp::ApplyGate { gate, args, .. } => {
+            let name = match gate {
+                QirGate::RX(a) => format!("rx({})", a),
+                QirGate::RY(a) => format!("ry({})", a),
+                QirGate::RZ(a) => format!("rz({})", a),
+                QirGate::CNOT => "cnot".to_string(),
+                QirGate::SWAP => "swap".to_string(),
+                other => format!("{:?}", other).to_lowercase(),
+            };
+            format!(
+                "apply {} {}",
+                name,
+                args.iter().map(format_value).collect::<Vec<_>>().join(", ")
+            )
+        }
+        QirOp::Measure { qubit, cbit } => format!("{} = measure {}", cbit, qubit),
+        QirOp::Reset { qubit } => format!("reset {}", qubit),
+        QirOp::Return { value: None } => "ret".to_string(),
+        QirOp::Return { value: Some(v) } => format!("ret {}", format_value(v)),
+        QirOp::Jump { target } => format!("jump {}", target),
+        QirOp::Branch {
+            cond,
+            then_block,
+            else_block,
+        } => format!(
+            "branch {} ? {} : {}",
+            format_value(cond),
+            then_block,
+            else_block
+        ),
+        QirOp::Comment(text) => format!("; {}", text),
+        other => format!("{:?}", other),
     }
 }
 
@@ -109,16 +220,19 @@ impl QirFunction {
     pub fn new(name: &str, params: Vec<QirParam>, return_type: QirType) -> Self {
         let entry_block = BlockId::new(0);
         let mut blocks = HashMap::new();
-        
-        blocks.insert(entry_block, QirBlock {
-            id: entry_block,
-            ops: Vec::new(),
-            predecessors: Vec::new(),
-            successors: Vec::new(),
-            live_qubits: HashSet::new(),
-            live_cbits: HashSet::new(),
-        });
-        
+
+        blocks.insert(
+            entry_block,
+            QirBlock {
+                id: entry_block,
+                ops: Vec::new(),
+                predecessors: Vec::new(),
+                successors: Vec::new(),
+                live_qubits: HashSet::new(),
+                live_cbits: HashSet::new(),
+            },
+        );
+
         Self {
             name: name.to_string(),
             params,
@@ -132,95 +246,100 @@ impl QirFunction {
             next_temp_id: 0,
         }
     }
-    
+
     pub fn create_block(&mut self) -> BlockId {
         let id = BlockId::new(self.next_block_id);
         self.next_block_id += 1;
-        
-        self.blocks.insert(id, QirBlock {
+
+        self.blocks.insert(
             id,
-            ops: Vec::new(),
-            predecessors: Vec::new(),
-            successors: Vec::new(),
-            live_qubits: HashSet::new(),
-            live_cbits: HashSet::new(),
-        });
-        
+            QirBlock {
+                id,
+                ops: Vec::new(),
+                predecessors: Vec::new(),
+                successors: Vec::new(),
+                live_qubits: HashSet::new(),
+                live_cbits: HashSet::new(),
+            },
+        );
+
         id
     }
-    
+
     pub fn switch_to_block(&mut self, block_id: BlockId) {
         self.current_block = block_id;
     }
-    
+
     pub fn get_current_block_mut(&mut self) -> &mut QirBlock {
         self.blocks.get_mut(&self.current_block).unwrap()
     }
-    
+
     pub fn add_op(&mut self, op: QirOp) {
         let block = self.get_current_block_mut();
         block.ops.push(op);
     }
-    
+
     pub fn add_jump(&mut self, target: BlockId) {
         let current = self.current_block;
         let target_block = self.blocks.get_mut(&target).unwrap();
         target_block.predecessors.push(current);
-        
+
         let current_block = self.blocks.get_mut(&current).unwrap();
         current_block.successors.push(target);
-        
+
         self.add_op(QirOp::Jump { target });
     }
-    
+
     pub fn add_branch(&mut self, cond: QirValue, then_block: BlockId, else_block: BlockId) {
         let current = self.current_block;
-        
+
         // Add predecessors
         let then_block_ref = self.blocks.get_mut(&then_block).unwrap();
         then_block_ref.predecessors.push(current);
-        
+
         let else_block_ref = self.blocks.get_mut(&else_block).unwrap();
         else_block_ref.predecessors.push(current);
-        
+
         // Add successors to current block
         let current_block = self.blocks.get_mut(&current).unwrap();
         current_block.successors.push(then_block);
         current_block.successors.push(else_block);
-        
-        self.add_op(QirOp::Branch { 
-            cond, 
-            then_block, 
-            else_block 
+
+        self.add_op(QirOp::Branch {
+            cond,
+            then_block,
+            else_block,
         });
     }
-    
+
     pub fn allocate_qubit(&mut self) -> QubitId {
         let id = self.next_qubit_id;
         self.next_qubit_id += 1;
         QubitId::new(id)
     }
-    
+
     pub fn allocate_cbit(&mut self) -> CbitId {
         let id = self.next_cbit_id;
         self.next_cbit_id += 1;
         CbitId::new(id)
     }
-    
+
     pub fn allocate_temp(&mut self) -> TempId {
         let id = self.next_temp_id;
         self.next_temp_id += 1;
         TempId::new(id)
     }
-    
+
     pub fn get_successors(&self, block_id: BlockId) -> Vec<BlockId> {
-        self.blocks.get(&block_id)
+        self.blocks
+            .get(&block_id)
             .map(|b| b.successors.clone())
             .unwrap_or_default()
     }
-    
+
     pub fn get_predecessors(&self, block_id: BlockId) -> Vec<BlockId> {
-        self.blocks.get(&block_id)
+        self.blocks
+            .get(&block_id)
             .map(|b| b.predecessors.clone())
             .unwrap_or_default()
     }
@@ -230,31 +349,31 @@ impl QirBlock {
     pub fn add_op(&mut self, op: QirOp) {
         self.ops.push(op);
     }
-    
+
     pub fn add_live_qubit(&mut self, qubit: QubitId) {
         self.live_qubits.insert(qubit);
     }
-    
+
     pub fn remove_live_qubit(&mut self, qubit: &QubitId) {
         self.live_qubits.remove(qubit);
     }
-    
+
     pub fn add_live_cbit(&mut self, cbit: CbitId) {
         self.live_cbits.insert(cbit);
     }
-    
+
     pub fn remove_live_cbit(&mut self, cbit: &CbitId) {
         self.live_cbits.remove(cbit);
     }
-    
+
     pub fn get_terminator(&self) -> Option<&QirOp> {
         self.ops.last()
     }
-    
+
     pub fn is_terminated(&self) -> bool {
-        match self.ops.last() {
-            Some(QirOp::Jump { .. }) | Some(QirOp::Branch { .. }) | Some(QirOp::Return { .. }) => true,
-            _ => false,
-        }
+        matches!(
+            self.ops.last(),
+            Some(QirOp::Jump { .. }) | Some(QirOp::Branch { .. }) | Some(QirOp::Return { .. })
+        )
     }
 }

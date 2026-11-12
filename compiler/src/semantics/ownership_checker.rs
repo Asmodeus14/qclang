@@ -1,307 +1,524 @@
-// src/semantics/ownership_checker.rs - FIXED
+// src/semantics/ownership_checker.rs - affine ownership rules for quantum values
+//
+// Runs after `SemanticAnalyzer` has accepted the program (so every name
+// resolves and every expression is well typed) and enforces:
+//
+// * No cloning: binding a quantum value to a new name (`let b: qubit = a;`),
+//   passing it to a function, returning it or storing it in a tuple/struct
+//   *moves* it. Any later use of the old name is an error.
+// * Measurement consumes: a qubit cannot be used (gate, measure, move) after
+//   it has been measured.
+// * A single gate application may not name the same qubit twice
+//   (`CNOT(q, q)`).
+// * Branches: a value consumed on either side of an `if`/`else` is treated as
+//   consumed afterwards ("may have been measured").
+// * Loops: a value declared outside a loop may not be consumed inside it,
+//   because it would be consumed again on the next iteration.
+//
+// Resources are tracked as *paths*: a variable, optionally followed by
+// constant indices (`q[2]`) and field names (`s.target`). An index that is not
+// a literal (`q[i]`) cannot be resolved here; such uses are checked exactly
+// after loop unrolling by `QirAnalyzer`'s linearity verifier.
 use crate::ast::*;
-use crate::semantics::symbols::TypeRegistry;
 use crate::semantics::errors::SemanticError;
-use std::collections::{HashMap, HashSet};
+use crate::semantics::symbols::TypeRegistry;
+use std::collections::HashMap;
+
+#[derive(Debug, Clone, PartialEq)]
+enum Seg {
+    Index(i64),
+    Field(String),
+}
+
+#[derive(Debug, Clone)]
+struct Path {
+    uid: usize,
+    segs: Vec<Seg>,
+    display: String,
+}
+
+impl Path {
+    /// Two paths overlap when one is a prefix of the other (`q` and `q[1]`).
+    fn overlaps(&self, other: &Path) -> bool {
+        self.uid == other.uid && self.segs.iter().zip(other.segs.iter()).all(|(a, b)| a == b)
+    }
+
+    fn same(&self, other: &Path) -> bool {
+        self.uid == other.uid && self.segs == other.segs
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum How {
+    Measured,
+    Moved,
+}
+
+#[derive(Debug, Clone)]
+struct Consumed {
+    path: Path,
+    how: How,
+    line: usize,
+    /// Consumed on only one path through a branch.
+    maybe: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Action {
+    /// Borrowed in place, e.g. as a gate operand.
+    Use,
+    /// Consumed by measurement.
+    Measure,
+    /// Ownership transferred to another binding, function or aggregate.
+    Move,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Ctx {
+    /// The expression's value flows somewhere (let, argument, return...).
+    Value,
+    /// The expression is evaluated for its effect only (a statement).
+    Effect,
+}
 
 #[derive(Debug, Clone)]
 pub struct OwnershipChecker {
     source: String,
-    qubit_states: HashMap<String, QubitState>,
-    cbit_states: HashMap<String, CbitState>,
-    current_scope: Vec<HashMap<String, (Type, bool)>>,
-    errors: Vec<SemanticError>,
     type_registry: TypeRegistry,
-    struct_defs: HashMap<String, StructDef>,
-    used_qubits: HashSet<String>,
-    measured_qubits: HashSet<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum QubitState {
-    Available,
-    Measured,
-    Transformed,
-    Consumed,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum CbitState {
-    Uninitialized,
-    Measured,
-    Used,
+    scopes: Vec<HashMap<String, (usize, Type)>>,
+    next_uid: usize,
+    consumed: Vec<Consumed>,
+    errors: Vec<SemanticError>,
 }
 
 impl OwnershipChecker {
     pub fn new(source: &str) -> Self {
         Self {
             source: source.to_string(),
-            qubit_states: HashMap::new(),
-            cbit_states: HashMap::new(),
-            current_scope: vec![HashMap::new()],
-            errors: Vec::new(),
             type_registry: TypeRegistry::new(),
-            struct_defs: HashMap::new(),
-            used_qubits: HashSet::new(),
-            measured_qubits: HashSet::new(),
+            scopes: vec![HashMap::new()],
+            next_uid: 0,
+            consumed: Vec::new(),
+            errors: Vec::new(),
         }
     }
-    
+
     pub fn set_type_registry(&mut self, registry: TypeRegistry) {
         self.type_registry = registry;
     }
-    
+
     pub fn check_program(&mut self, program: &Program) -> Result<(), Vec<SemanticError>> {
-        // Collect type definitions first from Program
         for type_alias in &program.type_aliases {
-            self.type_registry.add_type_alias(type_alias.name.clone(), type_alias.target.clone());
+            self.type_registry
+                .add_type_alias(type_alias.name.clone(), type_alias.target.clone());
         }
-        
         for struct_def in &program.struct_defs {
             self.type_registry.add_struct_def(struct_def.clone());
-            self.struct_defs.insert(struct_def.name.clone(), struct_def.clone());
         }
-        
-        // Check each function
+
         for function in &program.functions {
             self.check_function(function);
         }
-        
+
         if self.errors.is_empty() {
             Ok(())
         } else {
             Err(self.errors.clone())
         }
     }
-    
+
     fn check_function(&mut self, function: &Function) {
-        self.current_scope.push(HashMap::new());
-        
-        // Register parameters
+        self.consumed.clear();
+        self.scopes.push(HashMap::new());
         for param in &function.params {
-            let resolved_ty = match self.type_registry.resolve_type(&param.ty) {
-                Ok(ty) => ty,
-                Err(e) => {
-                    self.errors.push(SemanticError::new(
-                        &param.span,
-                        &format!("Invalid parameter type: {}", e),
-                        Some("Parameter type must be valid"),
-                    ));
-                    continue;
-                }
-            };
-            
-            self.current_scope.last_mut().unwrap().insert(
-                param.name.clone(),
-                (resolved_ty.clone(), param.mutable)
-            );
+            self.declare(&param.name, &param.ty);
         }
-        
-        // Check function body
         for stmt in &function.body {
             self.check_statement(stmt);
         }
-        
-        self.current_scope.pop();
+        self.scopes.pop();
     }
-    
+
+    fn declare(&mut self, name: &str, ty: &Type) {
+        let resolved = self
+            .type_registry
+            .resolve_type(ty)
+            .unwrap_or_else(|_| ty.clone());
+        let uid = self.next_uid;
+        self.next_uid += 1;
+        self.scopes
+            .last_mut()
+            .expect("scope stack is never empty")
+            .insert(name.to_string(), (uid, resolved));
+    }
+
+    fn lookup(&self, name: &str) -> Option<&(usize, Type)> {
+        self.scopes.iter().rev().find_map(|scope| scope.get(name))
+    }
+
+    fn error(&mut self, span: &Span, message: String, hint: &str) {
+        self.errors
+            .push(SemanticError::new(span, &message, Some(hint)));
+    }
+
+    fn scoped(&mut self, stmt: &Stmt) {
+        self.scopes.push(HashMap::new());
+        self.check_statement(stmt);
+        self.scopes.pop();
+    }
+
     fn check_statement(&mut self, stmt: &Stmt) {
         match stmt {
-            Stmt::Let(name, ty, expr, mutable, span) => {
-                let resolved_ty = match self.type_registry.resolve_type(ty) {
-                    Ok(ty) => ty,
-                    Err(e) => {
-                        self.errors.push(SemanticError::new(
-                            span,
-                            &format!("Invalid type in let statement: {}", e),
-                            Some("Type must be valid"),
-                        ));
-                        return;
-                    }
-                };
-                
-                self.current_scope.last_mut().unwrap().insert(
-                    name.clone(),
-                    (resolved_ty.clone(), *mutable)
-                );
-                
-                // Check quantum type mutability
-                if *mutable {
-                    if let Ok(true) = self.type_registry.is_quantum_type(&resolved_ty) {
-                        self.errors.push(SemanticError::new(
-                            span,
-                            "Quantum types cannot be mutable",
-                            Some("Remove 'mut' keyword from quantum variable"),
-                        ));
-                    }
-                }
-                
-                // Check expression
-                self.check_expression(expr);
+            Stmt::Let(name, ty, expr, _, _) => {
+                self.check_expr(expr, Ctx::Value);
+                self.declare(name, ty);
             }
-            
-            Stmt::Assign(name, expr, span) => {
-                // Check variable exists
-                let (ty, mutable) = match self.lookup_variable(name) {
-                    Some(info) => info,
-                    None => {
-                        self.errors.push(SemanticError::new(
-                            span,
-                            &format!("Variable '{}' not found", name),
-                            Some("Variable must be declared before assignment"),
-                        ));
-                        return;
-                    }
-                };
-                
-                if !mutable {
-                    self.errors.push(SemanticError::new(
-                        span,
-                        &format!("Cannot assign to immutable variable '{}'", name),
-                        Some("Declare variable with 'mut' to make it mutable"),
-                    ));
-                }
-                
-                // Check quantum type reassignment
-                if let Ok(true) = self.type_registry.is_quantum_type(&ty) {
-                    self.errors.push(SemanticError::new(
-                        span,
-                        &format!("Cannot reassign quantum variable '{}'", name),
-                        Some("Quantum variables follow affine typing and cannot be reassigned"),
-                    ));
-                }
-                
-                // Check expression
-                self.check_expression(expr);
-            }
-            
-            Stmt::Expr(expr, span) => {
-                self.check_expression(expr);
-            }
-            
-            Stmt::Return(expr, span) => {
+            Stmt::Assign(_, expr, _) => self.check_expr(expr, Ctx::Value),
+            Stmt::Expr(expr, _) => self.check_expr(expr, Ctx::Effect),
+            Stmt::Return(expr, _) => {
                 if let Some(expr) = expr {
-                    self.check_expression(expr);
+                    self.check_expr(expr, Ctx::Value);
                 }
             }
-            
             Stmt::Block(stmts, _) => {
-                self.current_scope.push(HashMap::new());
+                self.scopes.push(HashMap::new());
                 for stmt in stmts {
                     self.check_statement(stmt);
                 }
-                self.current_scope.pop();
+                self.scopes.pop();
             }
-            
-            _ => {} // Other statements handled by semantic analyzer
+            Stmt::If(cond, then_branch, else_branch, _) => {
+                self.check_expr(cond, Ctx::Value);
+                self.check_branches(then_branch, else_branch.as_deref());
+            }
+            Stmt::QIf(cond, then_branch, else_branch, _) => {
+                self.check_expr(cond, Ctx::Effect);
+                self.check_branches(then_branch, else_branch.as_deref());
+            }
+            Stmt::While(cond, body, _) => {
+                self.check_expr(cond, Ctx::Value);
+                self.check_loop_body(body, None);
+            }
+            Stmt::ForRange(var, start, end, step, body, _)
+            | Stmt::QForRange(var, start, end, step, body, _) => {
+                self.check_expr(start, Ctx::Value);
+                self.check_expr(end, Ctx::Value);
+                if let Some(step) = step {
+                    self.check_expr(step, Ctx::Value);
+                }
+                self.check_loop_body(body, Some(var));
+            }
+            Stmt::Break(_) | Stmt::Continue(_) | Stmt::TypeAlias(..) | Stmt::StructDef(..) => {}
         }
     }
-    
-    fn check_expression(&mut self, expr: &Expr) {
+
+    /// Check both arms from the same starting state, then join: anything
+    /// consumed on either path counts as consumed afterwards.
+    fn check_branches(&mut self, then_branch: &Stmt, else_branch: Option<&Stmt>) {
+        let before = self.consumed.clone();
+
+        self.scoped(then_branch);
+        let after_then = std::mem::replace(&mut self.consumed, before.clone());
+
+        if let Some(else_branch) = else_branch {
+            self.scoped(else_branch);
+        }
+        let after_else = std::mem::replace(&mut self.consumed, before.clone());
+
+        let new_in = |list: &[Consumed]| -> Vec<Consumed> {
+            list.iter()
+                .filter(|c| !before.iter().any(|b| b.path.same(&c.path)))
+                .cloned()
+                .collect()
+        };
+        let then_new = new_in(&after_then);
+        let else_new = new_in(&after_else);
+
+        let mut joined = before.clone();
+        for c in &then_new {
+            let in_both = else_new.iter().any(|e| e.path.same(&c.path));
+            joined.push(Consumed {
+                maybe: c.maybe || !in_both,
+                ..c.clone()
+            });
+        }
+        for c in &else_new {
+            if !then_new.iter().any(|t| t.path.same(&c.path)) {
+                joined.push(Consumed {
+                    maybe: true,
+                    ..c.clone()
+                });
+            }
+        }
+        self.consumed = joined;
+    }
+
+    fn check_loop_body(&mut self, body: &Stmt, loop_var: Option<&String>) {
+        let outer_uid_limit = self.next_uid;
+        let before = self.consumed.len();
+
+        self.scopes.push(HashMap::new());
+        if let Some(var) = loop_var {
+            self.declare(var, &Type::Int);
+        }
+        self.check_statement(body);
+        self.scopes.pop();
+
+        let offenders: Vec<Consumed> = self.consumed[before..]
+            .iter()
+            .filter(|c| c.path.uid < outer_uid_limit)
+            .cloned()
+            .collect();
+        for c in offenders {
+            let span = Span::new(c.line, 1, 0, 0);
+            self.error(
+                &span,
+                format!(
+                    "Quantum value '{}' is {} inside a loop but declared outside it; it would be consumed again on the next iteration",
+                    c.path.display,
+                    if c.how == How::Measured { "measured" } else { "moved" }
+                ),
+                "Declare the qubit inside the loop, or index a register with the loop variable (e.g. measure(q[i]))",
+            );
+        }
+    }
+
+    /// Resolve an lvalue-like expression to a resource path. Returns the path
+    /// and whether it is *precise* (every index is a literal).
+    fn path_of(&self, expr: &Expr) -> Option<(Path, bool)> {
         match expr {
-            Expr::Variable(name, span) => {
-                if let Some((ty, _)) = self.lookup_variable(name) {
-                    // Check quantum resource usage
-                    if let Ok(true) = self.type_registry.is_quantum_type(&ty) {
-                        if let Some(state) = self.qubit_states.get(name) {
-                            match state {
-                                QubitState::Measured => {
-                                    self.errors.push(SemanticError::new(
-                                        span,
-                                        &format!("Qubit '{}' used after measurement", name),
-                                        Some("Quantum resources are affine and cannot be used after measurement"),
-                                    ));
-                                }
-                                QubitState::Consumed => {
-                                    self.errors.push(SemanticError::new(
-                                        span,
-                                        &format!("Qubit '{}' already consumed", name),
-                                        Some("Quantum resources can only be used once"),
-                                    ));
-                                }
-                                _ => {}
-                            }
-                        }
+            Expr::Variable(name, _) => {
+                let (uid, _) = self.lookup(name)?;
+                Some((
+                    Path {
+                        uid: *uid,
+                        segs: Vec::new(),
+                        display: name.clone(),
+                    },
+                    true,
+                ))
+            }
+            Expr::Index(base, index, _) => {
+                let (mut path, precise) = self.path_of(base)?;
+                if !precise {
+                    return Some((path, false));
+                }
+                match index.as_ref() {
+                    Expr::LiteralInt(i, _) => {
+                        path.segs.push(Seg::Index(*i));
+                        path.display = format!("{}[{}]", path.display, i);
+                        Some((path, true))
                     }
+                    _ => Some((path, false)),
                 }
             }
-            
-            Expr::Measure(qubit_expr, span) => {
-                self.check_expression(qubit_expr);
-                
-                // Mark measured qubits
-                if let Expr::Variable(name, _) = &**qubit_expr {
-                    self.qubit_states.insert(name.clone(), QubitState::Measured);
-                } else if let Expr::MemberAccess(base, field, _) = &**qubit_expr {
-                    // Handle struct member measurement
-                    if let Expr::Variable(struct_name, _) = &**base {
-                        let full_name = format!("{}.{}", struct_name, field);
-                        self.qubit_states.insert(full_name, QubitState::Measured);
-                    }
+            Expr::MemberAccess(base, field, _) => {
+                let (mut path, precise) = self.path_of(base)?;
+                if !precise {
+                    return Some((path, false));
+                }
+                path.segs.push(Seg::Field(field.clone()));
+                path.display = format!("{}.{}", path.display, field);
+                Some((path, true))
+            }
+            _ => None,
+        }
+    }
+
+    /// Static type of a path-like expression, if it is one.
+    fn expr_type(&self, expr: &Expr) -> Option<Type> {
+        let ty = match expr {
+            Expr::Variable(name, _) => self.lookup(name)?.1.clone(),
+            Expr::Index(base, _, _) => match self.expr_type(base)? {
+                Type::Qreg(_) => Type::Qubit,
+                Type::Array(elem, _) => *elem,
+                _ => return None,
+            },
+            Expr::MemberAccess(base, field, _) => match self.expr_type(base)? {
+                Type::Named(name) => {
+                    let def = self.type_registry.get_struct_def(&name)?;
+                    def.fields.iter().find(|f| &f.name == field)?.ty.clone()
+                }
+                Type::Tuple(types) => types.get(field.parse::<usize>().ok()?)?.clone(),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        self.type_registry.resolve_type(&ty).ok()
+    }
+
+    fn is_quantum(&self, expr: &Expr) -> bool {
+        self.expr_type(expr)
+            .map(|t| self.type_registry.is_quantum_type(&t).unwrap_or(false))
+            .unwrap_or(false)
+    }
+
+    /// Record a use/consumption of a quantum path, reporting conflicts.
+    fn touch(&mut self, expr: &Expr, action: Action) {
+        let Some((path, precise)) = self.path_of(expr) else {
+            return;
+        };
+
+        let conflict = self
+            .consumed
+            .iter()
+            .find(|c| {
+                if precise {
+                    c.path.overlaps(&path)
+                } else {
+                    // `q[i]`: only a consumption of `q` itself (or a prefix of
+                    // it) is a definite conflict.
+                    c.path.uid == path.uid && c.path.segs.len() <= path.segs.len()
+                }
+            })
+            .cloned();
+
+        if let Some(c) = conflict {
+            let span = expr.span().clone();
+            let (message, hint) = match (c.how, c.maybe) {
+                (How::Measured, false) if action == Action::Measure => (
+                    format!(
+                        "Qubit '{}' is measured twice (already measured at line {})",
+                        path.display, c.line
+                    ),
+                    "Measurement consumes a qubit; a second measurement is not allowed",
+                ),
+                (How::Measured, false) => (
+                    format!(
+                        "Qubit '{}' used after measurement (measured at line {})",
+                        path.display, c.line
+                    ),
+                    "Quantum values are affine: measurement consumes the qubit",
+                ),
+                (How::Measured, true) => (
+                    format!(
+                        "Qubit '{}' may have been measured (in a branch at line {})",
+                        path.display, c.line
+                    ),
+                    "Measure the qubit on every path, or only after the branch",
+                ),
+                (How::Moved, maybe) => (
+                    format!(
+                        "Use of moved quantum value '{}' ({}moved at line {})",
+                        path.display,
+                        if maybe { "possibly " } else { "" },
+                        c.line
+                    ),
+                    "Quantum values cannot be copied (no-cloning); use the new binding instead",
+                ),
+            };
+            self.error(&span, message, hint);
+            return;
+        }
+
+        let how = match action {
+            Action::Use => return,
+            Action::Measure => How::Measured,
+            Action::Move => How::Moved,
+        };
+        if precise {
+            self.consumed.push(Consumed {
+                path,
+                how,
+                line: expr.span().line,
+                maybe: false,
+            });
+        }
+    }
+
+    fn check_expr(&mut self, expr: &Expr, ctx: Ctx) {
+        match expr {
+            Expr::Variable(..) | Expr::Index(..) | Expr::MemberAccess(..) => {
+                if self.is_quantum(expr) {
+                    let action = if ctx == Ctx::Value {
+                        Action::Move
+                    } else {
+                        Action::Use
+                    };
+                    self.touch(expr, action);
                 }
             }
-            
-            Expr::GateApply(_gate, args, span) => {
+
+            Expr::Measure(arg, _) => {
+                if self.is_quantum(arg) {
+                    self.touch(arg, Action::Measure);
+                } else {
+                    self.check_expr(arg, Ctx::Value);
+                }
+            }
+
+            Expr::GateApply(gate, args, span) => {
+                let mut operands: Vec<Path> = Vec::new();
                 for arg in args {
-                    self.check_expression(arg);
-                    
-                    // Check quantum arguments are not measured
-                    if let Expr::Variable(name, _) = arg {
-                        if let Some(state) = self.qubit_states.get(name) {
-                            if *state == QubitState::Measured {
-                                self.errors.push(SemanticError::new(
+                    if self.is_quantum(arg) {
+                        self.touch(arg, Action::Use);
+                        if let Some((path, true)) = self.path_of(arg) {
+                            if let Some(prev) = operands.iter().find(|p| p.overlaps(&path)) {
+                                let message = format!(
+                                    "Qubit '{}' is passed more than once to gate {} (overlaps '{}')",
+                                    path.display,
+                                    crate::semantics::analyzer::gate_name(gate),
+                                    prev.display
+                                );
+                                self.error(
                                     span,
-                                    &format!("Qubit '{}' used in gate after measurement", name),
-                                    Some("Quantum resources cannot be used in gates after measurement"),
-                                ));
+                                    message,
+                                    "A multi-qubit gate needs distinct qubits",
+                                );
                             }
+                            operands.push(path);
                         }
-                    } else if let Expr::MemberAccess(base, field, _) = arg {
-                        // Check struct member
-                        if let Expr::Variable(struct_name, _) = &**base {
-                            let full_name = format!("{}.{}", struct_name, field);
-                            if let Some(state) = self.qubit_states.get(&full_name) {
-                                if *state == QubitState::Measured {
-                                    self.errors.push(SemanticError::new(
-                                        span,
-                                        &format!("Struct member '{}.{}' used in gate after measurement", struct_name, field),
-                                        Some("Quantum resources cannot be used in gates after measurement"),
-                                    ));
-                                }
-                            }
+                    } else {
+                        self.check_expr(arg, Ctx::Value);
+                    }
+                }
+                // `let b: qubit = H(a);` — the gate acts in place and its value
+                // is the first operand, which moves into the new binding.
+                if ctx == Ctx::Value {
+                    if let Some(first) = args.first() {
+                        if self.is_quantum(first) {
+                            self.touch(first, Action::Move);
                         }
                     }
                 }
             }
-            
-            Expr::BinaryOp(left, _, right, _) => {
-                self.check_expression(left);
-                self.check_expression(right);
+
+            Expr::BinaryOp(lhs, op, rhs, _) => {
+                if !matches!(
+                    op,
+                    BinaryOp::Assign
+                        | BinaryOp::AddAssign
+                        | BinaryOp::SubAssign
+                        | BinaryOp::MulAssign
+                        | BinaryOp::DivAssign
+                ) {
+                    self.check_expr(lhs, Ctx::Value);
+                }
+                self.check_expr(rhs, Ctx::Value);
             }
-            
-            Expr::UnaryOp(_, operand, _) => {
-                self.check_expression(operand);
-            }
-            
-            Expr::Call(_, args, _) => {
+
+            Expr::UnaryOp(_, operand, _) => self.check_expr(operand, Ctx::Value),
+
+            Expr::Call(_, args, _) | Expr::Tuple(args, _) => {
                 for arg in args {
-                    self.check_expression(arg);
+                    self.check_expr(arg, Ctx::Value);
                 }
             }
-            
-            _ => {} // Other expressions don't need special checking
-        }
-    }
-    
-    fn lookup_variable(&self, name: &str) -> Option<(Type, bool)> {
-        for scope in self.current_scope.iter().rev() {
-            if let Some((ty, mutable)) = scope.get(name) {
-                return Some((ty.clone(), *mutable));
+
+            Expr::StructLiteral(_, fields, _) => {
+                for (_, value) in fields {
+                    self.check_expr(value, Ctx::Value);
+                }
             }
+
+            Expr::LiteralInt(..)
+            | Expr::LiteralFloat(..)
+            | Expr::LiteralBool(..)
+            | Expr::LiteralString(..)
+            | Expr::LiteralQubit(..) => {}
         }
-        None
     }
-    
+
     pub fn format_error(&self, error: &SemanticError) -> String {
         error.format_with_source(&self.source)
     }
