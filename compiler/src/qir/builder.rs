@@ -26,6 +26,8 @@ use crate::semantics::symbols::TypeRegistry;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
+pub mod trial;
+
 /// Upper bound on the total number of loop iterations unrolled per program.
 pub const MAX_UNROLLED_ITERATIONS: usize = 100_000;
 
@@ -166,6 +168,16 @@ impl QirBuilder {
             ]);
         }
 
+        self.add_definitions(program);
+        let func = self.build_function(main);
+        if !self.errors.is_empty() {
+            return Err(std::mem::take(&mut self.errors));
+        }
+        self.module.add_function(func);
+        Ok(self.module.clone())
+    }
+
+    fn add_definitions(&mut self, program: &Program) {
         for alias in &program.type_aliases {
             self.types
                 .add_type_alias(alias.name.clone(), alias.target.clone());
@@ -176,13 +188,6 @@ impl QirBuilder {
         for f in &program.functions {
             self.functions.insert(f.name.clone(), Rc::new(f.clone()));
         }
-
-        let func = self.build_function(main);
-        if !self.errors.is_empty() {
-            return Err(std::mem::take(&mut self.errors));
-        }
-        self.module.add_function(func);
-        Ok(self.module.clone())
     }
 
     fn build_function(&mut self, ast_func: &Function) -> QirFunction {
@@ -217,9 +222,7 @@ impl QirBuilder {
         let Some(callee) = self.functions.get(name).cloned() else {
             return self.fail(line, format!("Unknown function '{}'", name));
         };
-        let call_loc = self.loc;
         let first_new_qubit = func.next_qubit_id;
-
         let mut params = HashMap::new();
         for (param, arg) in callee.params.iter().zip(args) {
             let value = self.take(arg, func)?;
@@ -227,6 +230,25 @@ impl QirBuilder {
             Self::name_qubits(&param.name, &value, func);
             params.insert(param.name.clone(), value);
         }
+        let value = self.inline_body(&callee, params, line, func)?;
+        // Let the caller name the qubits that this call created.
+        let (qubits, _) = resources(&value);
+        for q in qubits.iter().filter(|q| q.0 >= first_new_qubit) {
+            func.qubit_names.remove(q);
+        }
+        Ok(value)
+    }
+
+    /// Lower the body of `callee`, with values for its parameters.
+    fn inline_body(
+        &mut self,
+        callee: &Function,
+        params: HashMap<String, Val>,
+        line: usize,
+        func: &mut QirFunction,
+    ) -> Lower<Val> {
+        let name = callee.name.as_str();
+        let call_loc = self.loc;
 
         self.inlined_calls += 1;
         if self.inlined_calls > MAX_INLINED_CALLS {
@@ -271,11 +293,6 @@ impl QirBuilder {
             Some(value) => self.widen(value, &callee.return_type),
             None => Val::Tuple(Vec::new()),
         };
-        // Let the caller name the qubits that this call created.
-        let (qubits, _) = resources(&value);
-        for q in qubits.iter().filter(|q| q.0 >= first_new_qubit) {
-            func.qubit_names.remove(q);
-        }
         Ok(value)
     }
 
@@ -284,21 +301,26 @@ impl QirBuilder {
         if self.merged_cbits.is_empty() {
             return;
         }
-        let mut numbers: HashMap<CbitId, CbitId> = HashMap::new();
+        let numbers = self.cbit_numbers(func);
+        func.next_cbit_id -= self.merged_cbits.len();
+        self.renumber_block(func.get_current_block_mut(), &|id| numbers[id.0]);
+    }
+
+    /// The final number of each classical bit, by its number before `renumber_cbits`.
+    fn cbit_numbers(&self, func: &QirFunction) -> Vec<CbitId> {
+        let mut numbers: Vec<CbitId> = Vec::with_capacity(func.next_cbit_id);
+        let mut used = 0;
         for id in (0..func.next_cbit_id).map(CbitId) {
-            if !self.merged_cbits.contains_key(&id) {
-                numbers.insert(id, CbitId(numbers.len()));
-            }
+            numbers.push(match self.merged_cbits.get(&id) {
+                // A bit is only ever merged into an older one.
+                Some(older) => numbers[older.0],
+                None => {
+                    used += 1;
+                    CbitId(used - 1)
+                }
+            });
         }
-        func.next_cbit_id = numbers.len();
-        let number = |mut id: CbitId| {
-            // Ends, because a bit is only ever merged into an older one.
-            while let Some(older) = self.merged_cbits.get(&id) {
-                id = *older;
-            }
-            numbers[&id]
-        };
-        self.renumber_block(func.get_current_block_mut(), &number);
+        numbers
     }
 
     fn renumber_block(&self, block: &mut QirBlock, number: &impl Fn(CbitId) -> CbitId) {

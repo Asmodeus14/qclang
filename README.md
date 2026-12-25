@@ -24,6 +24,7 @@ fn main() -> int {
 * **Quantum safety in the type system.** Cloning a qubit, using it after measurement, measuring it twice, or passing the same qubit twice to one gate are all compile-time errors. Branches and loops are taken into account. See [Affine ownership](docs/language/affine-ownership.md).
 * **Two-layer checking.** An AST-level ownership checker gives source-located errors. An IR verifier then re-checks linearity *exactly* on the unrolled circuit, which catches cases such as `measure(q[i])` in two loops.
 * **Honest compilation.** Anything the compiler cannot lower faithfully yet (`qif`, loops that repeat gates until a measurement gives some result) is rejected with an error that names the construct. Nothing is silently dropped.
+* **Promises that are checked.** `given 00 expect 00: 50%, 11: 50%` states what a function does. Every build simulates it exactly and fails if it does something else. `given any` covers all inputs in one check. See [Promises](docs/language/promises.md).
 * **Verified optimizations.** `-O` performs inverse-gate cancellation and dead-qubit elimination. Both passes are tested for equivalence with an independent statevector simulator on randomized circuits.
 * **Runs on real quantum hardware.** `qclang run prog.qc --provider ibm` transpiles the circuit for an IBM Quantum device, submits it and prints the measured counts. `--provider ibm-fake` previews the same run on a noisy local model of the device.
 
@@ -36,6 +37,7 @@ fn main() -> int {
 | Compile-time evaluation, loop unrolling, constant `if` | Implemented |
 | `if`/`else` on a measurement result | Implemented as a real OpenQASM 3 `if`; tests one bit at a time |
 | User function calls | Implemented by inlining; recursion is an error |
+| Promises (`given ... expect ...`) | Implemented: percentages, exact states, `same as` another function; up to 20 qubits |
 | OpenQASM 3 backend: `h x y z s t rx ry rz cx swap` | Implemented; output validated with Qiskit through `qiskit-qasm3-import` |
 | Optimizer (`-O`) | Implemented: 2 passes |
 | Execution: built-in simulator, Qiskit simulator, noisy IBM device models | Implemented (`qclang run --provider local\|qiskit-sim\|ibm-fake`) |

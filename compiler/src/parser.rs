@@ -110,19 +110,28 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         let params = self.parse_params();
         self.expect(&Token::ParenClose, "closing parenthesis for parameters")?;
 
-        self.expect(&Token::Arrow, "return type arrow '->'")?;
-        let return_type = match self.parse_type() {
-            Some(ty) => ty,
-            None => {
-                self.add_error(
-                    "Expected return type after '->'".to_string(),
-                    self.position,
-                    0,
-                    Some("Add a return type like 'int', 'qubit', or 'unit'".to_string()),
-                );
-                return None;
+        // A function without `->` returns nothing.
+        let return_type = if self.consume_if(&Token::Arrow) {
+            match self.parse_type() {
+                Some(ty) => ty,
+                None => {
+                    self.add_error(
+                        "Expected return type after '->'".to_string(),
+                        self.position,
+                        0,
+                        Some("Add a return type like 'int', 'qubit', or 'unit'".to_string()),
+                    );
+                    return None;
+                }
             }
+        } else {
+            Type::Unit
         };
+
+        let mut promises = Vec::new();
+        while self.peek_word("given") || self.peek_word("expect") {
+            promises.push(self.parse_promise()?);
+        }
 
         self.expect(&Token::BraceOpen, "opening brace for function body")?;
 
@@ -148,9 +157,362 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             name,
             params,
             return_type,
+            promises,
             body,
             span,
         })
+    }
+
+    // --------------------------------------------------------------- promises
+    //
+    // `given`, `expect` and the other words of a promise are only special here.
+    // Everywhere else they are ordinary names.
+
+    /// `[given INPUT [, name = value]*] expect [exactly] WHAT`
+    fn parse_promise(&mut self) -> Option<Promise> {
+        let (line, column) = self.here();
+        let start = self.position;
+        let mut given = None;
+        let mut values = Vec::new();
+        if self.consume_word("given") {
+            given = self.parse_given(&mut values)?;
+            while self.consume_if(&Token::Comma) {
+                let name = self.expect_ident("a parameter in `given`")?;
+                values.push(self.parse_given_value(name)?);
+            }
+        }
+        if !self.consume_word("expect") {
+            return self.promise_error(
+                "Expected `expect` after the input",
+                "Example: given 00 expect 00: 50%, 11: 50%",
+            );
+        }
+        let exactly = self.consume_word("exactly");
+        let expect = self.parse_expect()?;
+        Some(Promise {
+            given,
+            values,
+            expect,
+            exactly,
+            span: Span::new(line, column, start, self.position),
+        })
+    }
+
+    /// The input itself. `None` inside if there is only a `name = value`.
+    fn parse_given(&mut self, values: &mut Vec<(String, Expr, Span)>) -> Option<Option<Given>> {
+        match self.peek_token().cloned() {
+            Some(Token::IntLiteral(_) | Token::QubitLiteral(_)) => {
+                Some(Some(Given::Digits(self.parse_digits()?)))
+            }
+            Some(Token::Ident(name)) if name != "expect" => {
+                self.next_token();
+                if name == "any" && self.peek_token() != Some(&Token::OpAssign) {
+                    return Some(Some(Given::Any));
+                }
+                values.push(self.parse_given_value(name)?);
+                Some(None)
+            }
+            _ => self.promise_error(
+                "Expected an input after `given`",
+                "Use one digit per qubit, as in `given 00`, or `given any` for every input",
+            ),
+        }
+    }
+
+    /// `= value`, after the name of a classical parameter.
+    fn parse_given_value(&mut self, name: String) -> Option<(String, Expr, Span)> {
+        let (line, column) = self.last_pos;
+        let start = self.position;
+        if !self.consume_if(&Token::OpAssign) {
+            return self.promise_error(
+                &format!("Expected '=' and a value after '{}'", name),
+                "Use one digit per qubit, as in `given 00`, `given any` for every input, and `name = value` for other parameters",
+            );
+        }
+        let value = self.parse_additive_expr()?;
+        let span = Span::new(line, column, start, self.position);
+        Some((name, value, span))
+    }
+
+    fn parse_expect(&mut self) -> Option<Expect> {
+        if self.consume_word("same") {
+            if !self.consume_word("as") {
+                return self.promise_error(
+                    "Expected `as` after `same`",
+                    "Write `same as input`, or `same as` and the name of a function",
+                );
+            }
+            let name = self.expect_ident("the function to compare with")?;
+            let (line, column) = self.last_pos;
+            return Some(if name == "input" {
+                Expect::SameAsInput
+            } else {
+                Expect::SameAs(name, Span::new(line, column, self.position, self.position))
+            });
+        }
+        let (line, column) = self.here();
+        match self.peek_token().cloned() {
+            Some(Token::QubitLiteral(ket)) => {
+                self.next_token();
+                if self.peek_token() == Some(&Token::Colon) {
+                    return self.parse_percentages(ket.bits, line, column);
+                }
+                let one = Decimal {
+                    value: 1.0,
+                    places: 0,
+                };
+                self.parse_state(vec![Term {
+                    digits: ket.bits,
+                    re: one,
+                    im: Decimal::default(),
+                    span: Span::new(line, column, self.position, self.position),
+                }])
+            }
+            Some(Token::IntLiteral(_)) => {
+                let text = self.number_text(line, column);
+                let number = self.parse_number()?;
+                if self.peek_token() == Some(&Token::Colon) {
+                    let digits = self.read_digits(&text, line, column)?;
+                    return self.parse_percentages(digits, line, column);
+                }
+                let amplitude = matches!(
+                    self.peek_token(),
+                    Some(Token::QubitLiteral(_) | Token::OpMul)
+                ) || self.peek_word("i");
+                if !amplitude {
+                    return self.promise_error(
+                        &format!("Expected ':' and a percentage after '{}'", text),
+                        &format!("For a certain result write `{}: 100%`", text),
+                    );
+                }
+                let term = self.finish_term(1.0, Some(number), line, column)?;
+                self.parse_state(vec![term])
+            }
+            Some(Token::FloatLiteral(_) | Token::OpSub | Token::ParenOpen) => {
+                self.parse_state(Vec::new())
+            }
+            Some(Token::Ident(name)) if name == "i" => self.parse_state(Vec::new()),
+            _ => self.promise_error(
+                "Expected a result after `expect`",
+                "Use percentages (`00: 50%, 11: 50%`), a state (`|00> + |11>`), or `same as` and a function or `input`",
+            ),
+        }
+    }
+
+    /// `: 50%, 11: 50%`, after the first label.
+    fn parse_percentages(
+        &mut self,
+        mut digits: Vec<u8>,
+        mut line: usize,
+        mut column: usize,
+    ) -> Option<Expect> {
+        let mut list = Vec::new();
+        loop {
+            self.expect(&Token::Colon, "after the result")?;
+            let percent = match self.peek_token() {
+                Some(Token::IntLiteral(_) | Token::FloatLiteral(_)) => self.parse_number()?,
+                _ => {
+                    return self
+                        .promise_error("Expected a percentage after ':'", "Example: 00: 50%")
+                }
+            };
+            if !self.consume_if(&Token::Percent) {
+                return self.promise_error(
+                    "Expected '%' after the number",
+                    "Write how likely the result is as a percentage, as in `50%`",
+                );
+            }
+            list.push(Percentage {
+                digits,
+                percent,
+                span: Span::new(line, column, self.position, self.position),
+            });
+            if !self.consume_if(&Token::Comma) {
+                return Some(Expect::Percent(list));
+            }
+            (line, column) = self.here();
+            digits = self.parse_digits()?;
+        }
+    }
+
+    /// `|00> + 0.5i|01> - |11>`, possibly after a first term.
+    fn parse_state(&mut self, mut terms: Vec<Term>) -> Option<Expect> {
+        loop {
+            let sign = if self.consume_if(&Token::OpSub) {
+                -1.0
+            } else if terms.is_empty() || self.consume_if(&Token::OpAdd) {
+                1.0
+            } else {
+                return Some(Expect::State(terms));
+            };
+            let (line, column) = self.here();
+            terms.push(self.finish_term(sign, None, line, column)?);
+        }
+    }
+
+    /// An amplitude and a ket. The amplitude may have been started already.
+    fn finish_term(
+        &mut self,
+        sign: f64,
+        started: Option<Decimal>,
+        line: usize,
+        column: usize,
+    ) -> Option<Term> {
+        let (mut re, mut im) = (Decimal::default(), Decimal::default());
+        if started.is_none() && self.consume_if(&Token::ParenOpen) {
+            let mut inner = if self.consume_if(&Token::OpSub) {
+                -1.0
+            } else {
+                1.0
+            };
+            loop {
+                self.add_part(inner, None, &mut re, &mut im)?;
+                inner = if self.consume_if(&Token::OpAdd) {
+                    1.0
+                } else if self.consume_if(&Token::OpSub) {
+                    -1.0
+                } else {
+                    break;
+                };
+            }
+            self.expect(&Token::ParenClose, "after the amplitude")?;
+        } else if started.is_none() && matches!(self.peek_token(), Some(Token::QubitLiteral(_))) {
+            re.value = 1.0;
+        } else {
+            self.add_part(1.0, started, &mut re, &mut im)?;
+        }
+        re.value *= sign;
+        im.value *= sign;
+        self.consume_if(&Token::OpMul);
+        match self.peek_token().cloned() {
+            Some(Token::QubitLiteral(ket)) => {
+                self.next_token();
+                Some(Term {
+                    digits: ket.bits,
+                    re,
+                    im,
+                    span: Span::new(line, column, self.position, self.position),
+                })
+            }
+            _ => self.promise_error(
+                "Expected a basis state such as `|01>`",
+                "Example: |00> + |11>, or 0.6|0> + 0.8i|1>",
+            ),
+        }
+    }
+
+    /// `0.5`, `0.5i` or `i`, added to an amplitude.
+    fn add_part(
+        &mut self,
+        sign: f64,
+        number: Option<Decimal>,
+        re: &mut Decimal,
+        im: &mut Decimal,
+    ) -> Option<()> {
+        let number = match number {
+            Some(number) => number,
+            None if self.peek_word("i") => Decimal {
+                value: 1.0,
+                places: 0,
+            },
+            None => match self.peek_token() {
+                Some(Token::IntLiteral(_) | Token::FloatLiteral(_)) => self.parse_number()?,
+                _ => {
+                    return self.promise_error(
+                        "Expected an amplitude or a basis state",
+                        "Example: |00> + |11>, or 0.6|0> + 0.8i|1>",
+                    )
+                }
+            },
+        };
+        let part = if self.consume_word("i") { im } else { re };
+        part.value += sign * number.value;
+        part.places = part.places.max(number.places);
+        Some(())
+    }
+
+    /// A number together with how precisely it was written.
+    fn parse_number(&mut self) -> Option<Decimal> {
+        let (token, line, column) = self.next_token()?;
+        let text = self.number_text(line, column);
+        match token {
+            Token::IntLiteral(_) | Token::FloatLiteral(_) => Some(Decimal {
+                value: text.parse().ok()?,
+                places: text.split_once('.').map_or(0, |(_, places)| places.len()),
+            }),
+            _ => None,
+        }
+    }
+
+    /// Digits for qubits and bits: `010` or `|010>`.
+    fn parse_digits(&mut self) -> Option<Vec<u8>> {
+        let (line, column) = self.here();
+        match self.peek_token().cloned() {
+            Some(Token::QubitLiteral(ket)) => {
+                self.next_token();
+                Some(ket.bits)
+            }
+            Some(Token::IntLiteral(_)) => {
+                self.next_token();
+                let text = self.number_text(line, column);
+                self.read_digits(&text, line, column)
+            }
+            _ => self.promise_error("Expected digits such as `00`", "Use one digit per qubit"),
+        }
+    }
+
+    fn read_digits(&mut self, text: &str, line: usize, column: usize) -> Option<Vec<u8>> {
+        if text.bytes().all(|b| b == b'0' || b == b'1') {
+            return Some(text.bytes().map(|b| b - b'0').collect());
+        }
+        self.add_error(
+            format!("'{}' has digits other than 0 and 1", text),
+            line,
+            column,
+            Some("Use one digit, 0 or 1, per qubit".to_string()),
+        );
+        None
+    }
+
+    /// The number at a position, as written: the token `00` is just 0.
+    fn number_text(&self, line: usize, column: usize) -> String {
+        let text = self.source.split('\n').nth(line - 1).unwrap_or("");
+        text.chars()
+            .skip(column - 1)
+            .take_while(|c| c.is_ascii_digit() || *c == '.')
+            .collect()
+    }
+
+    fn here(&mut self) -> (usize, usize) {
+        let end = self.last_pos;
+        self.peek_token_with_pos().map_or(end, |(_, l, c)| (*l, *c))
+    }
+
+    fn peek_word(&mut self, word: &str) -> bool {
+        matches!(self.peek_token(), Some(Token::Ident(name)) if name == word)
+    }
+
+    fn consume_word(&mut self, word: &str) -> bool {
+        let found = self.peek_word(word);
+        if found {
+            self.next_token();
+        }
+        found
+    }
+
+    fn promise_error<T>(&mut self, message: &str, hint: &str) -> Option<T> {
+        let (line, column) = self.here();
+        let found = match self.peek_token().cloned() {
+            Some(token) => format!("found '{}'", self.token_to_string(&token)),
+            None => "but reached end of file".to_string(),
+        };
+        self.add_error(
+            format!("{}, {}", message, found),
+            line,
+            column,
+            Some(hint.to_string()),
+        );
+        None
     }
 
     fn parse_params(&mut self) -> Vec<Param> {
@@ -1931,6 +2293,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             Token::OpOr => "|".to_string(),
             Token::OpXor => "^".to_string(),
             Token::OpNot => "!".to_string(),
+            Token::Percent => "%".to_string(),
             Token::OpIncrement => "++".to_string(),
             Token::OpDecrement => "--".to_string(),
             Token::OpAddAssign => "+=".to_string(),

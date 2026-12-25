@@ -20,9 +20,11 @@ compiler/                     crate `qclang_compiler` (library + `qclang` binary
     types.rs, operations.rs   ids, values, QirOp, QirGate
     mod.rs                    QirModule/QirFunction/QirBlock, text printer
     builder.rs                AST -> IR: compile-time evaluation, unrolling
+    builder/trial.rs          a circuit that runs one function on chosen inputs
     analysis.rs               IR verifier (structure + qubit linearity)
     optimizer.rs              gate cancellation, dead-qubit elimination
   src/codegen/qasm.rs         IR -> OpenQASM 3, statistics, depth
+  src/promise.rs              checks `given ... expect ...` with these circuits
   src/simulator.rs            dense statevector simulator (the `local` provider)
   src/statevector.rs          exact results without sampling, one branch per measurement result
   src/execution/              execution providers: local, qiskit-sim, ibm-fake, ibm
@@ -45,7 +47,7 @@ QCLang is a *front-end-heavy* compiler. The type system (including affine owners
 `Compiler::compile_with_stats(source, optimize) -> Result<CompilationResult, Vec<String>>`
 
 * Stops at the first phase that reports errors and returns all of that phase's diagnostics.
-* `CompilationResult` holds `qasm`, `stats` (qubits, cbits, gates, measurements, depth), the final `ir`, and `warnings`.
+* `CompilationResult` holds `qasm`, `stats` (qubits, cbits, gates, measurements, depth), the final `ir`, `warnings`, and how many promises were `kept` and `unchecked`.
 * The library itself prints nothing. The CLI prints diagnostics and warnings.
 
 ## Key invariants
@@ -57,6 +59,7 @@ QCLang is a *front-end-heavy* compiler. The type system (including affine owners
 | Ownership check | No *statically resolvable* affine violation |
 | IR builder | One block per function; every gate operand is a `QirValue::Qubit`; no classical ops remain |
 | IR verifier | Every qubit is allocated before use, never used after measurement, never repeated within a gate |
+| Promise check | Every promise holds, or has a warning that it was not checked |
 | Optimizer | Verifier invariants still hold (re-checked); see [Optimization](optimization.md) for the semantic guarantees |
 | Emitter | Output uses only `stdgates.inc` gates and declared, in-range registers |
 

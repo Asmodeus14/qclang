@@ -46,6 +46,10 @@ pub const MAX_QUBITS: usize = 20;
 /// The most amplitudes [`simulate`] keeps at once, counted over all branches.
 pub const MAX_AMPLITUDES: usize = 1 << MAX_QUBITS;
 
+/// The most amplitudes [`simulate`] changes in total, so that a build cannot hang on a promise.
+/// This is 1000 gates on 20 qubits, and takes a few seconds.
+pub const MAX_STEPS: usize = 1 << 30;
+
 /// A measurement result less likely than this is rounding noise and cannot occur. Rounding leaves
 /// amplitudes far below 1e-10, while `RX(0.000001, q)` still gives 1 with probability 2.5e-13.
 const IMPOSSIBLE: f64 = 1e-20;
@@ -66,28 +70,28 @@ use Amplitude as C;
 impl Amplitude {
     pub const ZERO: C = C { re: 0.0, im: 0.0 };
     pub const ONE: C = C { re: 1.0, im: 0.0 };
-    fn add(self, o: C) -> C {
+    pub(crate) fn add(self, o: C) -> C {
         C {
             re: self.re + o.re,
             im: self.im + o.im,
         }
     }
-    fn mul(self, o: C) -> C {
+    pub(crate) fn mul(self, o: C) -> C {
         C {
             re: self.re * o.re - self.im * o.im,
             im: self.re * o.im + self.im * o.re,
         }
     }
-    fn norm_sqr(self) -> f64 {
+    pub(crate) fn norm_sqr(self) -> f64 {
         self.re * self.re + self.im * self.im
     }
-    fn conj(self) -> C {
+    pub(crate) fn conj(self) -> C {
         C {
             re: self.re,
             im: -self.im,
         }
     }
-    fn scale(self, by: f64) -> C {
+    pub(crate) fn scale(self, by: f64) -> C {
         C {
             re: self.re * by,
             im: self.im * by,
@@ -100,6 +104,8 @@ impl Amplitude {
 pub struct SimError {
     pub message: String,
     pub loc: Option<SourceLoc>,
+    /// The program is fine, but above [`MAX_AMPLITUDES`] or [`MAX_STEPS`].
+    pub too_large: bool,
 }
 
 impl fmt::Display for SimError {
@@ -147,7 +153,15 @@ pub struct FailedBranch {
 /// the measurement results, but it removes gates on qubits that are never measured. Two branches can
 /// have the same bits, if a later measurement was stored in the same bit as an earlier one.
 pub fn simulate(module: &QirModule) -> Result<Vec<Branch>, SimError> {
-    let general = |message: String| SimError { message, loc: None };
+    simulate_within(module, MAX_STEPS)
+}
+
+fn simulate_within(module: &QirModule, max_steps: usize) -> Result<Vec<Branch>, SimError> {
+    let general = |message: String| SimError {
+        message,
+        loc: None,
+        too_large: false,
+    };
     let func = module
         .functions
         .iter()
@@ -174,6 +188,8 @@ pub fn simulate(module: &QirModule) -> Result<Vec<Branch>, SimError> {
     let mut run = Run {
         func,
         amplitudes: 1,
+        steps: 0,
+        max_steps,
     };
     let mut branches = run.block(entry, vec![start])?;
     branches.sort_by(|a, b| a.bits.cmp(&b.bits));
@@ -194,6 +210,9 @@ struct Run<'a> {
     func: &'a QirFunction,
     /// Amplitudes in use, over all branches.
     amplitudes: usize,
+    /// Amplitudes changed so far.
+    steps: usize,
+    max_steps: usize,
 }
 
 impl Run<'_> {
@@ -207,7 +226,20 @@ impl Run<'_> {
             let fail = |message: String| SimError {
                 message,
                 loc: block.loc(i),
+                too_large: false,
             };
+            let too_large = |needs: String| SimError {
+                too_large: true,
+                ..fail(format!("too large to simulate exactly: {}", needs))
+            };
+            let size: usize = branches.iter().map(|b| b.state.len()).sum();
+            self.steps += size;
+            if self.steps > self.max_steps {
+                return Err(too_large(format!(
+                    "the circuit changes more than {} amplitudes",
+                    self.max_steps
+                )));
+            }
             let position = |branch: &Branch, qubit: &crate::qir::QubitId| {
                 branch.position(qubit.0).ok_or_else(|| {
                     fail(format!(
@@ -225,18 +257,17 @@ impl Run<'_> {
                             return Err(fail(format!("a qubit cannot start as {:?}", other)))
                         }
                     };
-                    let added: usize = branches.iter().map(|b| b.state.len()).sum();
-                    if self.amplitudes + added > MAX_AMPLITUDES {
+                    if self.amplitudes + size > MAX_AMPLITUDES {
                         let most = branches.iter().map(|b| b.qubits.len()).max().unwrap_or(0);
-                        return Err(fail(format!(
-                            "too large to simulate exactly: {} qubits in {} branch(es) need {} amplitudes (limit {})",
+                        return Err(too_large(format!(
+                            "{} qubits in {} branch(es) need {} amplitudes (limit {})",
                             most + 1,
                             branches.len(),
-                            self.amplitudes + added,
+                            self.amplitudes + size,
                             MAX_AMPLITUDES
                         )));
                     }
-                    self.amplitudes += added;
+                    self.amplitudes += size;
                     for branch in &mut branches {
                         branch.allocate(qubit.0, one);
                     }
@@ -386,6 +417,33 @@ impl Branch {
     /// Whether `qubits` are in the state `target`, up to a global phase. See [`Branch::distance`].
     pub fn is_state(&self, qubits: &[usize], target: &[Amplitude]) -> Result<bool, String> {
         Ok(self.distance(qubits, target)? < TOLERANCE)
+    }
+
+    /// The states that `qubits` have for each possible state of all other qubits, with the global
+    /// phase. The squares of all amplitudes together add up to the probability of the branch.
+    ///
+    /// There is a single one if `qubits` are not entangled with others and the others are in a
+    /// basis state, and always if `qubits` are all there is.
+    pub fn parts(&self, qubits: &[usize]) -> Result<Vec<Vec<Amplitude>>, String> {
+        let mut places = Vec::with_capacity(qubits.len());
+        for q in qubits {
+            places.push(self.position(*q).ok_or_else(|| no_state(*q))?);
+        }
+        let offsets: Vec<usize> = (0..1usize << qubits.len())
+            .map(|label| spread(label, &places))
+            .collect();
+        let mask = offsets[offsets.len() - 1];
+        let scale = self.probability.sqrt();
+        Ok((0..self.state.len())
+            .filter(|others| others & mask == 0)
+            .map(|others| -> Vec<C> {
+                offsets
+                    .iter()
+                    .map(|o| self.state[others | o].scale(scale))
+                    .collect()
+            })
+            .filter(|part| part.iter().map(|a| a.norm_sqr()).sum::<f64>() >= IMPOSSIBLE)
+            .collect())
     }
 }
 
@@ -1305,6 +1363,61 @@ fn main() -> int {
         let err = idle(3).unwrap_err();
         assert_eq!(err.loc.map(|l| l.line), Some(4), "{}", err);
         assert!(err.message.contains("19 qubits in 4 branch(es)"), "{}", err);
+        assert!(err.too_large);
+    }
+
+    /// Gates cost time but no memory, so they have a limit of their own.
+    #[test]
+    fn a_long_circuit_is_refused_instead_of_taking_forever() {
+        let src =
+            "fn main() -> int { qreg q[3] = |000>; for i in range(0, 50) { X(q[0]); } return 0; }";
+        let ir = Compiler::compile_with_stats(src, false).unwrap().ir;
+        // 50 gates and the end of the program on 8 amplitudes, after creating the qubits.
+        assert!(simulate_within(&ir, 1 + 2 + 4 + 51 * 8).is_ok());
+        let err = simulate_within(&ir, 1 + 2 + 4 + 51 * 8 - 1).unwrap_err();
+        assert!(err.too_large, "{}", err);
+        assert!(err.message.contains("changes more than"), "{}", err);
+        // Other errors are not about the size.
+        assert!(!simulate(&QirModule::new("empty")).unwrap_err().too_large);
+    }
+
+    #[test]
+    fn parts_keep_the_phase_and_the_probability() {
+        let close = |parts: Vec<Vec<C>>, expected: &[&[C]]| {
+            assert_eq!(parts.len(), expected.len(), "{:?}", parts);
+            for (a, b) in parts
+                .iter()
+                .flatten()
+                .zip(expected.iter().flat_map(|e| e.iter()))
+            {
+                assert!(a.add(b.scale(-1.0)).norm_sqr() < 1e-24, "{:?}", parts);
+            }
+        };
+        // a is measured, b and c are entangled, and d is alone with a phase of -1.
+        let branches = run(
+            "fn main() -> int { qubit a = |0>; qubit b = |0>; qubit c = |0>; qubit d = |1>;
+            H(a); H(b); CNOT(b, c); Z(d); let r: cbit = measure(a); return 0; }",
+        );
+        assert_eq!(branches.len(), 2);
+        for branch in &branches {
+            // Two states for b, one for each value of c.
+            close(
+                branch.parts(&[1]).unwrap(),
+                &[&[amp(-0.5, 0.0), C::ZERO], &[C::ZERO, amp(-0.5, 0.0)]],
+            );
+            // Together b and c have one. The first qubit is the leftmost digit.
+            let (o, z) = (amp(-0.5, 0.0), C::ZERO);
+            close(branch.parts(&[1, 2]).unwrap(), &[&[o, z, z, o]]);
+            close(
+                branch.parts(&[3, 1, 2]).unwrap(),
+                &[&[z, z, z, z, o, z, z, o]],
+            );
+            assert!(branch.parts(&[0]).unwrap_err().contains("measured"));
+        }
+        close(
+            run("fn main() -> int { return 0; }")[0].parts(&[]).unwrap(),
+            &[&[C::ONE]],
+        );
     }
 
     #[test]

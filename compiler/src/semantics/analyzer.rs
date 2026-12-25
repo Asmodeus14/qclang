@@ -4,6 +4,8 @@
 // `OwnershipChecker`, which runs after this pass succeeds.
 use crate::ast::{BinaryOp, Expr, Function, Gate, Program, Span, Stmt, Type, UnaryOp};
 use crate::lexer::is_gate_name;
+use crate::promise::check_form;
+use crate::qir::builder::trial::is_setting;
 use crate::semantics::errors::SemanticError;
 use crate::semantics::symbols::{Symbol, SymbolTable, TypeRegistry};
 use std::collections::{HashMap, HashSet};
@@ -53,6 +55,9 @@ impl SemanticAnalyzer {
         // PASS 2: analyze function bodies
         for function in &program.functions {
             self.analyze_function(function);
+        }
+        for function in &program.functions {
+            self.analyze_promises(function, program);
         }
         self.check_recursion(program);
 
@@ -277,6 +282,85 @@ impl SemanticAnalyzer {
         self.symbol_table.pop_scope();
         self.current_function = None;
         self.current_return_type = None;
+    }
+
+    fn analyze_promises(&mut self, function: &Function, program: &Program) {
+        for promise in &function.promises {
+            for (i, (name, value, span)) in promise.values.iter().enumerate() {
+                let param = function.params.iter().find(|p| p.name == *name);
+                let Some(param) = param.filter(|p| is_setting(&p.ty, &self.type_registry)) else {
+                    let message = match param {
+                        Some(_) => format!("'{}' is not a number, bool or string", name),
+                        None => format!("'{}' has no parameter '{}'", function.name, name),
+                    };
+                    self.error(
+                        span,
+                        &message,
+                        Some("Use one digit for each qubit and bit, and `name = value` for other parameters"),
+                    );
+                    continue;
+                };
+                if promise.values[..i]
+                    .iter()
+                    .any(|(other, _, _)| other == name)
+                {
+                    self.error(
+                        span,
+                        &format!("'{}' is given twice", name),
+                        Some("Give each parameter one value"),
+                    );
+                }
+                if !Self::is_constant(value) {
+                    self.error(
+                        span,
+                        &format!(
+                            "The value of '{}' is not a plain number, bool or string",
+                            name
+                        ),
+                        Some("Write the value itself; arithmetic such as `3.14159 / 2` is allowed"),
+                    );
+                    continue;
+                }
+                let Ok(actual) = self.analyze_expression(value, span) else {
+                    continue;
+                };
+                let expected = self.type_registry.resolve_type(&param.ty);
+                if !expected.is_ok_and(|ty| self.are_types_compatible(&ty, &actual)) {
+                    self.error(
+                        span,
+                        &format!(
+                            "Type mismatch for '{}': expected {:?}, found {:?}",
+                            name, param.ty, actual
+                        ),
+                        None,
+                    );
+                }
+            }
+        }
+        self.errors
+            .extend(check_form(function, program, &self.type_registry));
+    }
+
+    fn is_constant(expr: &Expr) -> bool {
+        match expr {
+            Expr::LiteralInt(..)
+            | Expr::LiteralFloat(..)
+            | Expr::LiteralBool(..)
+            | Expr::LiteralString(..) => true,
+            Expr::UnaryOp(_, inner, _) => Self::is_constant(inner),
+            Expr::BinaryOp(left, op, right, _) => {
+                !matches!(
+                    op,
+                    BinaryOp::Assign
+                        | BinaryOp::AddAssign
+                        | BinaryOp::SubAssign
+                        | BinaryOp::MulAssign
+                        | BinaryOp::DivAssign
+                ) && Self::is_constant(left)
+                    && Self::is_constant(right)
+            }
+            _ => false,
+        }
     }
 
     /// Conservative "definitely returns" analysis over a statement list.

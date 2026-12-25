@@ -3,6 +3,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use colored::*;
 use indicatif::{ProgressBar, ProgressStyle};
 use qclang_compiler::execution::{self, ExecutionResult, Provider, RunRequest};
+use qclang_compiler::promise::PromiseCounts;
 use qclang_compiler::{CompilationResult, CompileStats, Compiler};
 use self_update::cargo_crate_version;
 use std::fs;
@@ -466,6 +467,14 @@ fn perform_update(tag: &str, force: bool) -> Result<(), Box<dyn std::error::Erro
 
 // ---------------- Compilation & Execution ----------------
 
+/// ` (2 promises kept)`, or nothing for a program without promises.
+fn promise_summary(promises: PromiseCounts) -> String {
+    match promises.to_string() {
+        text if text.is_empty() => text,
+        text => format!(" ({})", text),
+    }
+}
+
 fn json_report(file: &Path, res: &CompilationResult) -> serde_json::Value {
     serde_json::json!({
         "file": file.display().to_string(),
@@ -477,6 +486,10 @@ fn json_report(file: &Path, res: &CompilationResult) -> serde_json::Value {
             "gates": res.stats.gates,
             "measurements": res.stats.measurements,
             "depth": res.stats.depth,
+        },
+        "promises": {
+            "kept": res.promises.kept,
+            "unchecked": res.promises.unchecked,
         },
         "warnings": res.warnings,
         "qasm": res.qasm,
@@ -515,6 +528,7 @@ fn compile_files(
 
     let total_files = inputs.len();
     let mut success_count = 0;
+    let mut promises = PromiseCounts::default();
 
     // The progress bar is hidden automatically when stderr is not a terminal.
     let pb = ProgressBar::new(total_files as u64);
@@ -585,6 +599,8 @@ fn compile_files(
                 if write_ok {
                     success_count += 1;
                 }
+                promises.kept += res.promises.kept;
+                promises.unchecked += res.promises.unchecked;
 
                 pb.suspend(|| {
                     for w in &res.warnings {
@@ -624,7 +640,11 @@ fn compile_files(
 
     if success_count == total_files {
         if !silent {
-            println!("{} All files compiled successfully.", "[OK]".green().bold());
+            println!(
+                "{} All files compiled successfully{}.",
+                "[OK]".green().bold(),
+                promise_summary(promises)
+            );
         }
         true
     } else {
@@ -979,7 +999,12 @@ fn check_files(inputs: &[PathBuf], show_ast: bool) -> bool {
                         w
                     );
                 }
-                println!("{} {}: OK", "[OK]".green().bold(), input_path.display());
+                println!(
+                    "{} {}: OK{}",
+                    "[OK]".green().bold(),
+                    input_path.display(),
+                    promise_summary(res.promises)
+                );
             }
             Err(errors) => {
                 eprintln!("{} {}", "[ERR]".red().bold(), input_path.display());

@@ -129,6 +129,9 @@ pub enum Token {
     OpXor,
     #[token("!")]
     OpNot,
+    /// Only used by promises: `expect 0: 50%`.
+    #[token("%")]
+    Percent,
     #[token("++")]
     OpIncrement,
     #[token("--")]

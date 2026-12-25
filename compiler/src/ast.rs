@@ -213,8 +213,79 @@ pub struct Function {
     pub name: String,
     pub params: Vec<Param>,
     pub return_type: Type,
+    /// `given ... expect ...`, between the header and the body.
+    pub promises: Vec<Promise>,
     pub body: Vec<Stmt>,
     pub span: Span,
+}
+
+/// What a function promises to do. Checked by [`crate::promise`] on every build.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Promise {
+    /// `None` if the promise does not say which input it is about.
+    pub given: Option<Given>,
+    /// Values of classical parameters: `given 0, angle = 0.5`.
+    pub values: Vec<(String, Expr, Span)>,
+    pub expect: Expect,
+    /// `expect exactly`: the global phase has to be right too.
+    pub exactly: bool,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Given {
+    /// Every input, including superpositions and entangled ones.
+    Any,
+    /// One digit for each qubit and classical bit of the parameters.
+    Digits(Vec<u8>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Expect {
+    /// `00: 50%, 11: 50%`
+    Percent(Vec<Percentage>),
+    /// `|00> + |11>`
+    State(Vec<Term>),
+    /// `same as other_fn`
+    SameAs(String, Span),
+    /// `same as input`
+    SameAsInput,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Percentage {
+    pub digits: Vec<u8>,
+    pub percent: Decimal,
+    pub span: Span,
+}
+
+/// An amplitude and its basis state: `(0.5 + 0.5i)|01>`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Term {
+    pub digits: Vec<u8>,
+    pub re: Decimal,
+    pub im: Decimal,
+    pub span: Span,
+}
+
+/// A number as written in the source.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Decimal {
+    pub value: f64,
+    /// Digits after the decimal point.
+    pub places: usize,
+}
+
+impl Decimal {
+    /// How far the real value can be from the written one: half of the last
+    /// decimal place. Whole numbers are exact.
+    pub fn rounding(&self) -> f64 {
+        if self.places == 0 {
+            0.0
+        } else {
+            0.5 * 10f64.powi(-(self.places as i32))
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

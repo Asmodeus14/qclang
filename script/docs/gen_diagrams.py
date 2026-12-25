@@ -104,6 +104,7 @@ def pipeline():
         ("Affine ownership check", "no cloning · measurement consumes · distinct operands", "semantics/ownership_checker.rs", TEAL, False),
         ("IR builder", "compile-time evaluation · loop unrolling · lowers fn main", "qir/builder.rs", VIOLET, False),
         ("IR verifier", "qubit linearity on concrete qubit ids", "qir/analysis.rs", VIOLET, False),
+        ("Promise check", "simulates every function that has given ... expect ...", "promise.rs", TEAL, False),
         ("Optimizer  (only with -O)", "inverse-gate cancellation · dead-qubit elimination · re-verified", "qir/optimizer.rs", AMBER, True),
         ("OpenQASM 3 emitter", "stdgates.inc gates · register sizing · statistics", "codegen/qasm.rs", BLUE, False),
         ("OpenQASM 3 program", ".qasm (or .json / IR dump via -f)", "", INK, False),

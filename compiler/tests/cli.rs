@@ -367,3 +367,87 @@ fn benchmark_runs_a_valid_program() {
 fn unknown_subcommand_is_a_usage_error() {
     assert_eq!(qclang(&["frobnicate"]).status.code(), Some(2));
 }
+
+const PROMISES: &str = "fn flip(q: qubit) -> qubit
+    given 0 expect |1>
+    given any expect same as input
+{
+    X(q);
+    X(q);
+    return q;
+}
+fn main() -> int { return 0; }
+";
+
+/// `check` and `compile` check promises alike, with and without `-O`.
+#[test]
+fn a_broken_promise_fails_check_and_compile_and_writes_nothing() {
+    let dir = scratch("cli_promise_broken");
+    let f = write(&dir, "p.qc", PROMISES);
+    for args in [
+        &["check"][..],
+        &["compile"],
+        &["compile", "-O"],
+        &["run"],
+        &["test"],
+    ] {
+        let target = if args == ["test"] { &dir } else { &f };
+        let mut args = args.to_vec();
+        args.push(target.to_str().unwrap());
+        let o = qclang(&args);
+        assert_eq!(o.status.code(), Some(1), "{:?}", args);
+        let all = stdout(&o) + &stderr(&o);
+        for part in [
+            "Promise error at line 2:5: 'flip' does not do what it promises",
+            "expected: |1>",
+            "actual:   |0>",
+        ] {
+            assert!(all.contains(part), "{:?}: {}", args, all);
+        }
+    }
+    assert!(!dir.join("p.qasm").exists());
+}
+
+#[test]
+fn kept_and_unchecked_promises_are_counted() {
+    let dir = scratch("cli_promise_counts");
+    let good = write(
+        &dir,
+        "good.qc",
+        &PROMISES
+            .replacen("    X(q);\n", "", 1)
+            .replace("    given any expect same as input\n", ""),
+    );
+    let o = qclang(&["check", good.to_str().unwrap()]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(stdout(&o).contains("OK (1 promise kept)"), "{}", stdout(&o));
+
+    let zeros = "0".repeat(21);
+    let large = write(
+        &dir,
+        "large.qc",
+        &format!(
+            "fn f(r: qreg[21]) -> qreg[21] given {} expect |{}> {{ return r; }}\n{}",
+            zeros,
+            zeros,
+            fs::read_to_string(&good).unwrap()
+        ),
+    );
+    let o = qclang(&["compile", "-f", "json", large.to_str().unwrap()]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let kept = "All files compiled successfully (1 promise kept, 1 not checked).";
+    assert!(stdout(&o).contains(kept), "{}", stdout(&o));
+    assert!(stderr(&o).contains("the promise of 'f' was not checked: too large"));
+    let report: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(dir.join("large.json")).unwrap()).unwrap();
+    assert_eq!(
+        report["promises"],
+        serde_json::json!({"kept": 1, "unchecked": 1})
+    );
+    assert_eq!(report["warnings"].as_array().unwrap().len(), 1);
+
+    // Nothing changes for programs without promises.
+    let plain = write(&dir, "plain.qc", BELL);
+    let o = qclang(&["check", plain.to_str().unwrap()]);
+    assert!(stdout(&o).trim_end().ends_with(": OK"), "{}", stdout(&o));
+}

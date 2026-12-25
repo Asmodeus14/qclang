@@ -5,6 +5,7 @@
 //! ```text
 //! source -> lexer -> parser -> semantic analysis -> ownership (affine) check
 //!        -> QIR builder (constant evaluation + unrolling) -> QIR verifier
+//!        -> promise check (`given ... expect ...`)
 //!        -> [optimizer, if enabled -> QIR verifier] -> OpenQASM 3 emitter
 //! ```
 //!
@@ -18,6 +19,7 @@ pub mod highlight;
 pub mod lexer;
 pub mod parser;
 pub mod program;
+pub mod promise;
 pub mod qir;
 pub mod semantics;
 pub mod simulator;
@@ -26,6 +28,7 @@ pub mod statevector;
 use ast::Program;
 use codegen::QASMGenerator;
 use parser::Parser;
+use promise::PromiseCounts;
 use qir::analysis::QirAnalyzer;
 use qir::builder::QirBuilder;
 use qir::optimizer::QirOptimizer;
@@ -80,6 +83,8 @@ pub struct CompilationResult {
     pub ir: QirModule,
     /// Non-fatal diagnostics.
     pub warnings: Vec<String>,
+    /// How many `expect` promises were checked.
+    pub promises: PromiseCounts,
 }
 
 pub struct Compiler;
@@ -104,6 +109,8 @@ impl Compiler {
             "• User function calls, pasted in at each call (no recursion)",
             "• if/else on a measurement result (one bit at a time)",
             "• IR verifier (qubit linearity on the unrolled circuit)",
+            "Promises (checked by simulation on every build)",
+            "• given/expect: percentages, exact states, `same as` another function, `given any` for every input",
             "Optimizations (-O)",
             "• Adjacent inverse-gate cancellation (state-preserving)",
             "• Dead-qubit elimination (preserves measured-bit distribution)",
@@ -181,7 +188,15 @@ impl Compiler {
                 .collect());
         }
 
-        // 7. OPTIMIZATION (re-verified afterwards)
+        // 7. PROMISES (before the optimizer, which removes gates on qubits that
+        //    are never measured)
+        let promises = promise::check_program(
+            &program,
+            semantic_analyzer.get_type_registry(),
+            &mut warnings,
+        )?;
+
+        // 8. OPTIMIZATION (re-verified afterwards)
         if optimize {
             QirOptimizer::new(true).optimize_module(&mut qir_module);
             if !verifier.analyze_module(&qir_module) {
@@ -193,7 +208,7 @@ impl Compiler {
             }
         }
 
-        // 8. CODE GENERATION (OpenQASM 3)
+        // 9. CODE GENERATION (OpenQASM 3)
         let mut qasm_generator = QASMGenerator::new();
         let qasm = qasm_generator.generate(&qir_module)?;
 
@@ -210,6 +225,7 @@ impl Compiler {
             stats,
             ir: qir_module,
             warnings,
+            promises,
         })
     }
 

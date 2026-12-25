@@ -14,7 +14,7 @@ This page is the reference for QCLang's concrete syntax as accepted by `compiler
 | Identifier | `[a-zA-Z_][a-zA-Z0-9_]*` (ASCII only) | `q`, `result_1` |
 | Comments | `// line` and `/* block */` (not nested) | |
 
-Any other character is a lexical error that names the character and its position.
+`%` is only used in [promises](promises.md). Any other character is a lexical error that names the character and its position.
 
 **Keywords:** `fn let mut return if else while for in range break continue qif qelse qfor type struct tuple int float bool string qubit qreg cbit true false`
 
@@ -40,7 +40,27 @@ fn main() -> int {                   // the entry point lowered to OpenQASM
 ```
 
 * Parameters can be written `name: type` or `type name`. A `mut` prefix makes the parameter assignable.
-* The return type after `->` is required. Use `()` for no value.
+* `-> type` can be left out for a function that returns nothing. `-> ()` means the same.
+* Between the header and the body there can be [promises](promises.md) about what the function does:
+
+```rust
+fn bell(a: qubit, b: qubit) -> (qubit, qubit)
+    given 00 expect 00: 50%, 11: 50%
+{
+    H(a);
+    CNOT(a, b);
+    return (a, b);
+}
+```
+
+The complete form is `[given INPUT] expect RESULT`:
+
+| Part | Forms |
+|---|---|
+| `INPUT` | digits (`01`) or a ket (`\|01>`), `any`, then `name = value` for classical parameters, separated by commas |
+| `RESULT` | `LABEL: NUMBER%`, separated by commas |
+| | `[exactly]` and a state: terms such as `\|01>`, `2\|01>`, `0.6i\|01>` or `(0.5 - 0.5i)\|01>`, joined by `+` and `-` |
+| | `[exactly] same as FUNCTION`, or `[exactly] same as input` |
 
 ## Declarations
 
