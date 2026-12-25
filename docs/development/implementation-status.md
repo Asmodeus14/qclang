@@ -69,6 +69,7 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | Feature | Status | Location | Tests | Known limitations |
 |---|---|---|---|---|
 | Built-in simulator (`--provider local`, `--simulate`) | Implemented | `simulator.rs`, `execution/mod.rs` | `tests/execution.rs`, `tests/cli.rs` | no seed, no noise, dense 2ⁿ |
+| Exact simulation of every measurement result | Implemented | `statevector.rs` | `src/statevector.rs` | not used by a command yet; 2^20 amplitudes over all branches |
 | Qiskit ideal simulation (`--provider qiskit-sim`) | Implemented | `execution/`, `qiskit_bridge.py` | `tests/execution.rs` (when `QCLANG_PYTHON` set) | needs Python + qiskit + qiskit-qasm3-import |
 | Noisy IBM device models (`--provider ibm-fake`) | Implemented | `execution/`, `qiskit_bridge.py` | `tests/execution.rs` (when `QCLANG_PYTHON` set) | also needs qiskit-ibm-runtime + qiskit-aer |
 | Real IBM Quantum hardware (`--provider ibm`, `job`, `backends`) | Implemented (not yet run against the live service) | `execution/`, `qiskit_bridge.py` | missing-credentials path only | needs an IBM Quantum account; shares the transpile/submit code with `ibm-fake` |
