@@ -21,5 +21,7 @@ the result with the sibling `*.qasm` file. A file whose first line is
 | `structs.qc` | **Rejected**: calls a user-defined function (inlining is not implemented). |
 | `teleport.qc` | **Rejected**: moves `bob` into `teleport(...)` and then measures it (an affine violation). It would also need classical feed-forward. |
 
+[`stage1/`](stage1/README.md) holds the Stage 1 tests, which compare the compiler with Qiskit.
+
 The Rust test suite lives in [`compiler/tests/`](../compiler/tests); see
 [docs/development/testing.md](../docs/development/testing.md).

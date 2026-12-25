@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [master]
+    branches: ["**"]
   pull_request:
 
 env:
@@ -52,3 +52,32 @@ jobs:
       - name: Runtime crate builds
         working-directory: runtime
         run: cargo build
+
+  # Compares QCLang's output with Qiskit's. Fails until every Stage 1 test
+  # passes; the score is on the run's summary page.
+  stage1:
+    name: Stage 1 score
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Linux dependencies
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libssl-dev
+
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Qiskit
+        run: pip install -r tests/stage1/requirements.txt
+
+      - name: Build
+        working-directory: compiler
+        run: cargo build
+
+      - name: Score
+        run: python tests/stage1/run.py

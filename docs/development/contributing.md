@@ -7,7 +7,7 @@ The short version is in [CONTRIBUTING.md](../../CONTRIBUTING.md). This page expl
 1. **Correct output or a clear error.** If a construct cannot be lowered faithfully, reject it with a message that names the construct. Never drop it.
 2. **Never weaken type or ownership checks** to make a program compile.
 3. **Documentation follows code.** A behaviour change updates the relevant page in `docs/` and the [implementation status](implementation-status.md).
-4. **No unnecessary dependencies.** Tests use only the standard library plus crates the compiler already depends on.
+4. **No unnecessary dependencies.** Rust tests use only the standard library plus crates the compiler already depends on. Only `tests/stage1/` needs Python and Qiskit.
 
 ## Where to make a change
 

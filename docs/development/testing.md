@@ -58,6 +58,18 @@ qclang test examples
 3. For language features, add both a valid and an invalid example.
 4. Make sure the test fails without your fix.
 
+## Stage 1 tests
+
+[`tests/stage1/`](../../tests/stage1/README.md) scores the compiler against Qiskit: 16 feature tests, 6 unsafe programs, and every sample in `tests/` and `examples/`.
+
+```bash
+.venv/bin/pip install -r tests/stage1/requirements.txt     # .venv\Scripts\pip on Windows
+cargo build --manifest-path compiler/Cargo.toml
+.venv/bin/python tests/stage1/run.py
+```
+
+CI runs it as a separate job on every branch and pull request. That job fails until everything passes.
+
 ## Independent QASM validation
 
 `script/validate_qasm.py` uses `qiskit.qasm3.loads` (the `qiskit-qasm3-import` package) to parse every checked-in `.qasm` file. It also compares the ideal statevectors of the Bell, GHZ and register-loop examples with analytic results.
@@ -68,7 +80,7 @@ python -m venv .venv
 .venv/bin/python script/validate_qasm.py
 ```
 
-Last recorded run (2026-12-25, Qiskit 2.6.3, qiskit-qasm3-import 0.6.0): 15 files parsed, 3 statevector checks, 0 failures. Qiskit is not a project dependency, and CI does not run this script.
+Last recorded run (2026-12-25, Qiskit 2.6.3, qiskit-qasm3-import 0.6.0): 15 files parsed, 3 statevector checks, 0 failures. The compiler itself does not depend on Qiskit, and CI does not run this script.
 
 ## Full quality gate
 

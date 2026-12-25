@@ -52,7 +52,7 @@ if (a == b) { return 1; }      // warning only
 return 0;
 ```
 
-OpenQASM 3 can express feed-forward directly (`if (c[0] == 1) { x q[1]; }`), but QCLang does not emit it yet. Supporting it is planned; see [NEXT_STEPS](../development/NEXT_STEPS.md).
+OpenQASM 3 can express feed-forward directly (`if (c[0] == true) { x q[1]; }`), but QCLang does not emit it yet. Supporting it is planned; see [NEXT_STEPS](../development/NEXT_STEPS.md).
 
 ## `qif` and `qfor`
 

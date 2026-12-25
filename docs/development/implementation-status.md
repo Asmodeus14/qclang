@@ -60,7 +60,7 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | OpenQASM 3 emission | Implemented | `codegen/qasm.rs` | `tests/golden.rs`, Qiskit script | single `q`/`c` registers; user names not preserved |
 | Gates `h x y z s t rx ry rz cx swap` | Implemented | codegen | `tests/golden.rs` | `sdg tdg ccx cswap u3` supported by the emitter but not producible from source |
 | Statistics and depth | Implemented | codegen | `tests/lowering.rs`, `tests/cli.rs` | |
-| Validation with an independent parser | Implemented (manual) | `script/validate_qasm.py` | — | not in CI |
+| Comparison with Qiskit | Implemented | `tests/stage1/` | itself | runs in CI; `script/validate_qasm.py` is a separate manual check |
 | OpenQASM 3 `if`, loops, `def`, `barrier`, `reset`, custom `gate` | Not implemented | — | — | |
 | OpenQASM 2 | Not supported | — | — | replaced by OpenQASM 3 |
 
@@ -76,6 +76,6 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | `runtime` crate | Not implemented | `runtime/` | builds in CI | placeholder; execution lives in `compiler/src/execution/` |
 | CLI: compile, check, run, test, info, capabilities, version, benchmark, repl | Implemented | `bin/qclang.rs` | `tests/cli.rs` | `repl` is single-line |
 | CLI: update | Implemented (untested) | `bin/qclang.rs` | — | needs network; not exercised by tests |
-| CI for tests | Implemented | `.github/workflows/ci.yml` | — | not yet observed running on GitHub |
+| CI for tests | Implemented | `.github/workflows/ci.yml` | — | runs on every branch and pull request; not yet observed running on GitHub |
 | Release workflow | Implemented | `.github/workflows/release.yaml` | — | uses archived `actions-rs/toolchain` |
 | LSP, syntax highlighting, package manager | Planned | — | — | |

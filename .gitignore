@@ -8,3 +8,6 @@ target/
 *.qir.txt
 *.counts.json
 test_report.json
+
+# Python
+__pycache__/

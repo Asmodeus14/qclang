@@ -62,7 +62,7 @@ This roadmap starts from the state described in [FINAL_REPORT.md](FINAL_REPORT.m
 
 ### ST-3 Classical feed-forward via OpenQASM 3 `if`
 * **Objective:** support `if (r == 1) { X(q); }` where `r` is a measurement result.
-* **Technical:** OpenQASM 3 conditions blocks on single bits: `if (c[0] == 1) { ... } else { ... }`. Lower a branch on a measured `cbit` to such a block, and reject conditions that cannot be expressed with an error. Extend the verifier and the test simulator to model conditional gates.
+* **Technical:** OpenQASM 3 conditions blocks on single bits: `if (c[0] == true) { ... } else { ... }`. Lower a branch on a measured `cbit` to such a block, and reject conditions that cannot be expressed with an error. Extend the verifier and the test simulator to model conditional gates.
 * **Dependencies:** none. **Affected:** builder (runtime-region handling), IR (`ConditionalGate` op), verifier, emitter, simulator, `tests/common/statevector.rs`.
 * **Acceptance:** a corrected `teleport.qc` (passing qubits by inlining, with Bob's corrections) compiles. Qiskit simulation of the output shows Bob's qubit equals the input state for |0⟩, |1⟩ and |+⟩ inputs.
 * **Complexity:** L. **Tests:** lowering, golden, Qiskit-based teleportation check.

@@ -45,7 +45,7 @@ Original plan:
 
 ## 6. Feed-forward
 * Limited to: condition `cbit == 0|1` (or `!=`); a body made only of gate applications; an optional else.
-* Emit `if (c[0] == 1) { x q[2]; }`, with an `else` block where needed.
+* Emit `if (c[0] == true) { x q[2]; }`, with an `else` block where needed. `qiskit-qasm3-import` compares a bit only with `true` or `false`, not `1` or `0`.
 * Extend the verifier, the built-in simulator and the test statevector simulator with conditional gates (branching over measurement outcomes).
 * **Done when:** a teleportation example (rewritten to keep ownership in `main` or to use inlining) compiles. A Qiskit simulation over |0⟩, |1⟩ and |+⟩ inputs confirms that Bob's qubit matches.
 

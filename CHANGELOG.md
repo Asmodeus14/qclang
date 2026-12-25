@@ -49,7 +49,8 @@ A stabilization pass: the compiler now either produces a correct circuit or reje
 - 148 Rust tests: lexer, parser, semantics, affine ownership, lowering, optimizer (including randomized statevector-equivalence tests), golden QASM, invalid programs and CLI.
 - `examples/` with golden outputs, and `script/validate_qasm.py` (Qiskit-based OpenQASM validation).
 - A reorganised `docs/` tree with generated diagrams and captured CLI output.
-- CI workflow (`.github/workflows/ci.yml`) for Linux and Windows.
+- `tests/stage1/`: 16 feature tests compared exactly with hand-written Qiskit circuits, and 6 unsafe programs that must be rejected.
+- CI workflow (`.github/workflows/ci.yml`) for Linux and Windows, on every branch and pull request.
 
 ### Removed
 - The `qclang-test` demo binary (`src/main.rs`) and the unused legacy IR (`src/ir.rs`).
