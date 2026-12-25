@@ -1,0 +1,16 @@
+Error: qubits in invocation are not unique
+Call stack:
+    at QIR.Intrinsic.__quantum__qis__ccx__body in qsharp-library-source:QIR/Intrinsic.qs:8:1
+    at Std.Intrinsic.CCNOT in qsharp-library-source:Std/Intrinsic.qs:76:9
+    at Subtract in line_0:6:9
+    at Main in line_0:16:5
+Qdk.Qsc.Eval.QubitUniqueness
+
+  x runtime error
+  `-> qubits in invocation are not unique
+    ,-[qsharp-library-source:Std/Intrinsic.qs:76:34]
+ 75 |     body ... {
+ 76 |         __quantum__qis__ccx__body(control1, control2, target);
+    :                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ 77 |     }
+    `----

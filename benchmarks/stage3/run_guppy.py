@@ -1,4 +1,4 @@
-"""Runs one Guppy file: the compiler, then the program, then every `test_` function.
+"""Runs one Guppy file: the compiler, then the program, then its tests with pytest.
 
     python run_guppy.py FILE [--repeat N] [--without-test] [--shots N] [--qubits N]
 
@@ -14,6 +14,8 @@ import sys
 import tempfile
 import traceback
 
+import pytest
+
 import count_lines
 
 
@@ -23,6 +25,24 @@ def describe():
     with contextlib.redirect_stderr(text):
         sys.excepthook(*sys.exc_info())
     return text.getvalue().strip() or traceback.format_exc().strip()
+
+
+class Collector:
+    """Notes how often each test passed, and what pytest says about the first failure."""
+
+    def __init__(self):
+        self.tests, self.message = {}, ""
+
+    def pytest_runtest_logreport(self, report):
+        if report.when == "call":
+            passed, runs = self.tests.get(report.head_line, (0, 0))
+            self.tests[report.head_line] = [passed + report.passed, runs + 1]
+            if report.failed and not self.message:
+                self.message = report.longreprtext
+
+    def pytest_collectreport(self, report):
+        if report.failed:
+            raise RuntimeError(report.longreprtext)
 
 
 def run(path, repeat, shots, qubits):
@@ -37,17 +57,14 @@ def run(path, repeat, shots, qubits):
         result["counts"] = {bits: n for bits, n in outcome.register_counts().get("c", {}).items()}
     except Exception:
         return result | {"stage": "run", "message": describe()}
-    for name, test in module.items():
-        if name.startswith("test_"):
-            failed = 0
-            for _ in range(repeat):
-                try:
-                    test()
-                except Exception:
-                    failed += 1
-                    if failed == 1:
-                        result |= {"stage": "test", "message": describe()}
-            result["tests"][name] = [repeat - failed, repeat]
+    if any(name.startswith("test_") for name in module):
+        seen = Collector()
+        for _ in range(repeat):
+            with contextlib.redirect_stdout(io.StringIO()):
+                pytest.main([str(path), "-q", "-p", "no:cacheprovider"], plugins=[seen])
+        result["tests"] = seen.tests
+        if seen.message:
+            result |= {"stage": "test", "message": seen.message}
     return result
 
 

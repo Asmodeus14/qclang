@@ -1,0 +1,11 @@
+def test_outer_qubits_are_entangled() -> None:
+>       assert swap_and_undo.emulator(4).with_shots(100).run().register_counts()["c"] == {"00": 100}
+E       AssertionError: assert Counter({'00'...23, '11': 19}) == {'00': 100}
+E         
+E         Differing items:
+E         {'00': 30} != {'00': 100}
+E         Left contains 3 more items:
+E         {'01': 23, '10': 28, '11': 19}
+E         Use -v to get more diff
+
+buggy.py:43: AssertionError

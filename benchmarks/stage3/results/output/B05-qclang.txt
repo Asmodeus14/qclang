@@ -1,0 +1,12 @@
+error[promise]: 'teleport' does not do what it promises
+ --> buggy.qc:5:5
+  |
+5 |     given any expect same as input
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = given:    |0> + |1>
+  = expected: |0> + |1>
+  = actual:   |0> (50%) or |1> (50%)
+  = hint:     the percentages are right, but the qubits end in a random mix of states. Look for a missing correction after a measurement, or for a helper qubit that is still entangled with them
+
+error: could not compile `buggy.qc` due to 1 error

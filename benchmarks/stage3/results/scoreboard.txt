@@ -1,0 +1,22 @@
+Bug    QCLang caught          Guppy caught           Q# caught              QCLang lines  Guppy lines  Q# lines
+B01    missed                 compile time, no test  run time, no test      0             0            0
+B02    compile time, no test  compile time, no test  run time, no test      0             0            0
+B03    compile time, promise  run time, test         run time, test         3             5            8
+B04    compile time, no test  compile time, no test  run time, test         0             0            12
+B05    compile time, promise  run time, test         run time, test         1             11           12
+B06    compile time, promise  run time, test         run time, test         1             4            8
+B07    compile time, promise  run time, test         run time, test         1             4            8
+B08    compile time, promise  run time, test         run time, test         1             2            7
+B09    compile time, promise  run time, test         run time, test         6             13           9
+B10    compile time, promise  run time, test         run time, test         1             9            8
+B11    compile time, promise  run time, test         run time, no test      1             4            0
+B12    compile time, promise  run time, test         run time, test         8             15           6
+B13    compile time, promise  run time, test         run time, test         10            10           10
+B14    compile time, promise  run time, test         run time, test         1             2            7
+B15    compile time, promise  run time, test         run time, test         1             9            10
+B16    compile time, no test  compile time, no test  run time, test         0             0            8
+B17    compile time, no test  compile time, no test  compile time, no test  0             0            0
+B18    compile time, promise  run time, test         run time, test         1             2            8
+B19    compile time, promise  run time, test         run time, test         1             11           8
+B20    compile time, promise  run time, test         run time, test         1             2            7
+Total  19 of 20               20 of 20               20 of 20               38            103          136

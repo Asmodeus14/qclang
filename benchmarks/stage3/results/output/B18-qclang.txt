@@ -1,0 +1,11 @@
+error[promise]: 'search' does not do what it promises
+  --> buggy.qc:45:5
+   |
+45 |     expect 000: 0.8%, 001: 0.8%, 010: 0.8%, 011: 0.8%, 100: 0.8%, 101: 94.5%, 110: 0.8%, 111: 0.8%
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = expected: 000: 0.8%, 001: 0.8%, 010: 0.8%, 011: 0.8%, 100: 0.8%, 101: 94.5%, 110: 0.8%, 111: 0.8%
+   = actual:   000: 12.5%, 001: 12.5%, 010: 12.5%, 011: 12.5%, 100: 12.5%, 101: 12.5%, 110: 12.5%, 111: 12.5%
+   = hint:     look for a missing, extra or swapped gate in the function, or correct the promise
+
+error: could not compile `buggy.qc` due to 1 error

@@ -1,0 +1,15 @@
+Error: Copy violation (at buggy.py:14:7)
+   | 
+12 |     h(alice)
+13 |     cx(alice, bob)
+14 |     cx(msg, alice)
+   |        ^^^ Variable `msg` with non-copyable type `qubit` cannot be
+   |            borrowed ...
+
+Note:
+   | 
+ 9 | def teleport(msg: qubit @ owned, bob: qubit) -> None:
+10 |     sent = measure(msg)  # bug: to compare it with the result later
+   |                    --- Variable `msg` already consumed here
+
+Guppy compilation failed due to 1 previous error

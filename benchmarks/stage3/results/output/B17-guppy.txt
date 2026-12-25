@@ -1,0 +1,8 @@
+Error: Operator not defined (at buggy.py:12:7)
+   | 
+10 |     # Adds 1 to the number q0 q1 if both coins are 1
+11 |     toffoli(s0, s1, q1)
+12 |     if q1 == 1:  # bug: q1 is a qubit
+   |        ^^^^^^^ Binary operator `==` not defined for `qubit` and `int`
+
+Guppy compilation failed due to 1 previous error

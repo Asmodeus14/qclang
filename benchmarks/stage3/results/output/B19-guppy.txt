@@ -1,0 +1,11 @@
+def test_makes_the_w_state() -> None:
+        state = observe.emulator(6).run().partial_state_dicts()[0]["w"].as_single_state()
+>       assert np.isclose(abs(state[[1, 2, 4, 8]].sum()), 2)
+E       assert np.False_
+E        +  where np.False_ = <function isclose at 0x000001B77E1D8870>(np.float64(1.914213562373095), 2)
+E        +    where <function isclose at 0x000001B77E1D8870> = np.isclose
+E        +    and   np.float64(1.914213562373095) = abs(np.complex128(1.914213562373095+0j))
+E        +      where np.complex128(1.914213562373095+0j) = <built-in method sum of numpy.ndarray object at 0x000001B775F6F150>()
+E        +        where <built-in method sum of numpy.ndarray object at 0x000001B775F6F150> = array([0.35355339+0.j, 0.35355339+0.j, 0.5       +0.j, 0.70710678+0.j]).sum
+
+buggy.py:51: AssertionError

@@ -1,0 +1,11 @@
+def test_makes_the_bell_state() -> None:
+>       assert make_and_undo.emulator(2).with_shots(100).run().register_counts()["c"] == {"01": 100}
+E       AssertionError: assert Counter({'10': 100}) == {'01': 100}
+E         
+E         Left contains 1 more item:
+E         {'10': 100}
+E         Right contains 1 more item:
+E         {'01': 100}
+E         Use -v to get more diff
+
+buggy.py:33: AssertionError

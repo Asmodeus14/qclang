@@ -1,0 +1,11 @@
+def test_is_a_toffoli() -> None:
+>       assert apply_twice.emulator(6).with_shots(1000).run().register_counts()["c"] == {"000000": 1000}
+E       AssertionError: assert Counter({'000...011000': 114}) == {'000000': 1000}
+E         
+E         Differing items:
+E         {'000000': 647} != {'000000': 1000}
+E         Left contains 3 more items:
+E         {'001000': 115, '010000': 124, '011000': 114}
+E         Use -v to get more diff
+
+buggy.py:57: AssertionError

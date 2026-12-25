@@ -9,6 +9,7 @@
 | `count_lines.py` | Counts the test lines, in the same way for all three languages |
 | `check_programs.py` | Checks that the programs behave as `BUGS.md` says, without using any test |
 | `results/` | The scoreboard, all results as JSON, and the exact error for every buggy version |
+| `ERRORS.md` | How clear each error is, and where QCLang needed a workaround |
 | `CHANGES.md` | Every change to a test or a program after the first run |
 
 ## How to run it

@@ -1,0 +1,19 @@
+Error: Qubit9 released while not in |0⟩ state
+Call stack:
+    at QIR.Runtime.__quantum__rt__qubit_release in qsharp-library-source:core/qir.qs:13:5
+    at QIR.Runtime.ReleaseQubitArray in qsharp-library-source:core/qir.qs:41:13
+    at Oracle in line_0:25:32
+    at Main in line_0:52:5
+Qdk.Qsc.Eval.ReleasedQubitNotZero
+
+  x runtime error
+  `-> Qubit9 released while not in |0⟩ state
+    ,-[qsharp-library-source:core/qir.qs:41:42]
+ 40 |         for q in qs {
+ 41 |             __quantum__rt__qubit_release(q);
+    :                                          |
+    :                                          `-- Qubit9
+ 42 |         }
+    `----
+  help: qubits should be returned to the |0⟩ state before being released to
+        satisfy the assumption that allocated qubits start in the |0⟩ state

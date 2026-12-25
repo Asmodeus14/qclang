@@ -1,0 +1,11 @@
+def test_undoes_the_qft() -> None:
+>       assert undo_qft_of_101.emulator(3).with_shots(100).run().register_counts()["c"] == {"101": 100}
+E       AssertionError: assert Counter({'101...6, '111': 15}) == {'101': 100}
+E         
+E         Differing items:
+E         {'101': 49} != {'101': 100}
+E         Left contains 2 more items:
+E         {'100': 36, '111': 15}
+E         Use -v to get more diff
+
+buggy.py:47: AssertionError

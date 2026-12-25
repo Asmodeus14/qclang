@@ -1,0 +1,15 @@
+Error: Copy violation (at buggy.py:15:11)
+   | 
+13 |         cx(q[i], q[i + 1])
+14 |     c = measure_array(q)  # bug: this collapses the state
+15 |     return q
+   |            ^ Variable `q` with non-copyable type `array[qubit, 5]` cannot
+   |              be returned ...
+
+Note:
+   | 
+13 |         cx(q[i], q[i + 1])
+14 |     c = measure_array(q)  # bug: this collapses the state
+   |                       - Variable `q` already consumed here
+
+Guppy compilation failed due to 1 previous error

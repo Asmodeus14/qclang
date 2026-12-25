@@ -1,0 +1,11 @@
+error[promise]: 'undo_qft_of_101' does not do what it promises
+  --> buggy.qc:36:5
+   |
+36 |     expect 101: 100%
+   |     ^^^^^^^^^^^^^^^^
+   |
+   = expected: 101: 100%
+   = actual:   100: 26.3456%, 101: 59.0097%, 110: 0.5574%, 111: 14.0873%
+   = hint:     look for a missing, extra or swapped gate in the function, or correct the promise
+
+error: could not compile `buggy.qc` due to 1 error
