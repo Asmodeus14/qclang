@@ -12,4 +12,10 @@ Every change to a test or a program after the tests ran for the first time is li
 * The repetitions of a Guppy test are split over several processes, which is faster.
 * `run.py` stops if the test of a fixed version did not run.
 
+**Scripts, after the published run:**
+
+* `reproduce.py` and `requirements-lock.txt` are new.
+* `run.py` has an option for the output folder, and no longer empties that folder first.
+* `count_lines.py` also prints the shorter count without braces, imports and decorators, and the length of the programs. The count for the contest is the same.
+
 **Before the first run:** the tests were committed, and then a function in the Guppy test of B12 got a shorter name, because its line was longer than 100 characters.

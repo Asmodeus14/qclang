@@ -7,6 +7,9 @@ program that is not blank and not a comment. The script stops if
 * a test line is longer than 100 characters, or
 * a test line holds more than one statement.
 
+Below the total it prints what is left without lines that are only a brace, an import or a
+decorator, and how long the programs themselves are. Only the total counts for the contest.
+
     python count_lines.py
 """
 import pathlib
@@ -49,23 +52,31 @@ def test_lines(bug, language):
     return lines
 
 
+def program_lines(bug, language):
+    """The lines of the fixed program, without its test, blank lines and comments."""
+    extension, comment = LANGUAGES[language]
+    program = split(ROOT / bug / f"fixed.{extension}")[0].splitlines()
+    return [line for line in program if line.strip() and not line.strip().startswith(comment)]
+
+
 def bugs():
     return sorted(path.name for path in ROOT.iterdir() if path.is_dir())
 
 
 def main():
     print("Test lines    " + "".join(f"{language:>9}" for language in LANGUAGES))
-    total, braces = dict.fromkeys(LANGUAGES, 0), dict.fromkeys(LANGUAGES, 0)
+    total, essential, program = ({language: 0 for language in LANGUAGES} for _ in range(3))
     for bug in bugs():
         counts = {}
         for language in LANGUAGES:
             lines = test_lines(bug, language)
             counts[language] = len(lines)
             total[language] += len(lines)
-            braces[language] += sum(line.strip() in ("{", "}") for line in lines)
+            essential[language] += sum(not re.match(r"[{}]$|(import|from|open) |@", line.strip()) for line in lines)
+            program[language] += len(program_lines(bug, language))
         print(f"{bug:<14}" + "".join(f"{n:>9}" for n in counts.values()))
-    print(f"{'Total':<14}" + "".join(f"{n:>9}" for n in total.values()))
-    print(f"{'  only a brace':<14}" + "".join(f"{n:>9}" for n in braces.values()))
+    for name, counts in (("Total", total), ("Essential", essential), ("Programs", program)):
+        print(f"{name:<14}" + "".join(f"{n:>9}" for n in counts.values()))
 
 
 if __name__ == "__main__":

@@ -1,13 +1,13 @@
 """Runs all 20 bugs in QCLang, Guppy and Q# and prints the scoreboard.
 
-    python run.py [--qclang PATH] [--jobs N] [--repeat N] [B01 B02 ...]
+    python run.py [--qclang PATH] [--jobs N] [--repeat N] [--output FOLDER] [B01 B02 ...]
 
 For every bug and language, the fixed version has to pass, and the buggy version should be
 stopped. The programs and their tests run as they are, with nothing added. Tests that
 depend on chance are repeated, and count only if every repetition gives the same answer.
 
 The results are written to `results/results.json`, and the exact output of every buggy
-version to `results/output/`.
+version to `results/output/`. If only some bugs are named, nothing is written.
 """
 import argparse
 import concurrent.futures
@@ -15,7 +15,6 @@ import importlib.metadata
 import json
 import pathlib
 import re
-import shutil
 import subprocess
 import sys
 
@@ -111,6 +110,7 @@ def main():
     parser.add_argument("--qclang", default=None)
     parser.add_argument("--jobs", type=int, default=8)
     parser.add_argument("--repeat", type=int, default=10)
+    parser.add_argument("--output", type=pathlib.Path, default=RESULTS)
     parser.add_argument("bugs", nargs="*")
     args = parser.parse_args()
     qclang = find_qclang(args.qclang)
@@ -148,15 +148,14 @@ def main():
     table = scoreboard(results)
     print(table)
     if not args.bugs:
-        shutil.rmtree(RESULTS, ignore_errors=True)
-        (RESULTS / "output").mkdir(parents=True)
+        (args.output / "output").mkdir(parents=True, exist_ok=True)
         data = {"versions": versions(qclang), "repeat": args.repeat, "bugs": results}
-        (RESULTS / "results.json").write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-        (RESULTS / "scoreboard.txt").write_text(table + "\n", encoding="utf-8")
+        (args.output / "results.json").write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        (args.output / "scoreboard.txt").write_text(table + "\n", encoding="utf-8")
         for bug, row in results.items():
             for language in NAMES:
                 text = row[language]["buggy"]["message"] or "(no error)"
-                (RESULTS / "output" / f"{bug}-{language}.txt").write_text(text + "\n", encoding="utf-8")
+                (args.output / "output" / f"{bug}-{language}.txt").write_text(text + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
