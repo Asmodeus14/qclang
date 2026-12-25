@@ -161,12 +161,209 @@ fn qubits_in_local_structs_and_tuples() {
     assert_eq!(body(&qasm), vec!["x q[1];", "x q[0];"]);
 }
 
+// ------------------------------------------------------------ function calls
+
+const READ: &str = "fn read(q: qubit) -> cbit { return measure(q); }";
+
 #[test]
-fn user_function_call_is_rejected() {
+fn a_call_acts_on_the_callers_qubits() {
+    let qasm = ok("fn flip(q: qubit, twice: bool) -> qubit { X(q); if (twice) { Z(q); } return q; }
+                   fn main() -> int { qubit a = |0>; let b: qubit = flip(a, true); let c: qubit = flip(b, false); H(c); return 0; }");
+    assert_eq!(
+        body(&qasm),
+        vec!["x q[0];", "z q[0];", "x q[0];", "h q[0];"]
+    );
+}
+
+#[test]
+fn each_call_gets_its_own_variables_and_qubits() {
+    // `q`, `t` and `k` exist in `main` and in both calls of `pair`.
+    let qasm = ok("fn pair(q: qubit, n: int) -> qubit {
+                       qubit t = |0>; let mut k: int = n; k += 1; RX(k, t); CNOT(q, t); return t;
+                   }
+                   fn main() -> int {
+                       qubit q = |1>; qubit t = |0>; let k: int = 7;
+                       let a: qubit = pair(q, 1); let b: qubit = pair(t, 2);
+                       RX(k, a); CNOT(a, b); return 0;
+                   }");
+    assert_eq!(
+        body(&qasm),
+        vec![
+            "x q[0];",
+            "rx(2) q[2];",
+            "cx q[0], q[2];",
+            "rx(3) q[3];",
+            "cx q[1], q[3];",
+            "rx(7) q[2];",
+            "cx q[2], q[3];"
+        ]
+    );
+}
+
+#[test]
+fn a_function_cannot_see_the_callers_variables() {
     err(
-        "fn prep() -> qubit { qubit q = |0>; H(q); return q; }
-         fn main() -> int { let q: qubit = prep(); return 0; }",
-        "Call to user-defined function 'prep' is not supported",
+        "fn f() -> int { return k; } fn main() -> int { let k: int = 1; let x: int = f(); return x; }",
+        "Variable 'k' not found",
+    );
+}
+
+#[test]
+fn values_and_registers_are_returned() {
+    let qasm = ok("fn bell(q: qreg[2]) -> qreg[2] { H(q[0]); CNOT(q[0], q[1]); return q; }
+                   fn half(x: float) -> float { return x / 2; }
+                   fn index(n: int) -> int { for i in range(0, 9) { if (i * i == n) { return i; } } return 0; }
+                   fn main() -> int {
+                       qreg q[2] = |00>; let r: qreg[2] = bell(q);
+                       RX(half(1), r[index(1)]); return 0;
+                   }");
+    assert_eq!(
+        body(&qasm),
+        vec!["h q[0];", "cx q[0], q[1];", "rx(0.5) q[1];"]
+    );
+}
+
+#[test]
+fn a_returned_measurement_lands_in_the_assigned_slot() {
+    let qasm = ok(&format!(
+        "{READ} {}",
+        main_with("qreg q[3] = |000>; mut cbit c[3]; for i in range(0, 3) { c[2 - i] = read(q[i]); } qubit a = |0>; let r: cbit = read(a);")
+    ));
+    assert!(qasm.contains("bit[4] c;"), "{}", qasm);
+    assert_eq!(
+        body(&qasm),
+        vec![
+            "c[2] = measure q[0];",
+            "c[1] = measure q[1];",
+            "c[0] = measure q[2];",
+            "c[3] = measure q[3];"
+        ]
+    );
+}
+
+#[test]
+fn a_function_does_not_overwrite_the_callers_cbit() {
+    let qasm = ok("fn f(mut c: cbit, q: qubit) -> cbit { c = measure(q); return c; }
+                   fn main() -> int { qubit a = |1>; qubit b = |0>; let r: cbit = measure(a); let s: cbit = f(r, b); return 0; }");
+    assert!(qasm.contains("c[0] = measure q[0];") && qasm.contains("c[1] = measure q[1];"));
+}
+
+#[test]
+fn a_call_in_an_index_runs_once() {
+    let qasm = ok("fn idx(q: qubit) -> int { X(q); return 1; }
+                   fn main() -> int { qubit q = |0>; qubit p = |0>; mut int a[3]; a[idx(q)] += 5; RX(a[1], p); return 0; }");
+    assert_eq!(body(&qasm), vec!["x q[0];", "rx(5) q[1];"]);
+}
+
+#[test]
+fn a_return_that_depends_on_a_measurement_ends_with_the_call() {
+    let f = "fn f(r: cbit) -> int { if (r == 1) { return 1; } return 0; }";
+    // The caller goes on either way...
+    let qasm = ok(&format!(
+        "{f} {}",
+        main_with(
+            "qubit a = |0>; qubit b = |0>; let r: cbit = measure(a); let x: int = f(r); H(b);"
+        )
+    ));
+    assert!(qasm.contains("h q[1];"));
+    // ...but the returned value is not known at compile time.
+    err(
+        &format!(
+            "{f} {}",
+            main_with("qubit a = |0>; qubit b = |0>; let r: cbit = measure(a); RX(f(r), b);")
+        ),
+        "must be a compile-time",
+    );
+    err(
+        "fn pick(r: cbit, p: qubit, q: qubit) -> qubit { if (r == 1) { return p; } return q; }
+         fn main() -> int { qubit a = |0>; qubit p = |0>; qubit q = |0>; let r: cbit = measure(a); let x: qubit = pick(r, p, q); return 0; }",
+        "Which qubit 'pick' returns depends on a measurement",
+    );
+}
+
+#[test]
+fn errors_inside_a_call_name_both_lines() {
+    err(
+        "fn f(n: int) -> int {\n return 1 / n;\n}\nfn main() -> int {\n let x: int = f(0);\n return 0;\n}",
+        "at line 2: Division by zero (in 'f', called at line 5)",
+    );
+}
+
+#[test]
+fn inlining_is_bounded() {
+    // Each function calls the next one twice: 2^40 calls.
+    let mut src: String = (0..40)
+        .map(|i| {
+            format!(
+                "fn f{i}(n: int) -> int {{ return f{0}(n) + f{0}(n); }}\n",
+                i + 1
+            )
+        })
+        .collect();
+    src += "fn f40(n: int) -> int { return n; } fn main() -> int { return f0(1); }";
+    err(&src, "Inlining exceeded 100000 function calls");
+
+    let mut src: String = (0..80)
+        .map(|i| format!("fn f{i}(n: int) -> int {{ return f{}(n); }}\n", i + 1))
+        .collect();
+    src += "fn f80(n: int) -> int { return n; } fn main() -> int { return f0(1); }";
+    err(&src, "nested more than 64 deep");
+}
+
+// ---------------------------------------------------------- value conversions
+
+#[test]
+fn int_becomes_float_wherever_a_float_is_expected() {
+    // Regression: these kept the int, so `/ 2` rounded the angle down to 0.
+    let q = "qubit q = |0>;";
+    for src in [
+        format!(
+            "struct P {{ a: float, }}; {}",
+            main_with(&format!("{q} let p: P = P {{ a: 1 }}; RX(p.a / 2, q);"))
+        ),
+        main_with(&format!(
+            "{q} let t: (float, int) = (1, 2); RX(t.0 / 2, q);"
+        )),
+        format!(
+            "{} type Angle = float;",
+            main_with(&format!("{q} let a: Angle = 1; RX(a / 2, q);"))
+        ),
+        format!(
+            "fn f(x: float) -> float {{ return x / 2; }} {}",
+            main_with(&format!("{q} RX(f(1), q);"))
+        ),
+        format!(
+            "fn f() -> (float, int) {{ return (1, 2); }} {}",
+            main_with(&format!("{q} let t: (float, int) = f(); RX(t.0 / 2, q);"))
+        ),
+    ] {
+        assert_eq!(body(&ok(&src)), vec!["rx(0.5) q[0];"], "{}", src);
+    }
+}
+
+#[test]
+fn values_a_cbit_cannot_hold_are_rejected() {
+    // Regression: these were ignored, so the bit stayed 0 in the output.
+    for stmts in [
+        "let c: cbit = 1;",
+        "mut cbit c; c = 1;",
+        "qubit q = |1>; let r: cbit = measure(q); mut cbit c[1]; c[0] = r;",
+    ] {
+        err(&main_with(stmts), "A cbit can only start as 0");
+    }
+    // A second name for a result needs no second bit.
+    let qasm = ok(&main_with(
+        "qubit q = |1>; let r: cbit = measure(q); let s: cbit = r;",
+    ));
+    assert!(qasm.contains("bit[1] c;"), "{}", qasm);
+}
+
+#[test]
+fn array_initializers_are_rejected() {
+    // Regression: the initializer was ignored.
+    err(
+        &main_with("mut int a[2] = 7;"),
+        "Arrays cannot be initialized",
     );
 }
 

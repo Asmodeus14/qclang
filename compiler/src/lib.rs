@@ -101,6 +101,7 @@ impl Compiler {
             "• Affine ownership checking: no cloning, no use after measurement, distinct gate operands",
             "Lowering (QCLang internal IR)",
             "• Compile-time evaluation of classical code; for/qfor/while unrolling; constant if",
+            "• User function calls, pasted in at each call (no recursion)",
             "• IR verifier (qubit linearity on the unrolled circuit)",
             "Optimizations (-O)",
             "• Adjacent inverse-gate cancellation (state-preserving)",
@@ -112,7 +113,7 @@ impl Compiler {
             "• qiskit-sim: ideal Qiskit simulation; ibm-fake: noisy local models of IBM devices",
             "• ibm: real IBM Quantum hardware via Qiskit Runtime (needs Python, qiskit-ibm-runtime and an IBM Quantum account)",
             "Not supported yet",
-            "• User function calls (inlining), qif, run-time classical control of quantum ops, QIR-Alliance QIR, non-IBM hardware",
+            "• qif, run-time classical control of quantum ops, QIR-Alliance QIR, non-IBM hardware",
         ]
     }
 

@@ -197,8 +197,8 @@ fn check_fails_whenever_compile_does() {
     // Regression: `check` stopped before lowering, so it accepted these.
     let cases = [
         (
-            "call",
-            "fn f(q: qubit) -> qubit { return q; } fn main() -> int { qubit a = |0>; let b: qubit = f(a); return 0; }",
+            "qif",
+            "fn main() -> int { qubit a = |0>; qubit b = |0>; qif (a) { X(b); } return 0; }",
         ),
         (
             "measured_if",
@@ -231,6 +231,24 @@ fn check_fails_whenever_compile_does() {
         assert_eq!(errors(&check), errors(&compile), "{}", name);
         assert!(!stdout(&check).contains("OK"), "{}", name);
     }
+}
+
+#[test]
+fn deeply_nested_calls_do_not_exhaust_the_stack() {
+    let mut src: String = (0..63)
+        .map(|i| {
+            let open = "if (n > 0) { for i in range(0, 1) { ".repeat(8);
+            let close = "} } ".repeat(8);
+            format!(
+                "fn f{i}(n: int) -> int {{ {open} return f{}(n); {close} return 0; }}\n",
+                i + 1
+            )
+        })
+        .collect();
+    src += "fn f63(n: int) -> int { return n; } fn main() -> int { return f0(1); }";
+    let input = write(&scratch("cli_deep_calls"), "deep.qc", &src);
+    let o = qclang(&["check", input.to_str().unwrap()]);
+    assert!(o.status.success(), "{}", stderr(&o));
 }
 
 #[test]

@@ -27,7 +27,7 @@ Two passes. The first collects aliases, structs and **all** function signatures,
 
 ## 4. Ownership check
 
-Tracks moved and measured *resource paths* (`q`, `q[2]`, `s.field`) through statements, joins branch states, and rejects consumption of outer values inside loops. See [Affine ownership](../language/affine-ownership.md).
+Tracks moved and measured *resource paths* (`q`, `q[2]`, `s.field`) through statements, joins the branches that reach the following code, and rejects consumption of outer values inside loops. See [Affine ownership](../language/affine-ownership.md).
 
 ## 5. Lowering
 
@@ -36,7 +36,9 @@ The builder walks `main` with a scoped environment of compile-time values (`int`
 * allocates qubits and cbits with explicit ids;
 * folds expressions and evaluates angles and indices;
 * unrolls loops (100,000-iteration budget) and lowers only taken branches;
-* rejects user function calls, `qif`, and quantum operations under run-time control;
+* replaces each user function call with the function's body, using a new scope and new qubits (100,000 calls at most, nested up to 64 deep);
+* marks qubits as moved when they get another owner, so a later use through any index is an error;
+* rejects `qif` and quantum operations under run-time control;
 * emits warnings for classical-only code that depends on measurements.
 
 See [Classical control flow](../language/classical-control-flow.md).

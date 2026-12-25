@@ -35,6 +35,72 @@ fn passing_to_a_function_moves() {
 }
 
 #[test]
+fn moves_through_computed_indices_are_tracked() {
+    // Regression: `q[i]` could still be used after it was moved.
+    let keep = "fn keep(q: qubit) -> () { H(q); return; }";
+    let with = |stmts: &str| format!("{keep} {}", main_with(stmts));
+    let q = "qreg q[2] = |00>; let i: int = 1;";
+    err(
+        &with(&format!("{q} keep(q[i]); X(q[1]);")),
+        "Use of moved quantum value 'q[1] (q1)'",
+    );
+    err(&with(&format!("{q} keep(q[i]); X(q);")), "moved");
+    err(
+        &with(&format!("{q} let a: qubit = q[i]; X(q[1]);")),
+        "moved",
+    );
+    err(
+        "fn two(a: qubit, b: qubit) -> () { return; }
+         fn main() -> int { qreg q[2] = |00>; let i: int = 0; two(q[0], q[i]); return 0; }",
+        "moved",
+    );
+    ok(&with(&format!("{q} keep(q[i]); X(q[0]);")));
+}
+
+/// `f(q, n)` with the given body; `keep` moves its argument.
+fn in_function(body: &str) -> String {
+    format!(
+        "fn keep(q: qubit) -> () {{ return; }}
+         fn f(q: qubit, n: int) -> int {{ {body} }}
+         fn main() -> int {{ return 0; }}"
+    )
+}
+
+#[test]
+fn a_branch_that_returns_does_not_affect_the_code_after_it() {
+    ok(
+        "fn f(q: qubit, n: int) -> qubit { if (n == 0) { return q; } H(q); return q; }
+        fn main() -> int { qubit a = |0>; let b: qubit = f(a, 1); X(b); return 0; }",
+    );
+    for body in [
+        "if (n == 0) { let r: cbit = measure(q); return 1; } H(q); return 0;",
+        "if (n == 0) { H(q); } else { keep(q); return 1; } H(q); return 0;",
+        "if (n == 0) { if (n == 1) { keep(q); return 1; } else { keep(q); return 2; } } H(q); return 0;",
+        "for i in range(0, n) { if (i == 2) { keep(q); return 1; } H(q); } H(q); return 0;",
+        "for i in range(0, n) { keep(q); return 1; } H(q); return 0;",
+    ] {
+        ok(&in_function(body));
+    }
+}
+
+#[test]
+fn a_branch_that_does_not_always_return_still_counts() {
+    for (body, needle) in [
+        ("if (n == 0) { keep(q); } H(q); return 0;", "possibly moved"),
+        ("if (n == 0) { keep(q); } else { return 1; } H(q); return 0;", "moved"),
+        ("if (n == 0) { keep(q); if (n == 1) { return 1; } } H(q); return 0;", "possibly moved"),
+        ("if (n == 0) { return 1; } else { keep(q); } H(q); return 0;", "moved"),
+        // The `return` ends the loop body, but `break` gets past it.
+        ("for i in range(0, 2) { if (n == 1) { let r: cbit = measure(q); break; } return 1; } H(q); return 0;", "inside a loop"),
+        ("for i in range(0, 2) { if (n == 1) { keep(q); continue; } return 1; } return 0;", "inside a loop"),
+        ("while (n > 0) { keep(q); } return 0;", "inside a loop"),
+        ("if (n == 0) { return 1; } keep(q); H(q); return 0;", "moved"),
+    ] {
+        err(&in_function(body), needle);
+    }
+}
+
+#[test]
 fn storing_in_a_tuple_moves() {
     err(
         &main_with("qubit a = |0>; let t: (qubit, int) = (a, 1); H(a);"),

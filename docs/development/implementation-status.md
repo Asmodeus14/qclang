@@ -15,12 +15,12 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | Primitive types, arrays, tuples, structs, aliases | Implemented | `semantics/` | `tests/semantics.rs` | no generics; arrays only of classical types |
 | Type checking (conditions, calls, returns, gates) | Implemented | `semantics/analyzer.rs` | `tests/semantics.rs`, `tests/ui` | |
 | Definite-return analysis | Implemented | `analyzer.rs` | `tests/semantics.rs` | conservative (ignores loops) |
-| Affine: no cloning (moves) | Implemented | `semantics/ownership_checker.rs` | `tests/affine.rs` | moves through computed indices are not tracked |
+| Affine: no cloning (moves) | Implemented | `semantics/ownership_checker.rs`, `qir/builder.rs` | `tests/affine.rs` | moves through computed indices are checked by the builder, after unrolling |
 | Affine: measurement consumes | Implemented | ownership checker + `qir/analysis.rs` | `tests/affine.rs` | |
 | Affine: distinct gate operands | Implemented | ownership checker + builder + verifier | `tests/affine.rs` | |
-| Affine: branch join | Implemented | ownership checker | `tests/affine.rs` | flow-insensitive: does not evaluate constant conditions |
+| Affine: branch join | Implemented | ownership checker | `tests/affine.rs` | a branch that returns does not count afterwards; does not evaluate constant conditions |
 | Affine: loops | Implemented | ownership checker + verifier | `tests/affine.rs` | rejects consuming outer values even in 1-iteration loops |
-| Inter-procedural ownership (returning qubits) | Partially implemented | ownership checker | `tests/affine.rs` | checked inside functions, but calls cannot be lowered |
+| Ownership across calls (passing and returning qubits) | Implemented | ownership checker, builder | `tests/affine.rs`, `tests/stage1/` | no borrowing: an element passed as `q[i]` cannot be put back into its register |
 
 ## Lowering and IR
 
@@ -34,7 +34,7 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | Measurement-dependent classical code | Partially implemented | builder | `tests/lowering.rs` | accepted with a warning only if quantum-free; not represented in QASM |
 | Classical feed-forward (`if (c==1) X(q)`) | Planned | — | `tests/ui/fail/runtime_feedforward.qc` | rejected |
 | `qif` / `qelse` | Not implemented | parsed in `parser.rs` | `tests/ui/fail/qif.qc` | rejected |
-| User function calls / inlining | Planned | — | `tests/lowering.rs` | rejected; only `main` is lowered |
+| User function calls (inlining) | Implemented | `inline_call` in the builder; recursion check in `semantics/analyzer.rs` | `tests/lowering.rs`, `tests/semantics.rs`, `tests/stage1/` | no recursion; 100,000 calls, 64 deep |
 | Local structs/tuples holding qubits | Implemented | builder | `tests/lowering.rs` | |
 | Register broadcast for 1-qubit gates | Implemented | builder | `tests/lowering.rs` | |
 | Measurement into cbit array slots | Implemented | builder | `tests/lowering.rs` | requires `mut` |

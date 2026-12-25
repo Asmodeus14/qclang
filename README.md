@@ -23,7 +23,7 @@ fn main() -> int {
 
 * **Quantum safety in the type system.** Cloning a qubit, using it after measurement, measuring it twice, or passing the same qubit twice to one gate are all compile-time errors. Branches and loops are taken into account. See [Affine ownership](docs/language/affine-ownership.md).
 * **Two-layer checking.** An AST-level ownership checker gives source-located errors. An IR verifier then re-checks linearity *exactly* on the unrolled circuit, which catches cases such as `measure(q[i])` in two loops.
-* **Honest compilation.** Anything the compiler cannot lower faithfully yet (quantum operations conditioned on measurements, `qif`, calls that would need inlining) is rejected with an error that names the construct. Nothing is silently dropped.
+* **Honest compilation.** Anything the compiler cannot lower faithfully yet (quantum operations conditioned on measurements, `qif`) is rejected with an error that names the construct. Nothing is silently dropped.
 * **Verified optimizations.** `-O` performs inverse-gate cancellation and dead-qubit elimination. Both passes are tested for equivalence with an independent statevector simulator on randomized circuits.
 * **Runs on real quantum hardware.** `qclang run prog.qc --provider ibm` transpiles the circuit for an IBM Quantum device, submits it and prints the measured counts. `--provider ibm-fake` previews the same run on a noisy local model of the device.
 
@@ -34,11 +34,12 @@ fn main() -> int {
 | Lexer, parser, type checker | Implemented |
 | Affine ownership checking | Implemented (AST + IR level) |
 | Compile-time evaluation, loop unrolling, constant `if` | Implemented |
+| User function calls | Implemented by inlining; recursion is an error |
 | OpenQASM 3 backend: `h x y z s t rx ry rz cx swap` | Implemented; output validated with Qiskit through `qiskit-qasm3-import` |
 | Optimizer (`-O`) | Implemented: 2 passes |
 | Execution: built-in simulator, Qiskit simulator, noisy IBM device models | Implemented (`qclang run --provider local\|qiskit-sim\|ibm-fake`) |
 | Execution on real IBM Quantum hardware | Implemented (`--provider ibm`; needs Python, Qiskit and an IBM Quantum account) |
-| User function calls, `qif`, measurement-conditioned gates | Rejected with an error (planned) |
+| `qif`, measurement-conditioned gates | Rejected with an error (planned) |
 | QIR-Alliance QIR, non-IBM hardware | Not implemented |
 | `runtime/` crate | Placeholder (execution lives in `compiler/src/execution/`) |
 
@@ -138,7 +139,7 @@ The next batch of work is defined in [NEXT_STEPS.md](docs/development/NEXT_STEPS
 
 1. ~~Source spans in the IR~~ (done).
 2. Named registers in the output.
-3. Function inlining with ownership transfer.
+3. ~~Function inlining with ownership transfer~~ (done).
 4. Classical feed-forward (`if (c == 1)`).
 5. More gates and constants.
 6. An IR text format with golden tests.

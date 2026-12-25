@@ -16,13 +16,18 @@ A stabilization pass: the compiler now either produces a correct circuit or reje
 - `range(a, b, step)` ignored `step`.
 - Assignments (`x = …`, `x += …`) had no effect on compile-time values used later.
 - Gates on a whole register (`H(q)`) were dropped. Single-qubit gates now apply to every element.
-- Every function was emitted into one circuit with clashing qubit numbers. Only `main` is now lowered, and calls to user functions are rejected until inlining exists.
+- Every function was emitted into one circuit with clashing qubit numbers. Only `main` is now lowered; other functions are pasted in where they are called.
 - Operations through struct/tuple fields and on unresolved operands were dropped silently. They are now lowered or rejected.
 - `-O` deleted every gate of a measurement-free circuit.
 - `CNOT(q, q)` produced invalid OpenQASM (`cx q[0], q[0]`).
+- An int stored in a float struct field, tuple element or later-defined float alias stayed an int, so `RX(p.a / 2, q)` could emit angle `0`.
+- Values a `cbit` cannot hold (`c = 1`, `c[0] = r`) and array initializers (`mut int a[2] = 7;`) were ignored. They are now errors.
+- A function named like a gate was ignored, because `h(a)` always means the gate. Such names are now errors.
 
 ### Fixed (type safety and diagnostics)
 - Affine ownership was not enforced at all: the ownership checker existed but was never called. Cloning, use after measurement, double measurement and duplicate gate operands are now errors, including across branches and loops. The IR verifier re-checks linearity on the unrolled circuit.
+- A qubit moved out of a register through a computed index (`q[i]`) could still be used. It is now tracked exactly.
+- A branch that returns no longer counts against the code after it: `if (n == 0) { return q; } H(q);` is accepted.
 - Lexical errors were printed but did not stop compilation.
 - Token line numbers were off by one at the start of a line.
 - `true`/`false` were not recognised.
@@ -31,8 +36,9 @@ A stabilization pass: the compiler now either produces a correct circuit or reje
 - The spurious "return statement checking not implemented" warning is gone.
 
 ### Changed
+- **User functions work.** Each call is replaced by the function's body, with its own variables and new qubits. Functions can take and return qubits, registers, structs and classical values. Direct and mutual recursion are errors.
 - The CLI exits with status `1` on failure (previously always `0`).
-- `check` runs the whole compiler, so it fails whenever `compile` does. It used to skip lowering and accept function calls, `if` on a measurement, `qif` and out-of-range indices. It also prints warnings now.
+- `check` runs the whole compiler, so it fails whenever `compile` does. It used to skip lowering and accept `if` on a measurement, `qif` and out-of-range indices. It also prints warnings now.
 - `qclang test` actually compiles programs and compares them with `.qasm` files. It previously printed a hard-coded table of PASS results.
 - `-f json` writes statistics, warnings and QASM; `-f qir` writes a labelled internal-IR dump; `-f both` writes both. All formats previously wrote QASM.
 - **The compiler now emits OpenQASM 3 only.** Output uses `stdgates.inc`, `qubit[n] q;`, `bit[n] c;` and `c[i] = measure q[j];`. OpenQASM 2.0 output has been removed. `SWAP` is now a single `swap` instead of three `cx`, so its gate count and depth are 1 instead of 3.

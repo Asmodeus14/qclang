@@ -50,7 +50,9 @@ Qubits cannot be compared; measure them first.
 * Every name is declared before use, and redeclaring in the same scope is an error. Shadowing in an inner block is allowed.
 * Assignments target `mut` variables or elements of `mut` arrays. Quantum values can never be reassigned.
 * `if`/`while` conditions are `bool`, and `range()` bounds are `int`.
-* Function calls: the function exists (it may be defined later in the file), the argument count matches, and each argument type is compatible with its parameter.
+* Function calls: the function exists (it may be defined later in the file), the argument count matches, and each argument type is compatible with its parameter. A function must not lead back to itself.
+* A `cbit` can only start as `0` or receive a measurement result. OpenQASM 3 output has no way to copy another `cbit` or a number into it.
+* Arrays have no initializer; assign their elements one by one.
 * Return statements match the declared return type, and a non-`()` function returns on every path.
 * Gate operands are `qubit`s (or a `qreg` for single-qubit gates), with the right count. Rotation angles are `int` or `float`.
 * `measure` takes exactly one `qubit`.

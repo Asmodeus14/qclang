@@ -192,22 +192,55 @@ fn break_outside_loop() {
 
 #[test]
 fn functions_may_be_called_before_definition() {
-    // Regression: "Function 'later' used before definition". The call is
-    // type-correct; the backend then rejects it because inlining is missing.
-    let errors = common::compile(
-        "fn main() -> int { let x: int = later(); return x; } fn later() -> int { return 1; }",
-    )
-    .unwrap_err();
-    assert!(
-        errors.iter().all(|e| !e.contains("before definition")),
-        "{:?}",
-        errors
+    // Regression: "Function 'later' used before definition".
+    ok("fn main() -> int { let x: int = later(); return x; } fn later() -> int { return 1; }");
+}
+
+#[test]
+fn recursion_is_an_error() {
+    let main = "fn main() -> int { return 0; }";
+    // Directly, even when a base case would end it.
+    err(
+        &format!(
+            "fn f(n: int) -> int {{\n if (n == 0) {{ return 0; }}\n return f(n - 1);\n}} {main}"
+        ),
+        "at line 3:9: Function 'f' is recursive: f -> f",
     );
-    assert!(
-        errors[0].contains("not supported by the OpenQASM backend"),
-        "{:?}",
-        errors
+    // Through other functions: the line is the call that closes the circle.
+    err(
+        &format!("fn f() -> int {{ return g(); }}\nfn g() -> int {{ return k(); }}\nfn k() -> int {{ return f(); }}\n{main}"),
+        "at line 3:24: Function 'f' is recursive: f -> g -> k -> f",
     );
+    err(
+        "fn main() -> int { return main(); }",
+        "Function 'main' is recursive: main -> main",
+    );
+    // Separate circles are all reported; `d` only calls into them.
+    let errors = err(
+        &format!("fn a() -> int {{ return a(); }} fn b() -> int {{ return c(); }} fn c() -> int {{ return b(); }} fn d() -> int {{ return a() + b(); }} {main}"),
+        "a -> a",
+    );
+    assert_eq!(errors.len(), 2, "{:?}", errors);
+    assert!(errors[1].contains("b -> c -> b"), "{:?}", errors);
+}
+
+#[test]
+fn functions_cannot_take_the_name_of_a_gate() {
+    // Regression: `h(a)` meant the gate, and the function was ignored.
+    for name in ["h", "Swap", "measure"] {
+        err(
+            &format!(
+                "fn {name}(q: qubit) -> () {{ X(q); return; }} fn main() -> int {{ return 0; }}"
+            ),
+            "has the name of a built-in operation",
+        );
+    }
+}
+
+#[test]
+fn calling_a_function_in_several_places_is_not_recursion() {
+    ok("fn a() -> int { return 1; } fn b() -> int { return a() + a(); } fn c() -> int { return a() + b(); }
+        fn main() -> int { return a() + b() + c(); }");
 }
 
 #[test]

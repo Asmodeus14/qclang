@@ -3,8 +3,10 @@
 // Affine (ownership) rules for quantum values are enforced separately by
 // `OwnershipChecker`, which runs after this pass succeeds.
 use crate::ast::{BinaryOp, Expr, Function, Gate, Program, Span, Stmt, Type, UnaryOp};
+use crate::lexer::is_gate_name;
 use crate::semantics::errors::SemanticError;
 use crate::semantics::symbols::{Symbol, SymbolTable, TypeRegistry};
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug)]
 pub struct SemanticAnalyzer {
@@ -15,6 +17,8 @@ pub struct SemanticAnalyzer {
     pub current_function: Option<String>,
     pub current_return_type: Option<Type>,
     pub loop_depth: usize,
+    /// Every call to a user function: caller, callee and where the call is.
+    calls: Vec<(String, String, Span)>,
 }
 
 impl Default for SemanticAnalyzer {
@@ -33,6 +37,7 @@ impl SemanticAnalyzer {
             current_function: None,
             current_return_type: None,
             loop_depth: 0,
+            calls: Vec::new(),
         }
     }
 
@@ -49,11 +54,54 @@ impl SemanticAnalyzer {
         for function in &program.functions {
             self.analyze_function(function);
         }
+        self.check_recursion(program);
 
         if self.errors.is_empty() {
             Ok(())
         } else {
             Err(self.errors.clone())
+        }
+    }
+
+    /// Calls are inlined, so a function must never lead back to itself.
+    fn check_recursion(&mut self, program: &Program) {
+        let mut calls: HashMap<String, Vec<(String, Span)>> = HashMap::new();
+        for (caller, callee, span) in std::mem::take(&mut self.calls) {
+            calls.entry(caller).or_default().push((callee, span));
+        }
+
+        let mut done: HashSet<&str> = HashSet::new();
+        for function in &program.functions {
+            // The chain of calls being followed; each entry is a function and
+            // the number of its calls already looked at.
+            let mut chain: Vec<(&str, usize)> = Vec::new();
+            if !done.contains(function.name.as_str()) {
+                chain.push((&function.name, 0));
+            }
+            while let Some((caller, seen)) = chain.last_mut() {
+                let Some((callee, span)) = calls.get(*caller).and_then(|c| c.get(*seen)) else {
+                    done.insert(*caller);
+                    chain.pop();
+                    continue;
+                };
+                *seen += 1;
+                if let Some(start) = chain.iter().position(|(f, _)| f == callee) {
+                    let cycle: Vec<&str> = chain[start..].iter().map(|(f, _)| *f).collect();
+                    let message = format!(
+                        "Function '{}' is recursive: {} -> {}",
+                        callee,
+                        cycle.join(" -> "),
+                        callee
+                    );
+                    self.error(
+                        span,
+                        &message,
+                        Some("Functions are pasted in at each call, so a function cannot call itself, directly or through others; use a loop"),
+                    );
+                } else if !done.contains(callee.as_str()) {
+                    chain.push((callee, 0));
+                }
+            }
         }
     }
 
@@ -134,6 +182,18 @@ impl SemanticAnalyzer {
     }
 
     fn collect_function_signature(&mut self, function: &Function) {
+        // A call by one of these names always means the built-in operation.
+        if is_gate_name(&function.name) || function.name == "measure" {
+            self.error(
+                &function.span,
+                &format!(
+                    "Function '{}' has the name of a built-in operation",
+                    function.name
+                ),
+                Some("Gate names are reserved in upper and lower case; rename the function"),
+            );
+        }
+
         if let Err(e) = self.type_registry.resolve_type(&function.return_type) {
             self.error(
                 &function.span,
@@ -242,6 +302,16 @@ impl SemanticAnalyzer {
                     self.analyze_qreg_declaration(name, *size, expr, *mutable, span);
                 } else if let Type::Array(element_type, size) = ty {
                     self.analyze_array_declaration(name, element_type, *size, *mutable, span);
+                    // The parser supplies `0` when there is no initializer.
+                    if !matches!(expr, Expr::LiteralInt(0, _)) {
+                        self.error(
+                            expr.span(),
+                            "Arrays cannot be initialized with a value",
+                            Some(
+                                "Declare the array without `=` and assign its elements one by one",
+                            ),
+                        );
+                    }
                 } else {
                     self.analyze_let_stmt(name, ty, expr, *mutable, span);
                 }
@@ -395,13 +465,20 @@ impl SemanticAnalyzer {
                     );
                 }
             }
-            _ => {
-                self.error(
+            // Another register moved in, e.g. the result of a call.
+            _ => match self.analyze_expression_type(expr) {
+                Ok(Type::Qreg(actual)) if actual == size => {}
+                Ok(actual) => self.error(
                     span,
-                    "Qreg must be initialized with a bit string literal",
+                    &format!(
+                        "Type mismatch: variable declared as {:?} but expression has type {:?}",
+                        Type::Qreg(size),
+                        actual
+                    ),
                     Some("Use syntax: qreg name[size] = |bits...>;"),
-                );
-            }
+                ),
+                Err(e) => self.error(expr.span(), &e, None),
+            },
         }
 
         self.declare_variable(name, Type::Qreg(size), false, span);
@@ -660,7 +737,11 @@ impl SemanticAnalyzer {
                 }
             }
 
-            Expr::Call(name, args, _) => {
+            Expr::Call(name, args, span) => {
+                if let Some(caller) = &self.current_function {
+                    self.calls
+                        .push((caller.clone(), name.clone(), span.clone()));
+                }
                 let (params, return_type, _) = self
                     .symbol_table
                     .lookup_function(name)

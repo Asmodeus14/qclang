@@ -61,4 +61,26 @@ OpenQASM 3 can express feed-forward directly (`if (c[0] == true) { x q[1]; }`), 
 
 ## Functions
 
-Only `main` is lowered. Other functions are parsed and fully type- and ownership-checked, but **calling a user-defined function from `main` is an error** until inlining is implemented.
+The output contains only `main`. Each call to another function is replaced by that function's body:
+
+```rust
+fn turn(q: qubit, angle: float) -> qubit {
+    RY(angle, q);
+    return q;
+}
+
+fn main() -> int {
+    qubit a = |0>;
+    let b: qubit = turn(a, 0.6);   // ry(0.6) q[0];
+    let c: qubit = turn(b, 0.5);   // ry(0.5) q[0];
+    return 0;
+}
+```
+
+* A function sees only its parameters and its own variables. Every call gets new ones, including new qubits and classical bits.
+* Arguments can be classical values, qubits, whole registers (`qreg[n]`), tuples or structs. Quantum arguments are moved; see [Affine ownership](affine-ownership.md).
+* `c[i] = read(q[i]);` stores a measurement made inside `read` in `c[i]`.
+* **Recursion is an error**, directly or through other functions, even if a condition would end it. Use a loop.
+* If a `return` depends on a measurement result, the returned value is only known at run time. Returning a qubit that way is an error.
+* A function cannot have the name of a gate, in upper or lower case, or `measure`.
+* A program can make at most 100,000 calls, nested up to 64 deep.

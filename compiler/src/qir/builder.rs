@@ -6,20 +6,30 @@
 // * int/float/bool expressions are folded to constants;
 // * `for`/`qfor` loops and `while` loops with compile-time conditions are
 //   unrolled (with an iteration budget);
-// * `if` with a compile-time condition lowers only the branch that is taken.
+// * `if` with a compile-time condition lowers only the branch that is taken;
+// * a call to a user function lowers the function's body in place, with its own
+//   variables and freshly allocated qubits and classical bits.
 //
 // Anything the target cannot represent faithfully is a hard error rather than
-// a silently different circuit: run-time-conditioned quantum operations, calls
-// to user functions (no inlining yet), `qif`, or operands that do not resolve
-// to concrete qubits. Classical-only code that depends on measurement results
-// (e.g. comparing two cbits to compute a return value) is accepted with a
-// warning, because it has no effect on the emitted circuit.
+// a silently different circuit: run-time-conditioned quantum operations, `qif`,
+// or operands that do not resolve to concrete qubits. Classical-only code that
+// depends on measurement results (e.g. comparing two cbits to compute a return
+// value) is accepted with a warning, because it has no effect on the emitted
+// circuit.
 use super::*;
 use crate::ast::{BinaryOp, Expr, Function, Gate as AstGate, Program, Stmt, Type, UnaryOp};
-use std::collections::HashMap;
+use crate::semantics::symbols::TypeRegistry;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 /// Upper bound on the total number of loop iterations unrolled per program.
 pub const MAX_UNROLLED_ITERATIONS: usize = 100_000;
+
+/// Upper bound on the total number of calls inlined per program.
+pub const MAX_INLINED_CALLS: usize = 100_000;
+
+/// Upper bound on calls inside calls, so that lowering cannot exhaust the stack.
+pub const MAX_CALL_DEPTH: usize = 64;
 
 /// A compile-time value of a QCLang expression.
 #[derive(Debug, Clone, PartialEq)]
@@ -29,6 +39,8 @@ enum Val {
     Bool(bool),
     Str(String),
     Qubit(QubitId),
+    /// Where a qubit used to be, and the line that moved it somewhere else.
+    Moved(QubitId, usize),
     /// A classical bit slot. Its contents are only known at run time.
     Cbit(CbitId),
     Array(Vec<Val>),
@@ -58,6 +70,19 @@ pub struct QirBuilder {
     errors: Vec<String>,
     warnings: Vec<String>,
     iterations: usize,
+    functions: HashMap<String, Rc<Function>>,
+    types: TypeRegistry,
+    /// The calls being inlined, outermost first: function name and call line.
+    calls: Vec<(String, usize)>,
+    inlined_calls: usize,
+    /// The value of the last `return` that was lowered.
+    returned: Option<Val>,
+    /// Classical bits that hold a measurement result.
+    measured_cbits: HashSet<CbitId>,
+    /// Classical bits known under more than one name.
+    shared_cbits: HashSet<CbitId>,
+    /// `c[i] = f(q);` makes the bit allocated inside `f` the same as `c[i]`.
+    merged_cbits: HashMap<CbitId, CbitId>,
     /// Set once control flow after this point depends on a run-time value
     /// (e.g. a `return` inside a measurement-dependent `if`). Quantum
     /// operations after that point cannot be emitted unconditionally.
@@ -81,6 +106,14 @@ impl QirBuilder {
             errors: Vec::new(),
             warnings: Vec::new(),
             iterations: 0,
+            functions: HashMap::new(),
+            types: TypeRegistry::new(),
+            calls: Vec::new(),
+            inlined_calls: 0,
+            returned: None,
+            measured_cbits: HashSet::new(),
+            shared_cbits: HashSet::new(),
+            merged_cbits: HashMap::new(),
             divergence: None,
             loc: SourceLoc::new(0, 0),
         }
@@ -93,9 +126,8 @@ impl QirBuilder {
         &self.warnings
     }
 
-    /// Lower `main` to a QIR module. Other functions are type-checked by the
-    /// semantic passes but are not emitted; calling them from `main` is
-    /// reported as unsupported.
+    /// Lower `main` to a QIR module. Other functions are lowered only where
+    /// they are called.
     pub fn build_from_program(&mut self, program: &Program) -> Result<QirModule, Vec<String>> {
         let Some(main) = program.functions.iter().find(|f| f.name == "main") else {
             return Err(vec![
@@ -106,6 +138,17 @@ impl QirBuilder {
             return Err(vec![
                 "Lowering error: `main` must not take parameters".to_string()
             ]);
+        }
+
+        for alias in &program.type_aliases {
+            self.types
+                .add_type_alias(alias.name.clone(), alias.target.clone());
+        }
+        for def in &program.struct_defs {
+            self.types.add_struct_def(def.clone());
+        }
+        for f in &program.functions {
+            self.functions.insert(f.name.clone(), Rc::new(f.clone()));
         }
 
         let func = self.build_function(main);
@@ -121,20 +164,137 @@ impl QirBuilder {
         let mut func = QirFunction::new(&ast_func.name, Vec::new(), return_type);
 
         self.scopes = vec![HashMap::new()];
-        for stmt in &ast_func.body {
-            match self.lower_stmt(stmt, &mut func) {
-                Ok(Flow::Normal) => {}
-                Ok(_) | Err(Failed) => break,
+        // On failure the errors are already recorded.
+        let _ = self.lower_body(&ast_func.body, &mut func);
+        func.add_op(QirOp::Return { value: None });
+        self.renumber_cbits(&mut func);
+        func
+    }
+
+    fn lower_body(&mut self, body: &[Stmt], func: &mut QirFunction) -> Lower<()> {
+        for stmt in body {
+            if self.lower_stmt(stmt, func)? != Flow::Normal {
+                break;
             }
         }
-        func.add_op(QirOp::Return { value: None });
-        func
+        Ok(())
+    }
+
+    /// Lower the body of a user function in place of a call to it.
+    fn inline_call(
+        &mut self,
+        name: &str,
+        args: &[Expr],
+        line: usize,
+        func: &mut QirFunction,
+    ) -> Lower<Val> {
+        let Some(callee) = self.functions.get(name).cloned() else {
+            return self.fail(line, format!("Unknown function '{}'", name));
+        };
+        let call_loc = self.loc;
+        let first_new_qubit = func.next_qubit_id;
+
+        let mut params = HashMap::new();
+        for (param, arg) in callee.params.iter().zip(args) {
+            let value = self.take(arg, func)?;
+            let value = self.widen(value, &param.ty);
+            Self::name_qubits(&param.name, &value, func);
+            params.insert(param.name.clone(), value);
+        }
+
+        self.inlined_calls += 1;
+        if self.inlined_calls > MAX_INLINED_CALLS {
+            return self.fail(
+                line,
+                format!("Inlining exceeded {} function calls", MAX_INLINED_CALLS),
+            );
+        }
+        if self.calls.len() == MAX_CALL_DEPTH {
+            return self.fail(
+                line,
+                format!(
+                    "Function calls are nested more than {} deep",
+                    MAX_CALL_DEPTH
+                ),
+            );
+        }
+
+        // The body sees only its parameters, never the caller's variables.
+        let caller_scopes = std::mem::replace(&mut self.scopes, vec![params]);
+        let caller_divergence = self.divergence.clone();
+        self.calls.push((name.to_string(), line));
+        self.lower_body(&callee.body, func)?;
+        self.calls.pop();
+        self.scopes = caller_scopes;
+        self.loc = call_loc;
+
+        // A `return` that depends on a measurement ends here, but it decides
+        // which value is returned.
+        let returned = self.returned.take();
+        let diverged = self.divergence.is_some();
+        self.divergence = caller_divergence;
+        if diverged {
+            if self.types.is_quantum_type(&callee.return_type) == Ok(true) {
+                return self.fail(
+                    line,
+                    format!(
+                        "Which qubit '{}' returns depends on a measurement result; this is not supported by the OpenQASM 3 backend yet",
+                        name
+                    ),
+                );
+            }
+            return Ok(Val::Runtime);
+        }
+
+        let value = match returned {
+            Some(value) => self.widen(value, &callee.return_type),
+            None => Val::Tuple(Vec::new()),
+        };
+        // Let the caller name the qubits that this call created.
+        let (qubits, _) = resources(&value);
+        for q in qubits.iter().filter(|q| q.0 >= first_new_qubit) {
+            func.qubit_names.remove(q);
+        }
+        Ok(value)
+    }
+
+    /// Apply `merged_cbits` and close the gaps this leaves in the numbering.
+    fn renumber_cbits(&self, func: &mut QirFunction) {
+        if self.merged_cbits.is_empty() {
+            return;
+        }
+        let mut numbers: HashMap<CbitId, CbitId> = HashMap::new();
+        for id in (0..func.next_cbit_id).map(CbitId) {
+            if !self.merged_cbits.contains_key(&id) {
+                numbers.insert(id, CbitId(numbers.len()));
+            }
+        }
+        func.next_cbit_id = numbers.len();
+        let number = |mut id: CbitId| {
+            // Ends, because a bit is only ever merged into an older one.
+            while let Some(older) = self.merged_cbits.get(&id) {
+                id = *older;
+            }
+            numbers[&id]
+        };
+        let block = func.get_current_block_mut();
+        block.retain_ops(
+            |op| !matches!(op, QirOp::AllocCbit { cbit, .. } if self.merged_cbits.contains_key(cbit)),
+        );
+        for op in &mut block.ops {
+            if let QirOp::AllocCbit { cbit, .. } | QirOp::Measure { cbit, .. } = op {
+                *cbit = number(*cbit);
+            }
+        }
     }
 
     // ----------------------------------------------------------------- errors
 
     fn fail<T>(&mut self, line: usize, message: impl Into<String>) -> Lower<T> {
-        let message = message.into();
+        let mut message = message.into();
+        if let Some((name, call_line)) = self.calls.last() {
+            message = format!("{} (in '{}', called at line {})", message, name, call_line);
+        }
         if line > 0 {
             self.errors
                 .push(format!("Lowering error at line {}: {}", line, message));
@@ -243,9 +403,10 @@ impl QirBuilder {
                 Ok(Flow::Normal)
             }
             Stmt::Return(expr, _) => {
-                if let Some(expr) = expr {
-                    self.eval(expr, func)?;
-                }
+                self.returned = match expr {
+                    Some(expr) => Some(self.eval(expr, func)?),
+                    None => None,
+                };
                 Ok(Flow::Return)
             }
             Stmt::Block(stmts, _) => self.with_scope(|b| {
@@ -396,19 +557,19 @@ impl QirBuilder {
         line: usize,
         func: &mut QirFunction,
     ) -> Lower<Val> {
-        match ty {
-            Type::Qreg(size) => {
+        match (ty, expr) {
+            // Also for a register of size 1, whose literal alone is a qubit.
+            (Type::Qreg(_), Expr::LiteralQubit(literal, _)) => {
                 self.check_unconditional(line)?;
-                let bits = match expr {
-                    Expr::LiteralQubit(b, _) => b.bits.clone(),
-                    _ => vec![0; *size],
-                };
-                let qubits = (0..*size)
-                    .map(|i| Val::Qubit(self.alloc_qubit(bits.get(i) == Some(&1), func)))
+                let qubits = literal
+                    .bits
+                    .iter()
+                    .map(|b| Val::Qubit(self.alloc_qubit(*b == 1, func)))
                     .collect();
                 Ok(Val::Array(qubits))
             }
-            Type::Array(elem, size) => {
+            // Has no initializer: the type checker rejects one.
+            (Type::Array(elem, size), _) => {
                 let elems = (0..*size)
                     .map(|_| match elem.as_ref() {
                         Type::Cbit => Val::Cbit(self.alloc_cbit(func)),
@@ -420,22 +581,44 @@ impl QirBuilder {
                     .collect();
                 Ok(Val::Array(elems))
             }
-            Type::Cbit => {
-                if matches!(expr, Expr::Measure(..)) {
-                    self.eval(expr, func)
-                } else {
-                    // A cbit holding a classical constant: give it a slot so
-                    // that it can later receive a measurement result.
-                    self.eval(expr, func)?;
-                    Ok(Val::Cbit(self.alloc_cbit(func)))
+            _ => match (self.types.resolve_type(ty), self.take(expr, func)?) {
+                // Bits start as 0: allocate one that can receive a result later.
+                (Ok(Type::Cbit), Val::Int(0)) => Ok(Val::Cbit(self.alloc_cbit(func))),
+                (Ok(Type::Cbit), Val::Int(_)) => self.fail(line, CBIT_VALUE),
+                (_, value) => Ok(self.widen(value, ty)),
+            },
+        }
+    }
+
+    /// The implicit int -> float conversion that the type checker allows.
+    fn widen(&self, value: Val, ty: &Type) -> Val {
+        match (value, self.types.resolve_type(ty)) {
+            (Val::Int(i), Ok(Type::Float)) => Val::Float(i as f64),
+            (Val::Tuple(items), Ok(Type::Tuple(types))) => Val::Tuple(
+                items
+                    .into_iter()
+                    .zip(&types)
+                    .map(|(item, ty)| self.widen(item, ty))
+                    .collect(),
+            ),
+            (value, _) => value,
+        }
+    }
+
+    /// Evaluate an expression whose value gets another name: in a `let`, as an
+    /// argument, or inside a tuple or struct. This moves the qubits it holds.
+    fn take(&mut self, expr: &Expr, func: &mut QirFunction) -> Lower<Val> {
+        let value = self.eval(expr, func)?;
+        if is_place(expr) || matches!(expr, Expr::GateApply(..)) {
+            let (qubits, cbits) = resources(&value);
+            self.shared_cbits.extend(cbits);
+            if !qubits.is_empty() {
+                for slot in self.scopes.iter_mut().flat_map(|s| s.values_mut()) {
+                    mark_moved(slot, &qubits, expr.span().line);
                 }
             }
-            Type::Float => match self.eval(expr, func)? {
-                Val::Int(i) => Ok(Val::Float(i as f64)),
-                v => Ok(v),
-            },
-            _ => self.eval(expr, func),
         }
+        Ok(value)
     }
 
     fn alloc_qubit(&mut self, one: bool, func: &mut QirFunction) -> QubitId {
@@ -462,6 +645,11 @@ impl QirBuilder {
         cbit
     }
 
+    fn emit_measure(&mut self, qubit: QubitId, cbit: CbitId, func: &mut QirFunction) {
+        self.measured_cbits.insert(cbit);
+        self.emit(func, QirOp::Measure { qubit, cbit });
+    }
+
     // ----------------------------------------------------------- assignments
 
     fn lower_assign(
@@ -472,24 +660,24 @@ impl QirBuilder {
         line: usize,
         func: &mut QirFunction,
     ) -> Lower<Val> {
-        // `c = measure(q)` / `c[i] = measure(q)`: measure straight into the slot.
-        if *op == BinaryOp::Assign {
-            if let Expr::Measure(arg, _) = rhs {
-                if let Val::Cbit(slot) = self.eval_place(target, func)?.current {
-                    let qubit = self.qubit_operand(arg, line, func)?;
-                    self.check_unconditional(line)?;
-                    self.loc = SourceLoc::new(rhs.span().line, rhs.span().column);
-                    self.emit(func, QirOp::Measure { qubit, cbit: slot });
-                    return Ok(Val::Cbit(slot));
-                }
+        // Evaluate the target once: its index may contain a call.
+        let place = self.eval_place(target, func)?;
+        if let Val::Cbit(slot) = place.current {
+            if *op != BinaryOp::Assign {
+                return self.fail(line, CBIT_VALUE);
             }
+            let cbit = self.assign_cbit(slot, rhs, line, func)?;
+            if let Some(slot) = place.slot(self) {
+                *slot = Val::Cbit(cbit);
+            }
+            return Ok(Val::Cbit(cbit));
         }
 
         let new_value = self.eval(rhs, func)?;
         let new_value = if *op == BinaryOp::Assign {
             new_value
         } else {
-            let current = self.eval(target, func)?;
+            let current = place.slot(self).cloned().unwrap_or(Val::Runtime);
             let arith = match op {
                 BinaryOp::AddAssign => BinaryOp::Add,
                 BinaryOp::SubAssign => BinaryOp::Sub,
@@ -499,18 +687,54 @@ impl QirBuilder {
             self.fold_binary(&arith, current, new_value, line)?
         };
 
-        let place = self.eval_place(target, func)?;
-        match place.into_slot(self) {
+        match place.slot(self) {
             Some(slot) => {
-                *slot = match (&*slot, new_value.clone()) {
-                    // A cbit slot keeps its identity; its content is run-time data.
-                    (Val::Cbit(_), _) => slot.clone(),
-                    (Val::Float(_), Val::Int(i)) => Val::Float(i as f64),
-                    (_, v) => v,
-                };
+                *slot = widen_like(slot, new_value.clone());
                 Ok(new_value)
             }
             None => self.fail(line, "Unsupported assignment target"),
+        }
+    }
+
+    /// Store the value of `rhs` in a classical bit, and return the bit that
+    /// holds it. This is `slot` itself, unless its old result has another name.
+    fn assign_cbit(
+        &mut self,
+        slot: CbitId,
+        rhs: &Expr,
+        line: usize,
+        func: &mut QirFunction,
+    ) -> Lower<CbitId> {
+        if let Expr::Measure(arg, _) = rhs {
+            let qubit = self.qubit_operand(arg, line, func)?;
+            self.check_unconditional(line)?;
+            self.loc = SourceLoc::new(rhs.span().line, rhs.span().column);
+            let cbit = if self.shared_cbits.contains(&slot) {
+                self.alloc_cbit(func)
+            } else {
+                slot
+            };
+            self.emit_measure(qubit, cbit, func);
+            return Ok(cbit);
+        }
+
+        let first_new = func.next_cbit_id;
+        match self.eval(rhs, func)? {
+            Val::Cbit(same) if same == slot => Ok(slot),
+            // A result measured by the call on the right: nothing else uses it.
+            Val::Cbit(new)
+                if new.0 >= first_new
+                    && self.measured_cbits.contains(&new)
+                    && !self.shared_cbits.contains(&new) =>
+            {
+                if self.shared_cbits.contains(&slot) {
+                    return Ok(new);
+                }
+                self.merged_cbits.insert(new, slot);
+                self.measured_cbits.insert(slot);
+                Ok(slot)
+            }
+            _ => self.fail(line, CBIT_VALUE),
         }
     }
 
@@ -518,11 +742,14 @@ impl QirBuilder {
     fn eval_place(&mut self, target: &Expr, func: &mut QirFunction) -> Lower<Place> {
         let line = target.span().line;
         match target {
-            Expr::Variable(name, _) => Ok(Place {
-                root: name.clone(),
-                path: Vec::new(),
-                current: self.lookup(name).cloned().unwrap_or(Val::Runtime),
-            }),
+            Expr::Variable(name, _) => match self.lookup(name).cloned() {
+                Some(current) => Ok(Place {
+                    root: name.clone(),
+                    path: Vec::new(),
+                    current,
+                }),
+                None => self.fail(line, format!("Unknown variable '{}'", name)),
+            },
             Expr::Index(base, index, _) => {
                 let mut place = self.eval_place(base, func)?;
                 let idx = self.const_int(index, func, "an index")?;
@@ -598,10 +825,23 @@ impl QirBuilder {
                     Ok(Val::Array(qubits))
                 }
             }
-            Expr::Variable(name, _) => match self.lookup(name) {
-                Some(v) => Ok(v.clone()),
-                None => self.fail(line, format!("Unknown variable '{}'", name)),
-            },
+            _ if is_place(expr) => {
+                let value = self.eval_place(expr, func)?.current;
+                match find_moved(&value) {
+                    Some((qubit, moved_at)) => {
+                        let name = func.describe_qubit(qubit);
+                        self.fail(
+                            line,
+                            format!(
+                                "Use of moved quantum value '{}' (moved at line {})",
+                                name, moved_at
+                            ),
+                        )
+                    }
+                    None => Ok(value),
+                }
+            }
+            Expr::Variable(name, _) => self.fail(line, format!("Unknown variable '{}'", name)),
             Expr::BinaryOp(lhs, op, rhs, _) => match op {
                 BinaryOp::Assign
                 | BinaryOp::AddAssign
@@ -624,19 +864,13 @@ impl QirBuilder {
                 (_, Val::Runtime) | (_, Val::Cbit(_)) => Ok(Val::Runtime),
                 (op, _) => self.fail(line, format!("Unsupported unary operator {:?}", op)),
             },
-            Expr::Call(name, _, _) => self.fail(
-                line,
-                format!(
-                    "Call to user-defined function '{}' is not supported by the OpenQASM backend yet (function inlining is planned); write the operations inline in `main`",
-                    name
-                ),
-            ),
+            Expr::Call(name, args, _) => self.inline_call(name, args, line, func),
             Expr::Measure(arg, _) => {
                 let qubit = self.qubit_operand(arg, line, func)?;
                 self.check_unconditional(line)?;
                 self.loc = SourceLoc::new(line, expr.span().column);
                 let cbit = self.alloc_cbit(func);
-                self.emit(func, QirOp::Measure { qubit, cbit });
+                self.emit_measure(qubit, cbit, func);
                 Ok(Val::Cbit(cbit))
             }
             Expr::GateApply(gate, args, span) => {
@@ -668,14 +902,19 @@ impl QirBuilder {
             Expr::Tuple(items, _) => {
                 let mut vals = Vec::new();
                 for item in items {
-                    vals.push(self.eval(item, func)?);
+                    vals.push(self.take(item, func)?);
                 }
                 Ok(Val::Tuple(vals))
             }
-            Expr::StructLiteral(_, fields, _) => {
+            Expr::StructLiteral(struct_name, fields, _) => {
+                let def = self.types.get_struct_def(struct_name).cloned();
                 let mut vals = Vec::new();
                 for (name, value) in fields {
-                    vals.push((name.clone(), self.eval(value, func)?));
+                    let mut value = self.take(value, func)?;
+                    if let Some(f) = def.iter().flat_map(|d| &d.fields).find(|f| f.name == *name) {
+                        value = self.widen(value, &f.ty);
+                    }
+                    vals.push((name.clone(), value));
                 }
                 Ok(Val::Struct(vals))
             }
@@ -901,7 +1140,7 @@ struct Place {
 
 impl Place {
     /// Mutable reference to the storage this place denotes.
-    fn into_slot(self, builder: &mut QirBuilder) -> Option<&mut Val> {
+    fn slot<'a>(&self, builder: &'a mut QirBuilder) -> Option<&'a mut Val> {
         let mut slot = builder.lookup_mut(&self.root)?;
         for seg in &self.path {
             slot = match (slot, seg) {
@@ -916,6 +1155,79 @@ impl Place {
             };
         }
         Some(slot)
+    }
+}
+
+const CBIT_VALUE: &str = "A cbit can only start as 0 or receive a measurement result; copying another cbit or a number into it cannot be written in the OpenQASM 3 output";
+
+/// A variable, or an element or field of one.
+fn is_place(expr: &Expr) -> bool {
+    match expr {
+        Expr::Variable(..) => true,
+        Expr::Index(base, _, _) | Expr::MemberAccess(base, _, _) => is_place(base),
+        _ => false,
+    }
+}
+
+/// The values directly inside a compound value.
+fn parts(v: &Val) -> Vec<&Val> {
+    match v {
+        Val::Array(items) | Val::Tuple(items) => items.iter().collect(),
+        Val::Struct(fields) => fields.iter().map(|(_, v)| v).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Every qubit and classical bit held by a value.
+fn resources(v: &Val) -> (HashSet<QubitId>, HashSet<CbitId>) {
+    let (mut qubits, mut cbits) = (HashSet::new(), HashSet::new());
+    let mut todo = vec![v];
+    while let Some(v) = todo.pop() {
+        match v {
+            Val::Qubit(q) => drop(qubits.insert(*q)),
+            Val::Cbit(c) => drop(cbits.insert(*c)),
+            _ => todo.extend(parts(v)),
+        }
+    }
+    (qubits, cbits)
+}
+
+fn find_moved(v: &Val) -> Option<(QubitId, usize)> {
+    match v {
+        Val::Moved(qubit, line) => Some((*qubit, *line)),
+        _ => parts(v).into_iter().find_map(find_moved),
+    }
+}
+
+/// Replace `qubits` wherever they are held in `slot`.
+fn mark_moved(slot: &mut Val, qubits: &HashSet<QubitId>, line: usize) {
+    match slot {
+        Val::Qubit(q) if qubits.contains(q) => *slot = Val::Moved(*q, line),
+        Val::Array(items) | Val::Tuple(items) => {
+            for item in items {
+                mark_moved(item, qubits, line);
+            }
+        }
+        Val::Struct(fields) => {
+            for (_, item) in fields {
+                mark_moved(item, qubits, line);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Convert int to float wherever the value being replaced holds a float.
+fn widen_like(old: &Val, new: Val) -> Val {
+    match (old, new) {
+        (Val::Float(_), Val::Int(i)) => Val::Float(i as f64),
+        (Val::Tuple(old), Val::Tuple(new)) => Val::Tuple(
+            old.iter()
+                .zip(new)
+                .map(|(old, new)| widen_like(old, new))
+                .collect(),
+        ),
+        (_, new) => new,
     }
 }
 
@@ -937,6 +1249,7 @@ fn describe(v: &Val) -> &'static str {
         Val::Bool(_) => "a bool",
         Val::Str(_) => "a string",
         Val::Qubit(_) => "a qubit",
+        Val::Moved(..) => "a moved qubit",
         Val::Cbit(_) => "a cbit",
         Val::Array(_) => "an array",
         Val::Tuple(_) => "a tuple",

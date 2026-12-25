@@ -11,7 +11,8 @@
 // * A single gate application may not name the same qubit twice
 //   (`CNOT(q, q)`).
 // * Branches: a value consumed on either side of an `if`/`else` is treated as
-//   consumed afterwards ("may have been measured").
+//   consumed afterwards ("may have been measured"). A side that returns never
+//   reaches the code after the branch, so what it consumed does not count there.
 // * Loops: a value declared outside a loop may not be consumed inside it,
 //   because it would be consumed again on the next iteration.
 //
@@ -88,6 +89,10 @@ pub struct OwnershipChecker {
     scopes: Vec<HashMap<String, (usize, Type)>>,
     next_uid: usize,
     consumed: Vec<Consumed>,
+    /// Every path to the statement being checked has already returned.
+    returned: bool,
+    /// For each enclosing loop: what was consumed at each `break`/`continue`.
+    loop_exits: Vec<Vec<Consumed>>,
     errors: Vec<SemanticError>,
 }
 
@@ -99,6 +104,8 @@ impl OwnershipChecker {
             scopes: vec![HashMap::new()],
             next_uid: 0,
             consumed: Vec::new(),
+            returned: false,
+            loop_exits: Vec::new(),
             errors: Vec::new(),
         }
     }
@@ -129,6 +136,7 @@ impl OwnershipChecker {
 
     fn check_function(&mut self, function: &Function) {
         self.consumed.clear();
+        self.returned = false;
         self.scopes.push(HashMap::new());
         for param in &function.params {
             self.declare(&param.name, &param.ty);
@@ -179,6 +187,7 @@ impl OwnershipChecker {
                 if let Some(expr) = expr {
                     self.check_expr(expr, Ctx::Value);
                 }
+                self.returned = true;
             }
             Stmt::Block(stmts, _) => {
                 self.scopes.push(HashMap::new());
@@ -208,22 +217,44 @@ impl OwnershipChecker {
                 }
                 self.check_loop_body(body, Some(var));
             }
-            Stmt::Break(_) | Stmt::Continue(_) | Stmt::TypeAlias(..) | Stmt::StructDef(..) => {}
+            Stmt::Break(_) | Stmt::Continue(_) => {
+                if let Some(exits) = self.loop_exits.last_mut() {
+                    exits.extend(self.consumed.iter().cloned());
+                }
+            }
+            Stmt::TypeAlias(..) | Stmt::StructDef(..) => {}
         }
     }
 
     /// Check both arms from the same starting state, then join: anything
-    /// consumed on either path counts as consumed afterwards.
+    /// consumed on either path counts as consumed afterwards. An arm that
+    /// returns does not reach the code afterwards, so only the other arm counts.
     fn check_branches(&mut self, then_branch: &Stmt, else_branch: Option<&Stmt>) {
         let before = self.consumed.clone();
+        let unreachable = std::mem::replace(&mut self.returned, false);
 
         self.scoped(then_branch);
         let after_then = std::mem::replace(&mut self.consumed, before.clone());
+        let then_returned = std::mem::replace(&mut self.returned, false);
 
         if let Some(else_branch) = else_branch {
             self.scoped(else_branch);
         }
         let after_else = std::mem::replace(&mut self.consumed, before.clone());
+        let else_returned = std::mem::replace(&mut self.returned, unreachable);
+
+        match (then_returned, else_returned) {
+            (true, false) => {
+                self.consumed = after_else;
+                return;
+            }
+            (false, true) => {
+                self.consumed = after_then;
+                return;
+            }
+            (true, true) => self.returned = true,
+            (false, false) => {}
+        }
 
         let new_in = |list: &[Consumed]| -> Vec<Consumed> {
             list.iter()
@@ -255,7 +286,9 @@ impl OwnershipChecker {
 
     fn check_loop_body(&mut self, body: &Stmt, loop_var: Option<&String>) {
         let outer_uid_limit = self.next_uid;
-        let before = self.consumed.len();
+        let before = self.consumed.clone();
+        let unreachable = std::mem::replace(&mut self.returned, false);
+        self.loop_exits.push(Vec::new());
 
         self.scopes.push(HashMap::new());
         if let Some(var) = loop_var {
@@ -264,11 +297,24 @@ impl OwnershipChecker {
         self.check_statement(body);
         self.scopes.pop();
 
-        let offenders: Vec<Consumed> = self.consumed[before..]
-            .iter()
-            .filter(|c| c.path.uid < outer_uid_limit)
-            .cloned()
-            .collect();
+        // The paths that go on to another iteration or leave the loop: the end
+        // of the body, `break` and `continue`, but not `return`.
+        let mut reached = self.loop_exits.pop().unwrap_or_default();
+        if std::mem::replace(&mut self.returned, unreachable) {
+            self.consumed = before.clone();
+        } else {
+            reached.splice(0..0, self.consumed.iter().cloned());
+        }
+
+        let mut offenders: Vec<Consumed> = Vec::new();
+        for c in reached {
+            if c.path.uid < outer_uid_limit
+                && !before.iter().any(|b| b.path.same(&c.path))
+                && !offenders.iter().any(|o| o.path.same(&c.path))
+            {
+                offenders.push(c);
+            }
+        }
         for c in offenders {
             let span = Span::new(c.line, 1, 0, 0);
             self.error(

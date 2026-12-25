@@ -65,6 +65,16 @@ X(q);                  // error: Qubit 'q' may have been measured (in a branch a
 
 The checker does not evaluate conditions. This holds even when `flag` is a compile-time constant.
 
+A branch that returns never reaches the code after it, so what it consumed does not count there:
+
+```rust
+fn maybe_flip(q: qubit, flip: bool) -> qubit {
+    if (!flip) { return q; }
+    X(q);              // ok: this line only runs when `q` was not returned
+    return q;
+}
+```
+
 ### 6. Loops may not consume outer values
 
 A loop body runs repeatedly, so consuming a value declared *outside* the loop is an error. Values declared inside the loop are fresh on each iteration:
@@ -83,9 +93,24 @@ qreg q[3] = |000>;
 for i in range(0, 3) { let r: cbit = measure(q[i]); }   // ok
 ```
 
-### 7. Computed indices are checked after unrolling
+### 7. Functions take ownership and can give it back
 
-`q[i]` with a non-literal `i` cannot be resolved on the AST. Once loops are unrolled, the IR verifier sees concrete qubits and rejects real violations:
+Passing a qubit to a function moves it. To keep using it, return it:
+
+```rust
+fn flip(q: qubit) -> qubit { X(q); return q; }
+fn drop_it(q: qubit) -> () { return; }
+
+let b: qubit = flip(a);   // use `b` from now on
+drop_it(b);
+H(b);                     // error: Use of moved quantum value 'b'
+```
+
+Registers work the same way: `let r: qreg[2] = bell(q);`.
+
+### 8. Computed indices are checked after unrolling
+
+`q[i]` with a non-literal `i` cannot be resolved on the AST. Once loops are unrolled, every index is a known number. The compiler then rejects any use of a qubit that has been moved, and the IR verifier rejects any use after measurement:
 
 ```rust
 for i in range(0, 2) { let a: cbit = measure(q[i]); }
@@ -99,8 +124,7 @@ Every IR operation carries the source location it was lowered from, and every qu
 ## What is *not* enforced
 
 * **Linearity.** A qubit may be left unmeasured; affine types allow discarding.
-* **Non-aliasing of computed indices on the AST.** As described above, this is deferred to the IR verifier.
-* **Inter-procedural ownership.** Passing a qubit to a function moves it. Functions cannot hand ownership back yet, because user function calls cannot be lowered (no inlining).
+* **Computed indices inside functions that are never called.** They are checked after unrolling, which only happens to code that `main` reaches.
 
 ## Real output
 

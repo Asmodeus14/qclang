@@ -189,6 +189,17 @@ enum OutputFormat {
 }
 
 fn main() -> ExitCode {
+    // Inlining nested calls recurses further than the 1 MB stack that Windows
+    // gives the main thread.
+    let cli = std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(run_cli)
+        .expect("cannot start the compiler thread");
+    // A panic has already printed its message; 101 is Rust's status for one.
+    cli.join().unwrap_or(ExitCode::from(101))
+}
+
+fn run_cli() -> ExitCode {
     let cli = Cli::parse();
 
     if cli.no_color {

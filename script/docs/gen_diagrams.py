@@ -142,7 +142,7 @@ def pipeline():
     body += text(x0 + 414, ly + 64, "no functionality implemented yet", 11.5, MUTED)
     body += text(x0 + 414, ly + 80, "runtime/src/lib.rs", 11.5, MUTED, family=MONO)
     H = ly + 24 + lane_h + 28
-    body += text(x0, H - 10, "Not implemented: QIR-Alliance/LLVM QIR · measurement-conditioned gates · function inlining", 11.5, MUTED, style="italic")
+    body += text(x0, H - 10, "Not implemented: QIR-Alliance/LLVM QIR · measurement-conditioned gates", 11.5, MUTED, style="italic")
     return svg(W, H, body, "QCLang compilation pipeline")
 
 

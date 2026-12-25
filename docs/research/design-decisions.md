@@ -18,7 +18,7 @@ Recorded decisions, their rationale, and the alternatives that were considered. 
 
 **Why.** Indices such as `q[i]` cannot be resolved on the AST without duplicating the evaluator. After unrolling they are concrete. The AST pass gives good messages for the common cases, and the IR pass guarantees soundness for the measurement rules.
 
-**Known gap.** Moves through computed indices (`let a: qubit = q[i];`) are not tracked. Both names refer to the same physical qubit, so a later use is aliasing rather than a physical error, but it violates the language's affine rule. Recording source-level aliasing in the IR would close the gap.
+**Moves through computed indices** (`let a: qubit = q[i];`, `f(q[i]);`) are checked in the builder. When a qubit gets another owner, its old place is marked as moved, so any later use through that place is an error.
 
 ## D3. Reject rather than approximate (2026-11)
 

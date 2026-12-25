@@ -70,5 +70,5 @@
 <text x="454" y="802" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#1f2933" font-weight="600" text-anchor="start">runtime/ crate  (placeholder)</text>
 <text x="454" y="820" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" fill="#52606d" font-weight="normal" text-anchor="start">no functionality implemented yet</text>
 <text x="454" y="836" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="11.5" fill="#52606d" font-weight="normal" text-anchor="start">runtime/src/lib.rs</text>
-<text x="40" y="864" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" fill="#52606d" font-weight="normal" text-anchor="start" font-style="italic">Not implemented: QIR-Alliance/LLVM QIR · measurement-conditioned gates · function inlining</text>
+<text x="40" y="864" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" fill="#52606d" font-weight="normal" text-anchor="start" font-style="italic">Not implemented: QIR-Alliance/LLVM QIR · measurement-conditioned gates</text>
 </svg>

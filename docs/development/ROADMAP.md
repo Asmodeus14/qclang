@@ -53,7 +53,7 @@ This roadmap starts from the state described in [FINAL_REPORT.md](FINAL_REPORT.m
 * **Acceptance:** all goldens show user names; Qiskit validation passes; `measure` targets the user's array.
 * **Complexity:** M. **Tests:** golden regeneration, `validate_qasm.py`.
 
-### ST-2 Function inlining with ownership transfer
+### ST-2 Function inlining with ownership transfer (done)
 * **Objective:** calls to user functions compile. A function taking `qubit` consumes it, and returning `qubit` hands it back.
 * **Technical:** inline at lowering time: evaluate arguments, bind parameters to the caller's values in a fresh scope, lower the body, and use the `return` value. Reject recursion (call-graph check). The ownership checker already treats arguments as moves; it must also treat the call result as a fresh owned value.
 * **Dependencies:** IM-1 (spans for errors inside inlined bodies). **Affected:** `qir/builder.rs`, `semantics/ownership_checker.rs`, `semantics/analyzer.rs` (recursion detection).

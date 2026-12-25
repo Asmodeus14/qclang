@@ -7,7 +7,7 @@ These eight tasks follow the stabilisation pass, in dependency order. Each is sm
 | 1 | ~~Carry source spans into the IR~~ **done** | IM-1 | — | M |
 | 2 | Prune unused IR operations; rename `qir/` to avoid confusion with QIR-Alliance QIR | IM-3 | — | S |
 | 3 | Named quantum and classical registers in OpenQASM output | ST-1 | 1 | M |
-| 4 | Function inlining with ownership transfer and a recursion check | ST-2 | 1 | M |
+| 4 | ~~Function inlining with ownership transfer and a recursion check~~ **done** | ST-2 | 1 | M |
 | 5 | Gates `Sdg Tdg CZ CCX U` and a `PI` constant | ST-4 | — | S |
 | 6 | Classical feed-forward with OpenQASM 3 `if` | ST-3 | 3, 4 | L |
 | 7 | Stable textual IR and IR-level golden tests | ST-5 | 1, 2 | M |
@@ -32,11 +32,8 @@ Original plan:
 * Sanitise names against OpenQASM keywords.
 * **Done when:** goldens are regenerated and reviewed, and `script/validate_qasm.py` passes.
 
-## 4. Inlining
-* Lower `Expr::Call` by evaluating arguments, binding parameters, lowering the callee body in a fresh scope, and returning its `return` value.
-* Detect recursion in `SemanticAnalyzer` (call graph); reject it with a clear message.
-* Ownership: the call result is a fresh owned value; quantum arguments are moved (already true).
-* **Done when:** `tests/structs.qc` compiles without its `expect-error` header, and new lowering and affine tests cover pass-and-return.
+## 4. Inlining (done)
+* `inline_call` in `qir/builder.rs` lowers the function's body at each call. `SemanticAnalyzer::check_recursion` rejects recursion. See [Functions](../language/classical-control-flow.md#functions).
 
 ## 5. Gate set
 * Follow the "New gate" checklist in [contributing.md](contributing.md) for each gate.
