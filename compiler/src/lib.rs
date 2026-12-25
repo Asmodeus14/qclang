@@ -14,11 +14,14 @@ pub mod ast;
 pub mod codegen;
 pub mod error;
 pub mod execution;
+pub mod highlight;
 pub mod lexer;
 pub mod parser;
+pub mod program;
 pub mod qir;
 pub mod semantics;
 pub mod simulator;
+pub mod statevector;
 
 use codegen::QASMGenerator;
 use parser::Parser;
