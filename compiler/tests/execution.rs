@@ -114,6 +114,38 @@ fn local_provider_runs_only_the_branch_that_applies() {
 }
 
 #[test]
+fn teleport_sample_moves_any_state() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/teleport.qc");
+    let source = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+    // The program itself sends |1>. Bit 2 (the leftmost) is the received qubit.
+    let received = |src: &str, bit: char| {
+        let counts = run(src, Provider::Local, 200).counts.unwrap();
+        // The two results of the Bell measurement are random.
+        assert_eq!(counts.len(), 4, "{:?}", counts);
+        assert!(counts.keys().all(|k| k.starts_with(bit)), "{:?}", counts);
+    };
+    received(&source, '1');
+
+    // Prepare a state from |0>, send it, undo the preparation: always 0.
+    for (prepare, undo) in [
+        ("", ""),
+        ("H(msg);", "H(received);"),
+        (
+            "RY(1.1, msg); RZ(0.7, msg);",
+            "RZ(-0.7, received); RY(-1.1, received);",
+        ),
+    ] {
+        let message = "qubit msg = |1>;";
+        let result = "let result: cbit";
+        assert!(source.contains(message) && source.contains(result));
+        let src = source
+            .replace(message, &format!("qubit msg = |0>; {}", prepare))
+            .replace(result, &format!("{} {}", undo, result));
+        received(&src, '0');
+    }
+}
+
+#[test]
 fn program_without_measurements_cannot_be_sampled() {
     let res = Compiler::compile_with_stats(&main_with("qubit a = |0>; H(a);"), false).unwrap();
     let err = execution::execute(&res.qasm, &res.ir, &request(Provider::Local, 10)).unwrap_err();

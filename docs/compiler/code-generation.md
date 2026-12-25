@@ -51,7 +51,7 @@ They are shown by `qclang run`, `compile --verbose` and `compile -f json`.
 ## Validation
 
 * `compiler/tests/golden.rs` compares every example and backend case against checked-in `.qasm` files. It also structurally checks each file: header, only `stdgates.inc` gates, declared and in-range registers, no repeated operands.
-* `script/validate_qasm.py` parses every checked-in `.qasm` file with `qiskit.qasm3` (the `qiskit-qasm3-import` package) and compares the Bell, GHZ and register-loop statevectors with analytic expectations. Last run: Qiskit 2.6.3, 16 files parsed, 3 statevector checks, 0 failures. See [Testing](../development/testing.md).
+* `script/validate_qasm.py` parses every checked-in `.qasm` file with `qiskit.qasm3` (the `qiskit-qasm3-import` package) and compares the Bell, GHZ and register-loop statevectors with analytic expectations. Last run: Qiskit 2.6.3, 18 files parsed, 3 statevector checks, 0 failures. See [Testing](../development/testing.md).
 
 ## Not supported
 

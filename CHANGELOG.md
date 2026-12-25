@@ -39,7 +39,7 @@ A stabilization pass: the compiler now either produces a correct circuit or reje
 - The spurious "return statement checking not implemented" warning is gone.
 
 ### Changed
-- **`if`/`else` on a measurement result works.** It becomes a real OpenQASM 3 `if (c[0] == true) { ... } else { ... }`. The condition can test one measured bit against 0 or 1; use nested `if`s to test several. A qubit measured or moved in either branch cannot be used afterwards.
+- **`if`/`else` on a measurement result works.** It becomes a real OpenQASM 3 `if (c[0] == true) { ... } else { ... }`. The condition can test one measured bit against 0 or 1; use nested `if`s to test several. A qubit measured or moved in either branch cannot be used afterwards. The sample `tests/teleport.qc` now compiles and teleports any state.
 - **User functions work.** Each call is replaced by the function's body, with its own variables and new qubits. Functions can take and return qubits, registers, structs and classical values. Direct and mutual recursion are errors.
 - The CLI exits with status `1` on failure (previously always `0`).
 - `check` runs the whole compiler, so it fails whenever `compile` does. It used to skip lowering and accept `if` on a measurement, `qif` and out-of-range indices. It also prints warnings now.

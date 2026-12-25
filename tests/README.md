@@ -19,7 +19,7 @@ the result with the sibling `*.qasm` file. A file whose first line is
 | `registers.qc` | Compiles. Only even-indexed qubits receive `x`. |
 | `test_sim.qc` | Compiles. Also runs with `qclang run tests/test_sim.qc --simulate`. |
 | `structs.qc` | Compiles. A function prepares a qubit and returns it inside a struct. |
-| `teleport.qc` | **Rejected**: moves `bob` into `teleport(...)` and then measures it (an affine violation). It would also need classical feed-forward. |
+| `teleport.qc` | Compiles. A function takes three qubits, measures two, corrects the third with `if`s on the results and returns it. The last bit is always 1. |
 
 [`stage1/`](stage1/README.md) holds the Stage 1 tests, which compare the compiler with Qiskit.
 

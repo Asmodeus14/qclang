@@ -61,6 +61,7 @@ This roadmap starts from the state described in [FINAL_REPORT.md](FINAL_REPORT.m
 * **Complexity:** M. **Tests:** lowering, affine, golden.
 
 ### ST-3 Classical feed-forward via OpenQASM 3 `if` (done)
+* Delivered with a structured `If` op, which holds both branches, instead of a `ConditionalGate` op. The teleportation check is `teleport_sample_moves_any_state` in `compiler/tests/execution.rs`.
 * **Objective:** support `if (r == 1) { X(q); }` where `r` is a measurement result.
 * **Technical:** OpenQASM 3 conditions blocks on single bits: `if (c[0] == true) { ... } else { ... }`. Lower a branch on a measured `cbit` to such a block, and reject conditions that cannot be expressed with an error. Extend the verifier and the test simulator to model conditional gates.
 * **Dependencies:** none. **Affected:** builder (runtime-region handling), IR (`ConditionalGate` op), verifier, emitter, simulator, `tests/common/statevector.rs`.
