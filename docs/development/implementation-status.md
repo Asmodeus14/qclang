@@ -18,7 +18,7 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | Affine: no cloning (moves) | Implemented | `semantics/ownership_checker.rs`, `qir/builder.rs` | `tests/affine.rs` | moves through computed indices are checked by the builder, after unrolling |
 | Affine: measurement consumes | Implemented | ownership checker + `qir/analysis.rs` | `tests/affine.rs` | |
 | Affine: distinct gate operands | Implemented | ownership checker + builder + verifier | `tests/affine.rs` | |
-| Affine: branch join | Implemented | ownership checker | `tests/affine.rs` | a branch that returns does not count afterwards; does not evaluate constant conditions |
+| Affine: branch join | Implemented | ownership checker, builder, verifier | `tests/affine.rs` | a branch that returns does not count afterwards; does not evaluate constant conditions |
 | Affine: loops | Implemented | ownership checker + verifier | `tests/affine.rs` | rejects consuming outer values even in 1-iteration loops |
 | Ownership across calls (passing and returning qubits) | Implemented | ownership checker, builder | `tests/affine.rs`, `tests/stage1/` | no borrowing: an element passed as `q[i]` cannot be put back into its register |
 
@@ -32,15 +32,15 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | `break` / `continue` / early `return` | Implemented | builder | `tests/lowering.rs` | |
 | Constant `if` | Implemented | builder | `tests/lowering.rs` | |
 | Measurement-dependent classical code | Partially implemented | builder | `tests/lowering.rs` | accepted with a warning only if quantum-free; not represented in QASM |
-| Classical feed-forward (`if (c==1) X(q)`) | Planned | — | `tests/ui/fail/runtime_feedforward.qc` | rejected |
+| Classical feed-forward (`if (c == 1) { X(q); }`, `else`) | Implemented | `lower_measured_if` in the builder, `QirOp::If` | `tests/lowering.rs`, `tests/affine.rs`, `tests/golden/measured_if.qc`, `tests/stage1/` | tests one bit against 0 or 1 (nest `if`s for more); no measurement-controlled loops with gates |
 | `qif` / `qelse` | Not implemented | parsed in `parser.rs` | `tests/ui/fail/qif.qc` | rejected |
 | User function calls (inlining) | Implemented | `inline_call` in the builder; recursion check in `semantics/analyzer.rs` | `tests/lowering.rs`, `tests/semantics.rs`, `tests/stage1/` | no recursion; 100,000 calls, 64 deep |
 | Local structs/tuples holding qubits | Implemented | builder | `tests/lowering.rs` | |
 | Register broadcast for 1-qubit gates | Implemented | builder | `tests/lowering.rs` | |
 | Measurement into cbit array slots | Implemented | builder | `tests/lowering.rs` | requires `mut` |
-| Internal IR with explicit qubit/cbit ids | Implemented | `qir/` | `tests/lowering.rs` | single block; classical/control-flow ops defined but unused |
+| Internal IR with explicit qubit/cbit ids | Implemented | `qir/` | `tests/lowering.rs` | single block, with `If` for measured conditions; other classical/control-flow ops defined but unused |
 | IR text dump (`-f qir`) | Implemented | `qir/mod.rs::to_text` | `tests/lowering.rs`, `tests/cli.rs` | no parser; format not stable |
-| IR verifier | Implemented | `qir/analysis.rs` | `tests/affine.rs`, `tests/ui` | straight-line IR only |
+| IR verifier | Implemented | `qir/analysis.rs` | `tests/affine.rs`, `tests/ui` | one block, plus the blocks inside `If` |
 | Source locations in IR (line:column per op, qubit source names) | Implemented | `qir/mod.rs` (`QirBlock::locs`, `QirFunction::qubit_names`) | `tests/lowering.rs`, `tests/affine.rs` | parser `Span::start/end` still count tokens, not bytes; lowering errors report the line only |
 | QIR-Alliance (LLVM) QIR import/export | Not implemented | — | — | the `qir/` module is unrelated |
 

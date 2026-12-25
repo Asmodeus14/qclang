@@ -4,8 +4,19 @@
 // optimization. Because loops are unrolled and every operand is a concrete
 // qubit id, it can check the affine rules *exactly*, including uses that the
 // AST-level ownership checker cannot resolve (e.g. `measure(q[i])` in a loop).
+// The two blocks of an `If` are checked separately; a qubit measured in either
+// one counts as measured afterwards.
 use super::*;
 use std::collections::{HashMap, HashSet};
+
+/// What is known at one point of the circuit.
+#[derive(Clone, Default)]
+struct State {
+    qubits: HashSet<QubitId>,
+    cbits: HashSet<CbitId>,
+    /// Where each measured qubit was measured.
+    measured: HashMap<QubitId, Option<SourceLoc>>,
+}
 
 pub struct QirAnalyzer {
     errors: Vec<String>,
@@ -85,10 +96,10 @@ impl QirAnalyzer {
             return;
         };
 
-        let mut allocated: HashSet<QubitId> = HashSet::new();
-        let mut cbits: HashSet<CbitId> = HashSet::new();
-        // qubit -> where it was measured
-        let mut measured: HashMap<QubitId, Option<SourceLoc>> = HashMap::new();
+        self.check_block(func, block, &mut State::default());
+    }
+
+    fn check_block(&mut self, func: &QirFunction, block: &QirBlock, state: &mut State) {
         let name = |q: &QubitId| func.describe_qubit(*q);
         let at = |loc: Option<SourceLoc>| match loc {
             Some(l) => format!(" (measured at line {})", l),
@@ -97,6 +108,19 @@ impl QirAnalyzer {
 
         for (i, op) in block.ops.iter().enumerate() {
             let loc = block.loc(i);
+            if let QirOp::If {
+                then_block,
+                else_block,
+                ..
+            } = op
+            {
+                let mut other = state.clone();
+                self.check_block(func, then_block, state);
+                self.check_block(func, else_block, &mut other);
+                state.qubits.extend(other.qubits);
+                state.cbits.extend(other.cbits);
+                state.measured.extend(other.measured);
+            }
             let mut error = |message: String| {
                 self.errors.push(match loc {
                     Some(l) => format!("line {}: {}", l, message),
@@ -105,12 +129,25 @@ impl QirAnalyzer {
             };
             match op {
                 QirOp::AllocQubit { qubit, .. } => {
-                    if !allocated.insert(*qubit) {
+                    if !state.qubits.insert(*qubit) {
                         error(format!("Qubit {} is allocated twice", name(qubit)));
                     }
                 }
                 QirOp::AllocCbit { cbit, .. } => {
-                    cbits.insert(*cbit);
+                    state.cbits.insert(*cbit);
+                }
+                QirOp::If {
+                    cbit,
+                    then_block,
+                    else_block,
+                    ..
+                } => {
+                    if !state.cbits.contains(cbit) {
+                        error(format!("`if` tests unallocated classical bit {}", cbit));
+                    }
+                    if then_block.is_terminated() || else_block.is_terminated() {
+                        error("A block of an `if` ends with a terminator".to_string());
+                    }
                 }
                 QirOp::ApplyGate { gate, args, .. } => {
                     let mut seen = HashSet::new();
@@ -119,14 +156,14 @@ impl QirAnalyzer {
                             error(format!("Gate {:?} has a non-qubit operand {:?}", gate, arg));
                             continue;
                         };
-                        if !allocated.contains(q) {
+                        if !state.qubits.contains(q) {
                             error(format!(
                                 "Gate {:?} uses unallocated qubit {}",
                                 gate,
                                 name(q)
                             ));
                         }
-                        if let Some(m) = measured.get(q) {
+                        if let Some(m) = state.measured.get(q) {
                             error(format!(
                                 "Qubit {} is used by gate {:?} after it was measured{}",
                                 name(q),
@@ -152,30 +189,30 @@ impl QirAnalyzer {
                     }
                 }
                 QirOp::Measure { qubit, cbit } => {
-                    if !allocated.contains(qubit) {
+                    if !state.qubits.contains(qubit) {
                         error(format!("Measurement of unallocated qubit {}", name(qubit)));
                     }
-                    if !cbits.contains(cbit) {
+                    if !state.cbits.contains(cbit) {
                         error(format!(
                             "Measurement into unallocated classical bit {}",
                             cbit
                         ));
                     }
-                    if let Some(m) = measured.get(qubit) {
+                    if let Some(m) = state.measured.get(qubit) {
                         error(format!(
                             "Qubit {} is measured more than once{}",
                             name(qubit),
                             at(*m).replace("measured at", "first measured at")
                         ));
                     } else {
-                        measured.insert(*qubit, loc);
+                        state.measured.insert(*qubit, loc);
                     }
                 }
                 QirOp::Reset { qubit } => {
-                    measured.remove(qubit);
+                    state.measured.remove(qubit);
                 }
                 QirOp::Return { .. } | QirOp::Comment(_) => {}
-                other => self.warnings.push(format!(
+                other => error(format!(
                     "Operation {:?} is not understood by the verifier",
                     other
                 )),

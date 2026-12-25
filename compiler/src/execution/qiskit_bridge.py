@@ -177,6 +177,11 @@ def cmd_submit(args):
     if args.target == "qiskit-sim":
         from qiskit.primitives import StatevectorSampler
 
+        if "if_else" in circuit.count_ops():
+            raise BridgeError(
+                "Qiskit's StatevectorSampler cannot run a circuit with an `if` on a measurement result. "
+                "Use `--provider local`, or `--provider ibm-fake` for a noisy simulation"
+            )
         result = StatevectorSampler().run([circuit], shots=args.shots).result()
         emit({"provider": "qiskit-sim", "backend": "statevector_sampler", "job_id": None,
               "status": "DONE", "shots": args.shots, "counts": counts_of(result[0]),

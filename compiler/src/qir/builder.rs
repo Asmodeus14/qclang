@@ -10,12 +10,16 @@
 // * a call to a user function lowers the function's body in place, with its own
 //   variables and freshly allocated qubits and classical bits.
 //
+// An `if` that tests a measured bit becomes an `If` operation. Both branches
+// are lowered from the same starting state and then joined: a qubit consumed in
+// either one is gone, and a classical value that differs is run-time data.
+//
 // Anything the target cannot represent faithfully is a hard error rather than
-// a silently different circuit: run-time-conditioned quantum operations, `qif`,
-// or operands that do not resolve to concrete qubits. Classical-only code that
-// depends on measurement results (e.g. comparing two cbits to compute a return
-// value) is accepted with a warning, because it has no effect on the emitted
-// circuit.
+// a silently different circuit: quantum operations under any other run-time
+// condition, `qif`, or operands that do not resolve to concrete qubits.
+// Classical-only code that depends on measurement results (e.g. comparing two
+// cbits to compute a return value) is accepted with a warning, because it has
+// no effect on the emitted circuit.
 use super::*;
 use crate::ast::{BinaryOp, Expr, Function, Gate as AstGate, Program, Stmt, Type, UnaryOp};
 use crate::semantics::symbols::TypeRegistry;
@@ -46,9 +50,13 @@ enum Val {
     Array(Vec<Val>),
     Tuple(Vec<Val>),
     Struct(Vec<(String, Val)>),
+    /// A bool that is true when the classical bit holds this value.
+    Test(CbitId, bool),
     /// A classical value that depends on run-time data (measurement results).
     Runtime,
 }
+
+type Scopes = Vec<HashMap<String, Val>>;
 
 /// How control leaves a statement.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -57,6 +65,16 @@ enum Flow {
     Break,
     Continue,
     Return,
+    /// A measurement result decides whether the loop ends or goes on here.
+    Undecided,
+}
+
+/// One branch of an `if` on a measurement result, after lowering.
+struct Arm {
+    block: QirBlock,
+    flow: Flow,
+    scopes: Scopes,
+    divergence: Option<String>,
 }
 
 /// Error marker; the message has already been pushed to `errors`.
@@ -66,7 +84,7 @@ type Lower<T> = Result<T, Failed>;
 
 pub struct QirBuilder {
     module: QirModule,
-    scopes: Vec<HashMap<String, Val>>,
+    scopes: Scopes,
     errors: Vec<String>,
     warnings: Vec<String>,
     iterations: usize,
@@ -75,10 +93,16 @@ pub struct QirBuilder {
     /// The calls being inlined, outermost first: function name and call line.
     calls: Vec<(String, usize)>,
     inlined_calls: usize,
-    /// The value of the last `return` that was lowered.
+    /// The value returned so far by the function being lowered. If it depends
+    /// on a measurement which qubit or bit that is, this is `Runtime`.
     returned: Option<Val>,
-    /// Classical bits that hold a measurement result.
-    measured_cbits: HashSet<CbitId>,
+    /// How many `if`s on a measurement result surround this point.
+    arm_depth: usize,
+    /// The `arm_depth` at which each classical bit was allocated.
+    cbit_depth: HashMap<CbitId, usize>,
+    /// Classical bits that can hold a measurement result, and whether they do
+    /// on every path.
+    measured_cbits: HashMap<CbitId, bool>,
     /// Classical bits known under more than one name.
     shared_cbits: HashSet<CbitId>,
     /// `c[i] = f(q);` makes the bit allocated inside `f` the same as `c[i]`.
@@ -111,7 +135,9 @@ impl QirBuilder {
             calls: Vec::new(),
             inlined_calls: 0,
             returned: None,
-            measured_cbits: HashSet::new(),
+            arm_depth: 0,
+            cbit_depth: HashMap::new(),
+            measured_cbits: HashMap::new(),
             shared_cbits: HashSet::new(),
             merged_cbits: HashMap::new(),
             divergence: None,
@@ -222,31 +248,26 @@ impl QirBuilder {
         // The body sees only its parameters, never the caller's variables.
         let caller_scopes = std::mem::replace(&mut self.scopes, vec![params]);
         let caller_divergence = self.divergence.clone();
+        let caller_returned = self.returned.take();
         self.calls.push((name.to_string(), line));
         self.lower_body(&callee.body, func)?;
         self.calls.pop();
         self.scopes = caller_scopes;
         self.loc = call_loc;
 
-        // A `return` that depends on a measurement ends here, but it decides
-        // which value is returned.
-        let returned = self.returned.take();
-        let diverged = self.divergence.is_some();
+        // Every path through the function ends here, so a `return` that depends
+        // on a measurement does not affect the caller's next statements.
         self.divergence = caller_divergence;
-        if diverged {
-            if self.types.is_quantum_type(&callee.return_type) == Ok(true) {
+        let value = match std::mem::replace(&mut self.returned, caller_returned) {
+            Some(Val::Runtime) if self.types.is_quantum_type(&callee.return_type) == Ok(true) => {
                 return self.fail(
                     line,
                     format!(
-                        "Which qubit '{}' returns depends on a measurement result; this is not supported by the OpenQASM 3 backend yet",
+                        "Which qubit '{}' returns depends on a measurement result; this is not supported by the OpenQASM 3 backend",
                         name
                     ),
                 );
             }
-            return Ok(Val::Runtime);
-        }
-
-        let value = match returned {
             Some(value) => self.widen(value, &callee.return_type),
             None => Val::Tuple(Vec::new()),
         };
@@ -277,13 +298,29 @@ impl QirBuilder {
             }
             numbers[&id]
         };
-        let block = func.get_current_block_mut();
+        self.renumber_block(func.get_current_block_mut(), &number);
+    }
+
+    fn renumber_block(&self, block: &mut QirBlock, number: &impl Fn(CbitId) -> CbitId) {
         block.retain_ops(
             |op| !matches!(op, QirOp::AllocCbit { cbit, .. } if self.merged_cbits.contains_key(cbit)),
         );
         for op in &mut block.ops {
-            if let QirOp::AllocCbit { cbit, .. } | QirOp::Measure { cbit, .. } = op {
-                *cbit = number(*cbit);
+            match op {
+                QirOp::AllocCbit { cbit, .. } | QirOp::Measure { cbit, .. } => {
+                    *cbit = number(*cbit);
+                }
+                QirOp::If {
+                    cbit,
+                    then_block,
+                    else_block,
+                    ..
+                } => {
+                    *cbit = number(*cbit);
+                    self.renumber_block(then_block, number);
+                    self.renumber_block(else_block, number);
+                }
+                _ => {}
             }
         }
     }
@@ -317,7 +354,7 @@ impl QirBuilder {
             return self.fail(
                 line,
                 format!(
-                    "Quantum operation after {}: the OpenQASM 3 backend cannot condition quantum operations on run-time values yet",
+                    "This quantum operation would run only for some measurement results, because {}",
                     reason
                 ),
             );
@@ -403,10 +440,14 @@ impl QirBuilder {
                 Ok(Flow::Normal)
             }
             Stmt::Return(expr, _) => {
-                self.returned = match expr {
-                    Some(expr) => Some(self.eval(expr, func)?),
-                    None => None,
+                let value = match expr {
+                    Some(expr) => self.eval(expr, func)?,
+                    None => Val::Tuple(Vec::new()),
                 };
+                self.returned = Some(match self.returned.take() {
+                    Some(earlier) => join(earlier, value).unwrap_or(Val::Runtime),
+                    None => value,
+                });
                 Ok(Flow::Return)
             }
             Stmt::Block(stmts, _) => self.with_scope(|b| {
@@ -424,17 +465,9 @@ impl QirBuilder {
                     Some(else_branch) => self.with_scope(|b| b.lower_stmt(else_branch, func)),
                     None => Ok(Flow::Normal),
                 },
-                _ => {
-                    let mut branches: Vec<&Stmt> = vec![then_branch];
-                    if let Some(e) = else_branch {
-                        branches.push(e);
-                    }
-                    self.runtime_region(
-                        &branches,
-                        line,
-                        "an `if` whose condition depends on a measurement result",
-                    )?;
-                    Ok(Flow::Normal)
+                condition => {
+                    self.loc = SourceLoc::new(line, stmt.span().column);
+                    self.lower_measured_if(condition, then_branch, else_branch.as_deref(), func)
                 }
             },
             Stmt::While(cond, body, _) => loop {
@@ -445,12 +478,13 @@ impl QirBuilder {
                         match self.with_scope(|b| b.lower_stmt(body, func))? {
                             Flow::Break => return Ok(Flow::Normal),
                             Flow::Return => return Ok(Flow::Return),
+                            Flow::Undecided => return self.leave_undecided_loop(body, line),
                             Flow::Normal | Flow::Continue => {}
                         }
                     }
                     _ => {
                         self.runtime_region(
-                            &[body],
+                            body,
                             line,
                             "a `while` loop whose condition depends on a measurement result",
                         )?;
@@ -479,6 +513,7 @@ impl QirBuilder {
                     match flow {
                         Flow::Break => break,
                         Flow::Return => return Ok(Flow::Return),
+                        Flow::Undecided => return self.leave_undecided_loop(body, line),
                         Flow::Normal | Flow::Continue => {}
                     }
                     i = match i.checked_add(step) {
@@ -512,42 +547,164 @@ impl QirBuilder {
         Ok(())
     }
 
-    /// A region (branch or loop body) whose execution depends on run-time
-    /// data. It is accepted only if it contains no quantum operations; any
-    /// classical variable it assigns becomes run-time valued.
-    fn runtime_region(&mut self, stmts: &[&Stmt], line: usize, what: &str) -> Lower<()> {
-        if stmts.iter().any(|s| stmt_is_quantum(s)) {
+    /// Lower an `if` that is only decided when the circuit runs.
+    fn lower_measured_if(
+        &mut self,
+        condition: Val,
+        then_branch: &Stmt,
+        else_branch: Option<&Stmt>,
+        func: &mut QirFunction,
+    ) -> Lower<Flow> {
+        let loc = self.loc;
+        let scopes = self.scopes.clone();
+        let divergence = self.divergence.clone();
+        let then_arm = self.lower_arm(Some(then_branch), func)?;
+        self.scopes = scopes;
+        self.divergence = divergence;
+        let else_arm = self.lower_arm(else_branch, func)?;
+        self.loc = loc;
+
+        if then_arm.block.ops.is_empty() && else_arm.block.ops.is_empty() {
+            self.warn_classical_only(
+                loc.line,
+                "An `if` whose condition depends on a measurement result",
+            );
+        } else if let Val::Test(cbit, value) = condition {
+            self.emit(
+                func,
+                QirOp::If {
+                    cbit,
+                    value,
+                    then_block: Box::new(then_arm.block),
+                    else_block: Box::new(else_arm.block),
+                },
+            );
+        } else {
+            return self.fail(
+                loc.line,
+                "An `if` with quantum operations can only test one measured bit against 0 or 1. To test several bits, put one `if` inside another",
+            );
+        }
+
+        self.divergence = then_arm.divergence.or(else_arm.divergence);
+        let (then_flow, else_flow) = (then_arm.flow, else_arm.flow);
+        if (then_flow == Flow::Return) != (else_flow == Flow::Return) {
+            // Only the other branch reaches the code after the `if`.
+            self.divergence.get_or_insert(format!(
+                "the `if` at line {} may return. Put the operation in an `else` instead",
+                loc.line
+            ));
+            let (scopes, flow) = if then_flow == Flow::Return {
+                (else_arm.scopes, else_flow)
+            } else {
+                (then_arm.scopes, then_flow)
+            };
+            self.scopes = scopes;
+            return Ok(flow);
+        }
+        self.scopes = self.join_scopes(then_arm.scopes, else_arm.scopes, loc.line)?;
+        Ok(if then_flow == else_flow {
+            then_flow
+        } else {
+            Flow::Undecided
+        })
+    }
+
+    fn lower_arm(&mut self, branch: Option<&Stmt>, func: &mut QirFunction) -> Lower<Arm> {
+        let outer = func.current_block;
+        let inner = func.create_block();
+        func.switch_to_block(inner);
+        self.arm_depth += 1;
+        let flow = match branch {
+            Some(branch) => self.with_scope(|b| b.lower_stmt(branch, func))?,
+            None => Flow::Normal,
+        };
+        self.arm_depth -= 1;
+        func.switch_to_block(outer);
+        Ok(Arm {
+            block: func.blocks.remove(&inner).expect("created above"),
+            flow,
+            scopes: std::mem::take(&mut self.scopes),
+            divergence: self.divergence.take(),
+        })
+    }
+
+    /// The variables after an `if` that ended with either `a` or `b`.
+    fn join_scopes(&mut self, a: Scopes, mut b: Scopes, line: usize) -> Lower<Scopes> {
+        let mut joined = Vec::new();
+        for (a, b) in a.into_iter().zip(&mut b) {
+            let mut scope = HashMap::new();
+            for (name, value) in a {
+                let other = b.remove(&name).unwrap_or(Val::Runtime);
+                match join(value, other) {
+                    Some(value) => scope.insert(name, value),
+                    None => {
+                        return self.fail(
+                            line,
+                            format!(
+                                "Which qubit or measurement result '{}' holds after this `if` depends on a measurement; this is not supported by the OpenQASM 3 backend",
+                                name
+                            ),
+                        )
+                    }
+                };
+            }
+            joined.push(scope);
+        }
+        Ok(joined)
+    }
+
+    /// Leave a loop in which a measurement decides about a `break` or
+    /// `continue`: how often the rest of the body runs is not known.
+    fn leave_undecided_loop(&mut self, body: &Stmt, line: usize) -> Lower<Flow> {
+        self.runtime_region(
+            body,
+            line,
+            "a loop with a `break` or `continue` that depends on a measurement result",
+        )?;
+        Ok(Flow::Normal)
+    }
+
+    /// A loop body that runs a number of times that depends on run-time data.
+    /// It is accepted only if it contains no quantum operations; any classical
+    /// variable it assigns becomes run-time valued.
+    fn runtime_region(&mut self, body: &Stmt, line: usize, what: &str) -> Lower<()> {
+        if stmt_is_quantum(body) {
             return self.fail(
                 line,
                 format!(
-                    "Quantum operations inside {} are not supported by the OpenQASM 3 backend yet (classical feed-forward is planned)",
+                    "Quantum operations inside {} are not supported by the OpenQASM 3 backend",
                     what
                 ),
             );
         }
         let mut assigned = Vec::new();
-        let mut diverges = false;
-        for s in stmts {
-            collect_assigned(s, &mut assigned, &mut diverges);
-        }
+        let mut returns = false;
+        collect_assigned(body, &mut assigned, &mut returns);
         for name in assigned {
-            if let Some(slot) = self.lookup_mut(&name) {
-                if !matches!(slot, Val::Cbit(_)) {
-                    *slot = Val::Runtime;
-                }
+            match self.lookup_mut(&name) {
+                Some(slot) if !resources(slot).1.is_empty() => return self.fail(line, CBIT_VALUE),
+                Some(slot) => *slot = Val::Runtime,
+                None => {}
             }
         }
-        if diverges && self.divergence.is_none() {
-            self.divergence = Some(format!("{} that may exit early (line {})", what, line));
+        if returns {
+            self.returned = Some(Val::Runtime);
+            self.divergence
+                .get_or_insert(format!("the loop at line {} may return", line));
         }
+        self.warn_classical_only(line, &capitalize(what));
+        Ok(())
+    }
+
+    fn warn_classical_only(&mut self, line: usize, what: &str) {
         self.warn(
             line,
             format!(
                 "{} only affects classical values; it is not represented in the OpenQASM output",
-                capitalize(what)
+                what
             ),
         );
-        Ok(())
     }
 
     fn lower_let(
@@ -609,7 +766,13 @@ impl QirBuilder {
     /// argument, or inside a tuple or struct. This moves the qubits it holds.
     fn take(&mut self, expr: &Expr, func: &mut QirFunction) -> Lower<Val> {
         let value = self.eval(expr, func)?;
-        if is_place(expr) || matches!(expr, Expr::GateApply(..)) {
+        // A stored condition is about the result its bit holds now, so a later
+        // measurement has to go into another bit.
+        if let Val::Test(cbit, _) = value {
+            self.shared_cbits.insert(cbit);
+        }
+        // The value of a gate or an assignment is its operand or target.
+        if is_place(expr) || matches!(expr, Expr::GateApply(..) | Expr::BinaryOp(..)) {
             let (qubits, cbits) = resources(&value);
             self.shared_cbits.extend(cbits);
             if !qubits.is_empty() {
@@ -642,11 +805,13 @@ impl QirBuilder {
                 init_value: Some(0),
             },
         );
+        self.cbit_depth.insert(cbit, self.arm_depth);
         cbit
     }
 
     fn emit_measure(&mut self, qubit: QubitId, cbit: CbitId, func: &mut QirFunction) {
-        self.measured_cbits.insert(cbit);
+        let on_every_path = self.cbit_depth[&cbit] == self.arm_depth;
+        *self.measured_cbits.entry(cbit).or_default() |= on_every_path;
         self.emit(func, QirOp::Measure { qubit, cbit });
     }
 
@@ -687,6 +852,9 @@ impl QirBuilder {
             self.fold_binary(&arith, current, new_value, line)?
         };
 
+        if let Val::Test(cbit, _) = new_value {
+            self.shared_cbits.insert(cbit);
+        }
         match place.slot(self) {
             Some(slot) => {
                 *slot = widen_like(slot, new_value.clone());
@@ -723,15 +891,19 @@ impl QirBuilder {
             Val::Cbit(same) if same == slot => Ok(slot),
             // A result measured by the call on the right: nothing else uses it.
             Val::Cbit(new)
-                if new.0 >= first_new
-                    && self.measured_cbits.contains(&new)
+                if matches!(rhs, Expr::Call(..))
+                    && new.0 >= first_new
+                    && self.measured_cbits.contains_key(&new)
                     && !self.shared_cbits.contains(&new) =>
             {
-                if self.shared_cbits.contains(&slot) {
+                // On a path that did not measure `new` it is 0, but `slot`
+                // could still hold an older result.
+                if self.shared_cbits.contains(&slot) || !self.measured_cbits[&new] {
                     return Ok(new);
                 }
                 self.merged_cbits.insert(new, slot);
-                self.measured_cbits.insert(slot);
+                let on_every_path = self.cbit_depth[&slot] == self.arm_depth;
+                *self.measured_cbits.entry(slot).or_default() |= on_every_path;
                 Ok(slot)
             }
             _ => self.fail(line, CBIT_VALUE),
@@ -850,6 +1022,10 @@ impl QirBuilder {
                 | BinaryOp::DivAssign => self.lower_assign(lhs, op, rhs, line, func),
                 _ => {
                     let l = self.eval(lhs, func)?;
+                    // The right side may measure into the same bit again.
+                    if expr_is_quantum(rhs) {
+                        self.shared_cbits.extend(bit_of(&l));
+                    }
                     let r = self.eval(rhs, func)?;
                     self.fold_binary(op, l, r, line)
                 }
@@ -861,6 +1037,7 @@ impl QirBuilder {
                 },
                 (UnaryOp::Neg, Val::Float(f)) => Ok(Val::Float(-f)),
                 (UnaryOp::Not, Val::Bool(b)) => Ok(Val::Bool(!b)),
+                (UnaryOp::Not, Val::Test(cbit, value)) => Ok(Val::Test(cbit, !value)),
                 (_, Val::Runtime) | (_, Val::Cbit(_)) => Ok(Val::Runtime),
                 (op, _) => self.fail(line, format!("Unsupported unary operator {:?}", op)),
             },
@@ -923,9 +1100,9 @@ impl QirBuilder {
 
     fn fold_binary(&mut self, op: &BinaryOp, l: Val, r: Val, line: usize) -> Lower<Val> {
         use Val::*;
-        let is_runtime = |v: &Val| matches!(v, Runtime | Cbit(_));
+        let is_runtime = |v: &Val| matches!(v, Runtime | Cbit(_) | Test(..));
         if is_runtime(&l) || is_runtime(&r) {
-            return Ok(Runtime);
+            return self.fold_test(op, l, r, line);
         }
         let as_f = |v: &Val| match v {
             Int(i) => Some(*i as f64),
@@ -949,23 +1126,23 @@ impl QirBuilder {
                     _ => None,
                 }
             }
-            (BinaryOp::Eq | BinaryOp::Neq, _, _) => {
-                let eq = match (as_f(&l), as_f(&r)) {
-                    (Some(a), Some(b)) => a == b,
-                    _ => l == r,
-                };
-                Some(Bool(if *op == BinaryOp::Eq { eq } else { !eq }))
-            }
+            (BinaryOp::Eq | BinaryOp::Neq, _, _) => Some(match equal(&l, &r) {
+                Some(eq) => Bool(eq == (*op == BinaryOp::Eq)),
+                None => Runtime,
+            }),
             (BinaryOp::Lt | BinaryOp::Gt | BinaryOp::Le | BinaryOp::Ge, _, _) => {
-                match (as_f(&l), as_f(&r)) {
-                    (Some(a), Some(b)) => Some(Bool(match op {
-                        BinaryOp::Lt => a < b,
-                        BinaryOp::Gt => a > b,
-                        BinaryOp::Le => a <= b,
-                        _ => a >= b,
-                    })),
-                    _ => None,
-                }
+                let order = match (&l, &r) {
+                    (Int(a), Int(b)) => Some(a.cmp(b)),
+                    _ => as_f(&l).zip(as_f(&r)).and_then(|(a, b)| a.partial_cmp(&b)),
+                };
+                order.map(|order| {
+                    Bool(match op {
+                        BinaryOp::Lt => order.is_lt(),
+                        BinaryOp::Gt => order.is_gt(),
+                        BinaryOp::Le => order.is_le(),
+                        _ => order.is_ge(),
+                    })
+                })
             }
             (BinaryOp::And, Bool(a), Bool(b)) => Some(Bool(*a && *b)),
             (BinaryOp::Or, Bool(a), Bool(b)) => Some(Bool(*a || *b)),
@@ -982,6 +1159,27 @@ impl QirBuilder {
                 ),
             ),
         }
+    }
+
+    /// Fold an operation on run-time data. If it depends on a single classical
+    /// bit, working it out for both values of the bit gives the exact result.
+    fn fold_test(&mut self, op: &BinaryOp, l: Val, r: Val, line: usize) -> Lower<Val> {
+        let mut bits: Vec<CbitId> = [&l, &r].into_iter().filter_map(bit_of).collect();
+        bits.dedup();
+        if bits.len() != 1 || l == Val::Runtime || r == Val::Runtime {
+            return Ok(Val::Runtime);
+        }
+        let given = |v: &Val, bit: bool| match v {
+            Val::Cbit(_) => Val::Int(bit as i64),
+            Val::Test(_, value) => Val::Bool(bit == *value),
+            v => v.clone(),
+        };
+        let if_one = self.fold_binary(op, given(&l, true), given(&r, true), line)?;
+        let if_zero = self.fold_binary(op, given(&l, false), given(&r, false), line)?;
+        Ok(match (if_one, if_zero) {
+            (Val::Bool(one), Val::Bool(zero)) if one != zero => Val::Test(bits[0], one),
+            (one, zero) => join(one, zero).unwrap_or(Val::Runtime),
+        })
     }
 
     /// Evaluate an expression that must denote exactly one qubit.
@@ -1192,6 +1390,69 @@ fn resources(v: &Val) -> (HashSet<QubitId>, HashSet<CbitId>) {
     (qubits, cbits)
 }
 
+/// The value of something that is `a` or `b`, depending on a measurement.
+/// `None` if these are different qubits or classical bits.
+fn join(a: Val, b: Val) -> Option<Val> {
+    match (a, b) {
+        (a, b) if a == b => Some(a),
+        (moved @ Val::Moved(..), _) | (_, moved @ Val::Moved(..)) => Some(moved),
+        (Val::Array(a), Val::Array(b)) => join_all(a, b).map(Val::Array),
+        (Val::Tuple(a), Val::Tuple(b)) => join_all(a, b).map(Val::Tuple),
+        // Fields are in the order in which they were written.
+        (Val::Struct(a), b @ Val::Struct(_)) => a
+            .into_iter()
+            .map(|(name, value)| Some((name.clone(), join(value, member(&b, &name)?)?)))
+            .collect::<Option<_>>()
+            .map(Val::Struct),
+        (a, b) => {
+            let holds_none = |v: &Val| {
+                let (qubits, cbits) = resources(v);
+                qubits.is_empty() && cbits.is_empty() && find_moved(v).is_none()
+            };
+            (holds_none(&a) && holds_none(&b)).then_some(Val::Runtime)
+        }
+    }
+}
+
+fn join_all(a: Vec<Val>, b: Vec<Val>) -> Option<Vec<Val>> {
+    a.into_iter().zip(b).map(|(a, b)| join(a, b)).collect()
+}
+
+/// Whether two values are equal, or `None` if that depends on a measurement.
+fn equal(a: &Val, b: &Val) -> Option<bool> {
+    let pairs: Vec<(Val, Val)> = match (a, b) {
+        (Val::Runtime | Val::Cbit(_) | Val::Test(..), _)
+        | (_, Val::Runtime | Val::Cbit(_) | Val::Test(..)) => return None,
+        (Val::Int(i), Val::Float(f)) | (Val::Float(f), Val::Int(i)) => {
+            return Some(*i as f64 == *f);
+        }
+        (Val::Array(a), Val::Array(b)) | (Val::Tuple(a), Val::Tuple(b)) => {
+            a.iter().cloned().zip(b.iter().cloned()).collect()
+        }
+        (Val::Struct(fields), _) => fields
+            .iter()
+            .filter_map(|(name, value)| Some((value.clone(), member(b, name)?)))
+            .collect(),
+        _ => return Some(a == b),
+    };
+    let results: Vec<Option<bool>> = pairs.iter().map(|(a, b)| equal(a, b)).collect();
+    if results.contains(&Some(false)) {
+        Some(false)
+    } else if results.contains(&None) {
+        None
+    } else {
+        Some(true)
+    }
+}
+
+/// The classical bit that a value is, or tests.
+fn bit_of(v: &Val) -> Option<CbitId> {
+    match v {
+        Val::Cbit(cbit) | Val::Test(cbit, _) => Some(*cbit),
+        _ => None,
+    }
+}
+
 fn find_moved(v: &Val) -> Option<(QubitId, usize)> {
     match v {
         Val::Moved(qubit, line) => Some((*qubit, *line)),
@@ -1254,7 +1515,7 @@ fn describe(v: &Val) -> &'static str {
         Val::Array(_) => "an array",
         Val::Tuple(_) => "a tuple",
         Val::Struct(_) => "a struct",
-        Val::Runtime => "a run-time value",
+        Val::Test(..) | Val::Runtime => "a run-time value",
     }
 }
 
@@ -1298,9 +1559,8 @@ fn expr_is_quantum(expr: &Expr) -> bool {
     }
 }
 
-/// Collect variables assigned in a statement, and whether it can leave the
-/// enclosing region early (`return`/`break`/`continue`).
-fn collect_assigned(stmt: &Stmt, out: &mut Vec<String>, diverges: &mut bool) {
+/// Collect variables assigned in a loop body, and whether it can return.
+fn collect_assigned(stmt: &Stmt, out: &mut Vec<String>, returns: &mut bool) {
     fn in_expr(expr: &Expr, out: &mut Vec<String>) {
         if let Expr::BinaryOp(lhs, op, rhs, _) = expr {
             if matches!(
@@ -1329,19 +1589,17 @@ fn collect_assigned(stmt: &Stmt, out: &mut Vec<String>, diverges: &mut bool) {
             in_expr(e, out);
         }
         Stmt::Expr(e, _) | Stmt::Let(_, _, e, _, _) => in_expr(e, out),
-        Stmt::Block(stmts, _) => stmts
-            .iter()
-            .for_each(|s| collect_assigned(s, out, diverges)),
+        Stmt::Block(stmts, _) => stmts.iter().for_each(|s| collect_assigned(s, out, returns)),
         Stmt::If(_, t, e, _) | Stmt::QIf(_, t, e, _) => {
-            collect_assigned(t, out, diverges);
+            collect_assigned(t, out, returns);
             if let Some(e) = e {
-                collect_assigned(e, out, diverges);
+                collect_assigned(e, out, returns);
             }
         }
         Stmt::While(_, b, _)
         | Stmt::ForRange(_, _, _, _, b, _)
-        | Stmt::QForRange(_, _, _, _, b, _) => collect_assigned(b, out, diverges),
-        Stmt::Return(..) | Stmt::Break(_) | Stmt::Continue(_) => *diverges = true,
+        | Stmt::QForRange(_, _, _, _, b, _) => collect_assigned(b, out, returns),
+        Stmt::Return(..) => *returns = true,
         _ => {}
     }
 }

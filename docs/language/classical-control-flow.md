@@ -1,6 +1,6 @@
 # Classical control flow
 
-QCLang emits a flat list of OpenQASM 3 gate and measurement instructions, with no loops or branches. It **evaluates classical code at compile time** while it lowers `main` (`compiler/src/qir/builder.rs`), and emits only the resulting circuit.
+QCLang **evaluates classical code at compile time** while it lowers `main` (`compiler/src/qir/builder.rs`), and emits only the resulting circuit: OpenQASM 3 gates and measurements, plus an `if` where a measurement result decides what happens.
 
 ## What is evaluated
 
@@ -36,13 +36,31 @@ for i in range(0, 4) {
 
 ## Conditions that depend on measurements
 
-A measurement result is only known when the circuit runs. QCLang treats such values as *run-time* values:
+A measurement result is only known when the circuit runs. An `if` that tests one becomes a real `if` in the output:
+
+```rust
+let r: cbit = measure(q[0]);
+if (r == 1) {                  // if (c[0] == true) {
+    X(q[1]);                   //   x q[1];
+} else {                       // } else {
+    H(q[1]);                   //   h q[1];
+}                              // }
+```
+
+* The condition must come down to **one measured bit** being 0 or 1: `r == 1`, `r != 0`, `!(r == 1)`, or a `bool` variable set from one of these. To test several bits, put one `if` inside another.
+* A branch can contain anything that works outside it, including measurements, function calls and more `if`s.
+* A bit that was not measured yet is 0.
+* A qubit measured or moved in either branch cannot be used afterwards. See [Affine ownership](affine-ownership.md#5-branches-join-conservatively).
+* A classical variable that ends up with a different value in each branch becomes a *run-time* value.
+
+What can be done with run-time values is limited:
 
 | Situation | Result |
 |---|---|
-| Branch or loop on a run-time value whose body has **no quantum operations** (e.g. computing a return value) | Accepted with a warning: it does not appear in the QASM. Variables assigned inside become run-time values. |
-| Branch or loop on a run-time value whose body **has** quantum operations (feed-forward, e.g. teleportation corrections) | **Error**: not supported by the OpenQASM 3 backend yet |
-| A quantum operation after a run-time branch that may `return`/`break` | **Error**: the operation would be conditional |
+| An `if` or loop on a run-time value with **no quantum operations** inside (e.g. computing a return value) | Accepted with a warning: it does not appear in the output. |
+| Quantum operations in an `if` that tests several bits or a run-time variable | **Error** |
+| Quantum operations in a loop that a measurement controls, through its condition, `break` or `continue` | **Error** |
+| A quantum operation after an `if` on a measurement in which one branch returns | **Error**: it would run only for some results. Put it in the other branch. |
 | A run-time value used as a loop bound, index or angle | **Error**: must be a compile-time constant |
 
 ```rust
@@ -51,8 +69,6 @@ let b: cbit = measure(q[1]);
 if (a == b) { return 1; }      // warning only
 return 0;
 ```
-
-OpenQASM 3 can express feed-forward directly (`if (c[0] == true) { x q[1]; }`), but QCLang does not emit it yet. Supporting it is planned; see [NEXT_STEPS](../development/NEXT_STEPS.md).
 
 ## `qif` and `qfor`
 
@@ -81,6 +97,6 @@ fn main() -> int {
 * Arguments can be classical values, qubits, whole registers (`qreg[n]`), tuples or structs. Quantum arguments are moved; see [Affine ownership](affine-ownership.md).
 * `c[i] = read(q[i]);` stores a measurement made inside `read` in `c[i]`.
 * **Recursion is an error**, directly or through other functions, even if a condition would end it. Use a loop.
-* If a `return` depends on a measurement result, the returned value is only known at run time. Returning a qubit that way is an error.
+* A `return` can depend on a measurement result. If the branches return different values, the result is a run-time value. If they return different qubits, that is an error.
 * A function cannot have the name of a gate, in upper or lower case, or `measure`.
 * A program can make at most 100,000 calls, nested up to 64 deep.

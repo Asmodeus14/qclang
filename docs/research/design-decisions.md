@@ -4,7 +4,7 @@ Recorded decisions, their rationale, and the alternatives that were considered. 
 
 ## D1. Compile-time evaluation instead of IR-level classical control (2026-11)
 
-**Decision.** The IR builder interprets all classical code in `main` and emits a straight-line circuit. Branches on measurement results are rejected unless they contain no quantum operations.
+**Decision.** The IR builder interprets all classical code in `main` and emits a straight-line circuit. Branches on measurement results are rejected unless they contain no quantum operations. (Since extended: see D10 for `if` on a measurement result.)
 
 **Why.** OpenQASM 2.0 cannot express general classical control. The previous builder pretended to: it emitted both branches of every `if` and dropped loop bodies, which produced wrong circuits. Interpreting at compile time is simple and exact, and it gives the verifier and optimizer concrete qubits.
 
@@ -22,7 +22,7 @@ Recorded decisions, their rationale, and the alternatives that were considered. 
 
 ## D3. Reject rather than approximate (2026-11)
 
-**Decision.** Every construct the backend cannot lower faithfully produces an error that names the construct: user calls, `qif`, run-time-conditioned gates, non-constant angles.
+**Decision.** Every construct the backend cannot lower faithfully produces an error that names the construct: `qif`, gates in a loop that a measurement controls, non-constant angles.
 
 **Why.** A quantum compiler that silently emits a different circuit is worse than one that refuses. Users cannot easily inspect quantum output for correctness.
 
@@ -63,3 +63,11 @@ Simple and verifiable, but it loses user names. Named registers are next-steps i
 **Why.** OpenQASM 2.0 can only compare a whole classical register. OpenQASM 3 handles single bits and `else`, which measurement-dependent `if` needs. One output format also means one thing to test.
 
 **Consequence.** Output is checked and executed through `qiskit-qasm3-import`, which rejects subroutines and integer variables. Functions therefore have to be inlined, and classical integer code stays evaluated at compile time (D1).
+
+## D10. `if` on a measured bit holds its two branches (2026-12)
+
+**Decision.** `QirOp::If` contains both branches as blocks of its own, and tests one classical bit. The builder lowers both branches from the same state and joins the variables afterwards.
+
+**Why.** It maps one to one to OpenQASM 3, where control flow is nested, and the rest of the compiler keeps working on one ordered list. Joining after both branches makes the ownership rule exact, also for `q[i]`: consumed in either branch means gone.
+
+**Alternatives.** Separate blocks with `Branch` and `Phi`, which would have to be turned back into nested `if`s for output. Conditions on several bits by copying branches, which hides how large the output gets; nested `if`s in the source say the same thing.

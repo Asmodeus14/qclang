@@ -93,6 +93,26 @@ fn local_provider_honours_initial_state_and_rotations() {
     assert_eq!(r.counts.unwrap().get("0"), Some(&100));
 }
 
+/// `a` is 1, so only the marked gates run: `b` ends as 1 and `d` as 0. The
+/// qubit in the branch that does not run must not shift the later ones.
+fn measured_if_program() -> String {
+    main_with(
+        "qubit a = |1>; qubit b = |0>;
+         let r: cbit = measure(a);
+         if (r == 0) { qubit t = |1>; X(b); let u: cbit = measure(t); } else { X(b); }
+         qubit d = |1>;
+         if (r == 1) { X(d); }
+         let s: cbit = measure(b);
+         let t: cbit = measure(d);",
+    )
+}
+
+#[test]
+fn local_provider_runs_only_the_branch_that_applies() {
+    let r = run(&measured_if_program(), Provider::Local, 50);
+    assert_eq!(r.counts.unwrap().get("0101"), Some(&50));
+}
+
 #[test]
 fn program_without_measurements_cannot_be_sampled() {
     let res = Compiler::compile_with_stats(&main_with("qubit a = |0>; H(a);"), false).unwrap();
@@ -176,6 +196,12 @@ fn qiskit_sim_matches_local_provider() {
     assert_eq!(r.counts.unwrap().get("01"), Some(&100));
     let r = run(&bell_program(), Provider::QiskitSim, 1000);
     assert!(r.counts.unwrap().keys().all(|k| k == "00" || k == "11"));
+
+    // Qiskit's ideal sampler has no `if`; say what to use instead.
+    let res = Compiler::compile_with_stats(&measured_if_program(), false).unwrap();
+    let request = request(Provider::QiskitSim, 10);
+    let err = execution::execute(&res.qasm, &res.ir, &request).unwrap_err();
+    assert!(err.contains("--provider local"), "{}", err);
 }
 
 #[test]
@@ -202,4 +228,8 @@ fn ibm_fake_device_runs_transpiled_circuit() {
     let counts = r.counts.unwrap();
     let correlated = counts.get("00").unwrap_or(&0) + counts.get("11").unwrap_or(&0);
     assert!(correlated as f64 / 1000.0 > 0.8, "{:?}", counts);
+
+    let r = run(&measured_if_program(), Provider::IbmFake, 1000);
+    let right = *r.counts.unwrap().get("0101").unwrap_or(&0);
+    assert!(right > 700, "{} of 1000", right);
 }

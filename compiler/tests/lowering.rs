@@ -375,12 +375,306 @@ fn qif_is_rejected() {
     );
 }
 
+/// Measures `a` into `c` (bit 0), then runs `stmts` with `b` and `d` unused.
+fn after_measuring(stmts: &str) -> String {
+    main_with(&format!(
+        "qubit a = |0>; qubit b = |0>; qubit d = |0>; mut cbit c; H(a); c = measure(a); {}",
+        stmts
+    ))
+}
+
+/// The output of [`after_measuring`], without its first two instructions.
+fn measured(stmts: &str) -> String {
+    body(&ok(&after_measuring(stmts)))[2..].join(" ")
+}
+
 #[test]
-fn runtime_condition_with_quantum_ops_is_rejected() {
-    err(
-        &main_with("qubit a = |0>; qubit b = |0>; let r: cbit = measure(a); if (r == 1) { X(b); }"),
-        "not supported by the OpenQASM 3 backend",
+fn measured_if_becomes_an_openqasm_if() {
+    let qasm = ok(&after_measuring(
+        "if (c == 1) { X(b); if (c == 0) { Z(b); } } else { H(b); CNOT(b, d); }",
+    ));
+    assert!(
+        qasm.ends_with(
+            "
+if (c[0] == true) {
+  x q[1];
+  if (c[0] == false) {
+    z q[1];
+  }
+} else {
+  h q[1];
+  cx q[1], q[2];
+}
+"
+        ),
+        "{}",
+        qasm
     );
+}
+
+#[test]
+fn measured_conditions_reduce_to_one_test_of_one_bit() {
+    let one = "if (c[0] == true) { x q[1]; }";
+    let zero = "if (c[0] == false) { x q[1]; }";
+    for (condition, expected) in [
+        ("c == 1", one),
+        ("1 == c", one),
+        ("c != 0", one),
+        ("!(c == 0)", one),
+        ("c == 1 & c != 0", one),
+        ("(c == 1) == true", one),
+        ("c == 0", zero),
+        ("c != 1", zero),
+        ("!(c == 1) | false", zero),
+        // Decided at compile time, because a bit is 0 or 1.
+        ("c == c", "x q[1];"),
+        ("c == 0 | c == 1", "x q[1];"),
+        ("c == 2", ""),
+        ("c == 0 & c == 1", ""),
+    ] {
+        let got = measured(&format!("if ({}) {{ X(b); }}", condition));
+        assert_eq!(got, expected, "{}", condition);
+    }
+    // An empty first branch is left out.
+    assert_eq!(measured("if (c == 1) { } else { X(b); }"), zero);
+}
+
+#[test]
+fn a_condition_can_measure_or_come_from_a_function() {
+    assert_eq!(
+        measured("if (measure(b) == 1) { X(d); }"),
+        "c[1] = measure q[1]; if (c[1] == true) { x q[2]; }"
+    );
+    let program = after_measuring("if (is_one(c)) { X(b); }");
+    let qasm = ok(&format!(
+        "fn is_one(m: cbit) -> bool {{ return m == 1; }}\n{}",
+        program
+    ));
+    assert_eq!(body(&qasm)[2..].join(" "), "if (c[0] == true) { x q[1]; }");
+}
+
+#[test]
+fn a_stored_condition_keeps_the_result_it_was_made_from() {
+    // The second measurement must not overwrite the bit that `f` tests.
+    let expected = "c[1] = measure q[1]; if (c[0] == true) { x q[2]; }";
+    for stmts in [
+        "let f: bool = c == 1; c = measure(b); if (f) { X(d); }",
+        "let mut f: bool = false; f = c == 1; c = measure(b); if (f) { X(d); }",
+        "let r: cbit = c; c = measure(b); if (r == 1) { X(d); }",
+    ] {
+        assert_eq!(measured(stmts), expected, "{}", stmts);
+    }
+    // An assignment is also an expression; its value is the same bit.
+    assert_eq!(
+        body(&ok(&main_with(
+            "qreg q[3] = |000>; mut cbit c; let r: cbit = (c = measure(q[0])); c = measure(q[1]); if (r == 1) { X(q[2]); }"
+        ))),
+        [
+            "c[0] = measure q[0];",
+            "c[1] = measure q[1];",
+            "if (c[0] == true) {",
+            "x q[2];",
+            "}"
+        ]
+    );
+    // The two sides of `&` are different results of `c`.
+    err(
+        &after_measuring("if (c == 1 & (c = measure(b)) == 1) { X(d); }"),
+        "can only test one measured bit",
+    );
+}
+
+#[test]
+fn conditions_on_several_bits_need_nested_ifs() {
+    for condition in ["c == 1 & r == 1", "c == r", "f"] {
+        let stmts = format!(
+            "let r: cbit = measure(b); let mut f: bool = false; if (c == r) {{ f = true; }} if ({}) {{ X(d); }}",
+            condition
+        );
+        err(&after_measuring(&stmts), "put one `if` inside another");
+    }
+    assert_eq!(
+        measured("let r: cbit = measure(b); if (c == 1) { if (r == 1) { X(d); } }"),
+        "c[1] = measure q[1]; if (c[0] == true) { if (c[1] == true) { x q[2]; } }"
+    );
+}
+
+#[test]
+fn variables_are_joined_after_a_measured_if() {
+    // Both branches agree, so the value is still known.
+    assert_eq!(
+        measured(
+            "let mut x: float = 0.1; if (c == 1) { X(b); x = 0.2; } else { x = 0.2; } RX(x, d);"
+        ),
+        "if (c[0] == true) { x q[1]; } rx(0.2) q[2];"
+    );
+    err(
+        &after_measuring("let mut x: float = 0.1; if (c == 1) { x = 0.2; } RX(x, d);"),
+        "Rotation angle must be a compile-time",
+    );
+    // Both branches start from the same values.
+    assert_eq!(
+        measured("let mut n: int = 1; if (c == 1) { n = 2; RX(n, b); } else { RX(n, b); }"),
+        "if (c[0] == true) { rx(2) q[1]; } else { rx(1) q[1]; }"
+    );
+    // One branch would leave the result in another bit.
+    err(
+        &after_measuring("let old: cbit = c; if (old == 1) { c = measure(b); }"),
+        "'c' holds after this `if` depends on a measurement",
+    );
+}
+
+#[test]
+fn compound_values_are_compared_and_joined_by_content() {
+    let structs = |stmts: &str| {
+        let program = after_measuring(stmts);
+        format!("struct P {{ x: float, y: float }};\n{}", program)
+    };
+    // The order in which fields are written does not matter.
+    let one = "let mut p: P = P { x: 1.0, y: 2.0 };";
+    err(
+        &structs(&format!(
+            "{} if (c == 1) {{ p = P {{ y: 1.0, x: 2.0 }}; }} RX(p.x, b);",
+            one
+        )),
+        "Rotation angle must be a compile-time",
+    );
+    let same = format!(
+        "{} if (c == 1) {{ p = P {{ y: 2.0, x: 1.0 }}; }} RX(p.x, b); if (p == P {{ y: 2.0, x: 1.0 }}) {{ X(b); }}",
+        one
+    );
+    assert_eq!(body(&ok(&structs(&same)))[2..], ["rx(1) q[1];", "x q[1];"]);
+    // Regression: these compared which bits the tuples hold, not their values.
+    let tuples = "let r: cbit = measure(b); let t: (cbit, int) = (c, 1); let u: (cbit, int) = (r, N); if (t == u) { X(d); } else { Z(d); }";
+    err(
+        &after_measuring(&tuples.replace('N', "1")),
+        "can only test one measured bit",
+    );
+    assert_eq!(
+        measured(&tuples.replace('N', "2")),
+        "c[1] = measure q[1]; z q[2];"
+    );
+    assert_eq!(
+        measured("let t: (float, int) = (1, 1); let u: (int, int) = (1, 1); if (t == u) { X(b); }"),
+        "x q[1];"
+    );
+}
+
+#[test]
+fn large_ints_are_compared_exactly() {
+    // As floats these two are equal.
+    let (n, next) = ("9007199254740992", "9007199254740993");
+    for (condition, expected) in [("==", ""), ("!=", "x q[1];"), ("<", "x q[1];"), (">=", "")] {
+        let stmts = format!("if ({} {} {}) {{ X(b); }}", n, condition, next);
+        assert_eq!(measured(&stmts), expected, "{}", condition);
+    }
+}
+
+#[test]
+fn a_measurement_in_a_branch_uses_the_same_bit() {
+    assert_eq!(
+        measured("if (c == 1) { c = measure(b); } else { H(b); c = measure(b); } if (c == 1) { X(d); }"),
+        "if (c[0] == true) { c[0] = measure q[1]; } else { h q[1]; c[0] = measure q[1]; } if (c[0] == true) { x q[2]; }"
+    );
+}
+
+#[test]
+fn a_result_that_may_be_missing_does_not_keep_an_older_one() {
+    // `f` returns 0 if it does not measure, but `c` already holds a result.
+    let program = after_measuring("let r: cbit = measure(b); c = f(d, r);");
+    let qasm = ok(&format!(
+        "fn f(q: qubit, m: cbit) -> cbit {{ mut cbit s; if (m == 1) {{ s = measure(q); }} return s; }}\n{}",
+        program
+    ));
+    assert_eq!(
+        body(&qasm)[3..].join(" "),
+        "if (c[1] == true) { c[2] = measure q[2]; }"
+    );
+}
+
+#[test]
+fn functions_can_return_from_a_measured_if() {
+    let call = |function: &str| format!("{}\n{}", function, after_measuring("H(f(b, c));"));
+    let expected = "if (c[0] == true) { x q[1]; } h q[1];";
+    for function in [
+        "fn f(q: qubit, m: cbit) -> qubit { if (m == 1) { X(q); return q; } return q; }",
+        "fn f(q: qubit, m: cbit) -> qubit { if (m == 1) { X(q); return q; } else { return q; } }",
+    ] {
+        assert_eq!(body(&ok(&call(function)))[2..].join(" "), expected);
+    }
+    err(
+        &call("fn f(q: qubit, m: cbit) -> qubit { if (m == 1) { return q; } qubit z = |0>; return z; }"),
+        "would run only for some measurement results",
+    );
+    err(
+        &format!(
+            "fn pick(q: qubit, r: qubit, m: cbit) -> qubit {{ if (m == 1) {{ return q; }} return r; }}\n{}",
+            after_measuring("H(pick(b, d, c));")
+        ),
+        "Which qubit 'pick' returns depends on a measurement result",
+    );
+}
+
+#[test]
+fn a_measured_break_does_not_hide_the_code_after_the_loop() {
+    // Regression: the loop was lowered as if the `break` never happened, so
+    // the gate was silently left out of all three programs.
+    for (stmts, reason) in [
+        ("for i in range(0, 3) { if (c == 1) { break; } return 0; } X(b);", "the loop at line 2 may return"),
+        ("for i in range(0, 3) { if (c == 1) { continue; } return 0; } X(b);", "the loop at line 2 may return"),
+        (
+            "let mut n: int = 0; for i in range(0, 3) { if (c == 1) { break; } n = n + 1; } if (n == 3) { return 0; } X(b);",
+            "the `if` at line 2 may return",
+        ),
+    ] {
+        err(&after_measuring(stmts), reason);
+    }
+    // Without a `return`, the code after the loop always runs.
+    assert_eq!(
+        measured(
+            "let mut n: int = 0; for i in range(0, 3) { if (c == 1) { break; } n = n + 1; } X(b);"
+        ),
+        "x q[1];"
+    );
+    err(
+        &after_measuring("for i in range(0, 3) { X(b); if (c == 1) { break; } }"),
+        "Quantum operations inside a loop with a `break` or `continue`",
+    );
+    err(
+        &after_measuring("while (c == 1) { X(b); }"),
+        "Quantum operations inside a `while` loop",
+    );
+}
+
+#[test]
+fn a_cbit_cannot_be_set_under_a_measurement() {
+    // Regression: these assignments were ignored with only a warning.
+    for stmts in [
+        "if (c == 1) { c = 1; }",
+        "while (c == 1) { c = 1; }",
+        "mut cbit e[2]; while (c == 1) { e[0] = 1; }",
+    ] {
+        err(&after_measuring(stmts), "A cbit can only start as 0");
+    }
+}
+
+#[test]
+fn depth_counts_the_longer_branch() {
+    let depth = |stmts: &str| {
+        let src = after_measuring(stmts);
+        let stats = Compiler::compile_with_stats(&src, false).unwrap().stats;
+        (stats.gates, stats.depth)
+    };
+    assert_eq!(depth(""), (1, 2));
+    // `X(b)` has to wait for the measurement, although `b` is unused.
+    assert_eq!(depth("if (c == 1) { X(b); }"), (2, 3));
+    assert_eq!(depth("if (c == 1) { X(b); } else { H(b); Z(b); }"), (4, 4));
+    assert_eq!(
+        depth("if (c == 1) { X(b); } else { H(d); Z(d); } X(b);"),
+        (5, 4)
+    );
+    // The next measurement into the tested bit comes after the `if`.
+    assert_eq!(depth("if (c == 1) { X(b); } c = measure(d);"), (2, 4));
 }
 
 #[test]
@@ -410,7 +704,7 @@ fn runtime_value_cannot_drive_a_loop_bound() {
 fn quantum_op_after_runtime_early_return_is_rejected() {
     err(
         &main_with("qubit a = |0>; qubit b = |0>; let r: cbit = measure(a); if (r == 1) { return 1; } H(b);"),
-        "may exit early",
+        "would run only for some measurement results, because the `if` at line 2 may return",
     );
 }
 

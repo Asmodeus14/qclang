@@ -38,14 +38,15 @@ The builder walks `main` with a scoped environment of compile-time values (`int`
 * unrolls loops (100,000-iteration budget) and lowers only taken branches;
 * replaces each user function call with the function's body, using a new scope and new qubits (100,000 calls at most, nested up to 64 deep);
 * marks qubits as moved when they get another owner, so a later use through any index is an error;
-* rejects `qif` and quantum operations under run-time control;
+* lowers both branches of an `if` on a measured bit from the same starting state, then joins them: a qubit consumed in either branch is gone, and a classical value that differs becomes a *run-time* value;
+* rejects `qif` and quantum operations under any other run-time control;
 * emits warnings for classical-only code that depends on measurements.
 
 See [Classical control flow](../language/classical-control-flow.md).
 
 ## 6. Verification
 
-Checks block structure (terminators, nothing after a terminator) and linearity on the ordered op stream: allocation before use, no use after measurement, no double measurement, distinct operands, correct arity, and measurement targets that are allocated cbits.
+Checks block structure (terminators, nothing after a terminator) and linearity on the ordered op stream: allocation before use, no use after measurement, no double measurement, distinct operands, correct arity, and measurement targets that are allocated cbits. The branches of an `if` are checked separately; a qubit measured in either one counts as measured afterwards.
 
 ## 7. Optimization
 

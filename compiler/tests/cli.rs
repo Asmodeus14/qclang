@@ -201,16 +201,16 @@ fn check_fails_whenever_compile_does() {
             "fn main() -> int { qubit a = |0>; qubit b = |0>; qif (a) { X(b); } return 0; }",
         ),
         (
-            "measured_if",
-            "fn main() -> int { qubit a = |0>; qubit b = |0>; let r: cbit = measure(a); if (r == 1) { X(b); } return 0; }",
+            "measured_while",
+            "fn main() -> int { qubit a = |0>; qubit b = |0>; let r: cbit = measure(a); while (r == 1) { X(b); } return 0; }",
         ),
         (
             "bounds",
-            "fn main() -> int { qreg q[2]; for i in range(0, 3) { H(q[i]); } return 0; }",
+            "fn main() -> int { qreg q[2] = |00>; for i in range(0, 3) { H(q[i]); } return 0; }",
         ),
         (
             "measured_twice_in_loop",
-            "fn main() -> int { qreg q[2]; for i in range(0, 2) { let r: cbit = measure(q[0]); } return 0; }",
+            "fn main() -> int { qreg q[2] = |00>; let k: int = 0; for i in range(0, 2) { let r: cbit = measure(q[k]); } return 0; }",
         ),
     ];
     let errors = |o: &Output| -> Vec<String> {
@@ -228,6 +228,8 @@ fn check_fails_whenever_compile_does() {
         assert_eq!(compile.status.code(), Some(1), "{}", name);
         assert_eq!(check.status.code(), Some(1), "{}", name);
         assert!(!errors(&check).is_empty(), "{}", name);
+        // These programs must get past the parser to test anything.
+        assert!(!stderr(&check).contains("Syntax error"), "{}", name);
         assert_eq!(errors(&check), errors(&compile), "{}", name);
         assert!(!stdout(&check).contains("OK"), "{}", name);
     }

@@ -1,5 +1,6 @@
 // src/qir/operations.rs - COMPLETE FIXED VERSION
 use super::types::{BitState, BlockId, CbitId, QirValue, QubitId, TempId};
+use super::QirBlock;
 use crate::ast::{BinaryOp as AstBinaryOp, Gate as AstGate, UnaryOp as AstUnaryOp};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -155,6 +156,15 @@ pub enum QirOp {
     },
 
     // Control flow
+    /// Run `then_block` if the classical bit equals `value` when the circuit
+    /// gets here, otherwise `else_block`. The two blocks belong to this op:
+    /// they are not in `QirFunction::blocks` and have no terminator.
+    If {
+        cbit: CbitId,
+        value: bool,
+        then_block: Box<QirBlock>,
+        else_block: Box<QirBlock>,
+    },
     Jump {
         target: BlockId,
     },

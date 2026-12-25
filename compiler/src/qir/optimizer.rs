@@ -1,12 +1,13 @@
 // src/qir/optimizer.rs - semantics-preserving circuit optimizations
 //
-// Both passes work on the straight-line op list produced by `QirBuilder`.
+// Both passes work on the op list produced by `QirBuilder`, and on the two
+// lists inside each `If`. An `If` left with nothing to do is removed.
 //
 // * Gate cancellation removes a pair of *adjacent* operations that are
 //   mutually inverse and act on exactly the same operands (H·H, X·X, CNOT·CNOT,
 //   S·S†, ...). Adjacent means nothing at all sits between them in the op list,
 //   so the pair is the identity and removing it preserves the full quantum
-//   state. After a removal the newly adjacent pair is re-checked, so nested
+//   state. An `If` in between stops them from being adjacent. After a removal the newly adjacent pair is re-checked, so nested
 //   patterns such as H X X H collapse completely.
 //
 // * Dead-qubit elimination removes gates on qubits that can never influence a
@@ -42,14 +43,17 @@ impl QirOptimizer {
     /// dead, and removing dead gates may make two gates adjacent.
     pub fn optimize_function(&self, func: &mut QirFunction) {
         loop {
-            let before: usize = func.blocks.values().map(|b| b.ops.len()).sum();
+            let before: usize = func.blocks.values().map(|b| b.all_ops().len()).sum();
             if self.enable_gate_cancellation {
                 self.gate_cancellation(func);
             }
             if self.enable_dead_qubit_elimination {
                 self.dead_qubit_elimination(func);
             }
-            let after: usize = func.blocks.values().map(|b| b.ops.len()).sum();
+            for block in func.blocks.values_mut() {
+                remove_empty_ifs(block);
+            }
+            let after: usize = func.blocks.values().map(|b| b.all_ops().len()).sum();
             if after == before {
                 break;
             }
@@ -59,7 +63,7 @@ impl QirOptimizer {
     fn dead_qubit_elimination(&self, func: &mut QirFunction) {
         let mut live: HashSet<QubitId> = HashSet::new();
         for block in func.blocks.values() {
-            for op in &block.ops {
+            for op in block.all_ops() {
                 if let QirOp::Measure { qubit, .. } = op {
                     live.insert(*qubit);
                 }
@@ -77,7 +81,7 @@ impl QirOptimizer {
         while changed {
             changed = false;
             for block in func.blocks.values() {
-                for op in &block.ops {
+                for op in block.all_ops() {
                     if let QirOp::ApplyGate { args, .. } = op {
                         let qubits = qubits_of(args);
                         if qubits.iter().any(|q| live.contains(q)) {
@@ -91,43 +95,73 @@ impl QirOptimizer {
         }
 
         for block in func.blocks.values_mut() {
-            block.retain_ops(|op| match op {
-                QirOp::ApplyGate { args, .. } => {
-                    let qubits = qubits_of(args);
-                    qubits.is_empty() || qubits.iter().any(|q| live.contains(q))
-                }
-                QirOp::Reset { qubit } => live.contains(qubit),
-                // Allocations are kept so that register indices stay stable.
-                _ => true,
-            });
+            remove_dead_ops(block, &live);
         }
     }
 
     fn gate_cancellation(&self, func: &mut QirFunction) {
         for block in func.blocks.values_mut() {
-            let mut i = 0;
-            while i + 1 < block.ops.len() {
-                let cancels = match (&block.ops[i], &block.ops[i + 1]) {
-                    (
-                        QirOp::ApplyGate {
-                            gate: g1, args: a1, ..
-                        },
-                        QirOp::ApplyGate {
-                            gate: g2, args: a2, ..
-                        },
-                    ) => a1 == a2 && gates_cancel(g1, g2),
-                    _ => false,
-                };
-                if cancels {
-                    block.remove_ops(i..i + 2);
-                    // Re-examine the pair that has just become adjacent.
-                    i = i.saturating_sub(1);
-                } else {
-                    i += 1;
-                }
-            }
+            cancel_gates(block);
         }
     }
+}
+
+/// The two blocks of every `If` in `block`.
+fn inner_blocks(block: &mut QirBlock) -> impl Iterator<Item = &mut QirBlock> {
+    block.ops.iter_mut().flat_map(|op| match op {
+        QirOp::If {
+            then_block,
+            else_block,
+            ..
+        } => vec![then_block.as_mut(), else_block.as_mut()],
+        _ => Vec::new(),
+    })
+}
+
+fn cancel_gates(block: &mut QirBlock) {
+    inner_blocks(block).for_each(cancel_gates);
+    let mut i = 0;
+    while i + 1 < block.ops.len() {
+        let cancels = match (&block.ops[i], &block.ops[i + 1]) {
+            (
+                QirOp::ApplyGate {
+                    gate: g1, args: a1, ..
+                },
+                QirOp::ApplyGate {
+                    gate: g2, args: a2, ..
+                },
+            ) => a1 == a2 && gates_cancel(g1, g2),
+            _ => false,
+        };
+        if cancels {
+            block.remove_ops(i..i + 2);
+            // Re-examine the pair that has just become adjacent.
+            i = i.saturating_sub(1);
+        } else {
+            i += 1;
+        }
+    }
+}
+
+fn remove_dead_ops(block: &mut QirBlock, live: &HashSet<QubitId>) {
+    inner_blocks(block).for_each(|b| remove_dead_ops(b, live));
+    block.retain_ops(|op| match op {
+        QirOp::ApplyGate { args, .. } => {
+            let qubits = qubits_of(args);
+            qubits.is_empty() || qubits.iter().any(|q| live.contains(q))
+        }
+        QirOp::Reset { qubit } => live.contains(qubit),
+        // Allocations are kept so that register indices stay stable.
+        _ => true,
+    });
+}
+
+fn remove_empty_ifs(block: &mut QirBlock) {
+    inner_blocks(block).for_each(remove_empty_ifs);
+    block.retain_ops(|op| {
+        !matches!(op, QirOp::If { then_block, else_block, .. }
+            if then_block.ops.is_empty() && else_block.ops.is_empty())
+    });
 }
 
 fn qubits_of(args: &[QirValue]) -> Vec<QubitId> {

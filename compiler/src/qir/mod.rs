@@ -89,7 +89,7 @@ impl QirModule {
         self.functions
             .iter()
             .flat_map(|f| f.blocks.values())
-            .flat_map(|b| b.ops.iter())
+            .flat_map(|b| b.all_ops())
     }
 
     /// Number of qubits allocated by the module.
@@ -143,13 +143,7 @@ fn {}() {{
 ",
                     id
                 ));
-                for op in &func.blocks[&id].ops {
-                    out.push_str(&format!(
-                        "    {}
-",
-                        format_op(op)
-                    ));
-                }
+                format_block(&func.blocks[&id], "    ", &mut out);
             }
             out.push_str(
                 "}
@@ -175,6 +169,29 @@ fn format_value(value: &QirValue) -> String {
             "[{}]",
             vs.iter().map(format_value).collect::<Vec<_>>().join(", ")
         ),
+    }
+}
+
+fn format_block(block: &QirBlock, indent: &str, out: &mut String) {
+    for op in &block.ops {
+        if let QirOp::If {
+            cbit,
+            value,
+            then_block,
+            else_block,
+        } = op
+        {
+            let inner = format!("{}  ", indent);
+            out.push_str(&format!("{}if {} == {} {{\n", indent, cbit, value));
+            format_block(then_block, &inner, out);
+            if !else_block.ops.is_empty() {
+                out.push_str(&format!("{}}} else {{\n", indent));
+                format_block(else_block, &inner, out);
+            }
+            out.push_str(&format!("{}}}\n", indent));
+        } else {
+            out.push_str(&format!("{}{}\n", indent, format_op(op)));
+        }
     }
 }
 
@@ -228,18 +245,7 @@ impl QirFunction {
         let entry_block = BlockId::new(0);
         let mut blocks = HashMap::new();
 
-        blocks.insert(
-            entry_block,
-            QirBlock {
-                id: entry_block,
-                ops: Vec::new(),
-                locs: Vec::new(),
-                predecessors: Vec::new(),
-                successors: Vec::new(),
-                live_qubits: HashSet::new(),
-                live_cbits: HashSet::new(),
-            },
-        );
+        blocks.insert(entry_block, QirBlock::new(entry_block));
 
         Self {
             name: name.to_string(),
@@ -260,18 +266,7 @@ impl QirFunction {
         let id = BlockId::new(self.next_block_id);
         self.next_block_id += 1;
 
-        self.blocks.insert(
-            id,
-            QirBlock {
-                id,
-                ops: Vec::new(),
-                locs: Vec::new(),
-                predecessors: Vec::new(),
-                successors: Vec::new(),
-                live_qubits: HashSet::new(),
-                live_cbits: HashSet::new(),
-            },
-        );
+        self.blocks.insert(id, QirBlock::new(id));
 
         id
     }
@@ -368,6 +363,36 @@ impl QirFunction {
 }
 
 impl QirBlock {
+    pub fn new(id: BlockId) -> Self {
+        Self {
+            id,
+            ops: Vec::new(),
+            locs: Vec::new(),
+            predecessors: Vec::new(),
+            successors: Vec::new(),
+            live_qubits: HashSet::new(),
+            live_cbits: HashSet::new(),
+        }
+    }
+
+    /// Every op in this block, including the ops inside each `If`.
+    pub fn all_ops(&self) -> Vec<&QirOp> {
+        let mut out = Vec::new();
+        for op in &self.ops {
+            out.push(op);
+            if let QirOp::If {
+                then_block,
+                else_block,
+                ..
+            } = op
+            {
+                out.extend(then_block.all_ops());
+                out.extend(else_block.all_ops());
+            }
+        }
+        out
+    }
+
     pub fn add_op(&mut self, op: QirOp) {
         self.add_op_at(op, None);
     }

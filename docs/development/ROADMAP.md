@@ -60,7 +60,7 @@ This roadmap starts from the state described in [FINAL_REPORT.md](FINAL_REPORT.m
 * **Acceptance:** `tests/structs.qc` compiles (with its expect-error header removed); recursion gives a clear error; ownership tests cover pass-and-return.
 * **Complexity:** M. **Tests:** lowering, affine, golden.
 
-### ST-3 Classical feed-forward via OpenQASM 3 `if`
+### ST-3 Classical feed-forward via OpenQASM 3 `if` (done)
 * **Objective:** support `if (r == 1) { X(q); }` where `r` is a measurement result.
 * **Technical:** OpenQASM 3 conditions blocks on single bits: `if (c[0] == true) { ... } else { ... }`. Lower a branch on a measured `cbit` to such a block, and reject conditions that cannot be expressed with an error. Extend the verifier and the test simulator to model conditional gates.
 * **Dependencies:** none. **Affected:** builder (runtime-region handling), IR (`ConditionalGate` op), verifier, emitter, simulator, `tests/common/statevector.rs`.
@@ -95,7 +95,7 @@ This roadmap starts from the state described in [FINAL_REPORT.md](FINAL_REPORT.m
 * **Acceptance:** numbers match Qiskit's `count_ops`/`depth` on all goldens.
 
 ### MT-3 OpenQASM 3 backend (Phase D) — **implemented (2026-12)**
-* Delivered as the only backend: the emitter was switched to OpenQASM 3 and OpenQASM 2 was dropped. `if` on bits is ST-3.
+* Delivered as the only backend: the emitter was switched to OpenQASM 3 and OpenQASM 2 was dropped. `if` on bits followed in ST-3.
 
 Original plan:
 * **Why:** OpenQASM 3 (current release 3.1) expresses mid-circuit measurement feedback, loops and subroutines natively, which are exactly the constructs QCLang currently rejects.

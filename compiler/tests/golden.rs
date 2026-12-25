@@ -94,7 +94,7 @@ fn golden_qasm_uses_only_declared_registers_and_stdgates() {
             assert_eq!(lines.next(), Some("include \"stdgates.inc\";"));
             let (mut nq, mut nc) = (0usize, 0usize);
             for line in lines {
-                let line = line.trim_end_matches(';');
+                let line = line.trim().trim_end_matches(';');
                 if let Some(n) = line.strip_prefix("qubit[") {
                     nq = n.trim_end_matches("] q").parse().unwrap();
                     continue;
@@ -111,6 +111,16 @@ fn golden_qasm_uses_only_declared_registers_and_stdgates() {
                         .parse()
                         .unwrap()
                 };
+                if line == "}" || line == "} else {" {
+                    continue;
+                }
+                if let Some(condition) = line.strip_prefix("if (") {
+                    let (bit, value) = condition.split_once(" == ").unwrap();
+                    assert!(idx(bit) < nc, "{}: {}", qc.display(), line);
+                    // The only comparison of a bit that Qiskit can read.
+                    assert!(value == "true) {" || value == "false) {", "{}", line);
+                    continue;
+                }
                 if let Some((c, q)) = line.split_once(" = measure ") {
                     assert!(idx(q) < nq && idx(c) < nc, "{}: {}", qc.display(), line);
                     continue;

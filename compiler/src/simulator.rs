@@ -3,7 +3,7 @@
 // Executes the `main` function of a QIR module on a dense statevector
 // (2^n amplitudes, so practical only for small n). Measurements sample
 // outcomes with `rand` and collapse the state. Used by `qclang run --simulate`.
-use crate::qir::{BitState, QirGate, QirModule, QirOp, QirValue};
+use crate::qir::{BitState, QirBlock, QirGate, QirModule, QirOp, QirValue};
 use num_complex::Complex;
 use rand::Rng;
 use std::f64::consts::{PI, SQRT_2};
@@ -27,7 +27,7 @@ pub fn sample(
         .functions
         .iter()
         .flat_map(|f| f.blocks.values())
-        .flat_map(|b| b.ops.iter())
+        .flat_map(|b| b.all_ops())
         .filter_map(|op| match op {
             QirOp::AllocCbit { cbit, .. } => Some(cbit.0 + 1),
             _ => None,
@@ -63,86 +63,62 @@ impl Simulator {
     }
 
     pub fn execute(&mut self, module: &QirModule) -> Result<String, String> {
-        let mut output = String::new();
-        output.push_str("Simulation Log:\n");
-
-        if let Some(func) = module.functions.iter().find(|f| f.name == "main") {
-            // FIX: Use Control Flow Graph traversal
-            let mut current_block_id = func.entry_block;
-            let mut steps = 0;
-            const MAX_STEPS: usize = 10000; // Guard against infinite loops
-
-            loop {
-                if steps > MAX_STEPS {
-                    return Err(
-                        "Simulation exceeded max steps (infinite loop detection)".to_string()
-                    );
-                }
-                steps += 1;
-
-                let block = func
-                    .blocks
-                    .get(&current_block_id)
-                    .ok_or_else(|| format!("Invalid block ID: {:?}", current_block_id))?;
-
-                let mut jumped = false;
-
-                for op in &block.ops {
-                    match op {
-                        QirOp::AllocQubit { init_state, .. } => {
-                            self.allocate_qubit();
-                            if let Some(BitState::One) = init_state {
-                                self.apply_x(self.num_qubits - 1);
-                            }
-                        }
-                        QirOp::ApplyGate { gate, args, .. } => {
-                            // FIX: Correct borrowing for arguments
-                            self.apply_gate(gate, args)?;
-                        }
-                        QirOp::Measure { qubit, cbit } => {
-                            let result = self.measure(qubit.0);
-                            if cbit.0 >= self.cbits.len() {
-                                self.cbits.resize(cbit.0 + 1, 0);
-                            }
-                            self.cbits[cbit.0] = result;
-                            output.push_str(&format!("  MEASURE q[{}] -> {}\n", qubit.0, result));
-                        }
-                        // --- Control Flow Handling ---
-                        QirOp::Jump { target } => {
-                            current_block_id = *target;
-                            jumped = true;
-                            break; // Stop processing this block, move to next
-                        }
-                        QirOp::Branch {
-                            cond: _,
-                            then_block,
-                            else_block: _,
-                        } => {
-                            // Simplified: Always take 'then' branch for now (ignoring condition)
-                            // In a full implementation, you'd check the 'cond' variable value
-                            current_block_id = *then_block;
-                            jumped = true;
-                            break;
-                        }
-                        QirOp::Return { .. } => {
-                            output.push_str("End of Simulation.\n");
-                            return Ok(output);
-                        }
-                        _ => {}
-                    }
-                }
-
-                // Implicit return if block ends with no jump
-                if !jumped {
-                    break;
-                }
-            }
-        } else {
-            return Err("No 'main' function found.".to_string());
-        }
-
+        let func = module
+            .functions
+            .iter()
+            .find(|f| f.name == "main")
+            .ok_or_else(|| "No 'main' function found.".to_string())?;
+        let mut output = String::from("Simulation Log:\n");
+        self.run_block(&func.blocks[&func.entry_block], &mut output)?;
         output.push_str("End of Simulation.\n");
         Ok(output)
+    }
+
+    fn run_block(&mut self, block: &QirBlock, output: &mut String) -> Result<(), String> {
+        for op in &block.ops {
+            match op {
+                QirOp::AllocQubit { qubit, init_state } => {
+                    // Qubits allocated in an `if` block that did not run are
+                    // missing so far; they stay |0>.
+                    while self.num_qubits <= qubit.0 {
+                        self.allocate_qubit();
+                    }
+                    if let Some(BitState::One) = init_state {
+                        self.apply_x(qubit.0);
+                    }
+                }
+                QirOp::ApplyGate { gate, args, .. } => self.apply_gate(gate, args)?,
+                QirOp::Measure { qubit, cbit } => {
+                    let result = self.measure(qubit.0);
+                    if cbit.0 >= self.cbits.len() {
+                        self.cbits.resize(cbit.0 + 1, 0);
+                    }
+                    self.cbits[cbit.0] = result;
+                    output.push_str(&format!("  MEASURE q[{}] -> {}\n", qubit.0, result));
+                }
+                QirOp::If {
+                    cbit,
+                    value,
+                    then_block,
+                    else_block,
+                } => {
+                    // A bit that was never measured is 0.
+                    let bit = self.cbits.get(cbit.0) == Some(&1);
+                    self.run_block(
+                        if bit == *value {
+                            then_block
+                        } else {
+                            else_block
+                        },
+                        output,
+                    )?;
+                }
+                QirOp::AllocCbit { .. } | QirOp::Comment(_) => {}
+                QirOp::Return { .. } => break,
+                other => return Err(format!("Simulator doesn't support {:?} yet", other)),
+            }
+        }
+        Ok(())
     }
 
     fn allocate_qubit(&mut self) {

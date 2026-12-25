@@ -81,14 +81,15 @@ CNOT(a, b);         // error: Use of moved quantum value 'a'
 CNOT(a, a);         // error: Qubit 'a' is passed more than once to gate CNOT
 ```
 
-**Quantum operation depending on a measurement**
+**Qubit measured in only one branch**
 
 ```rust
 let ra: cbit = measure(a);
-if (ra == 1) { X(b); }   // error: not supported by the OpenQASM 3 backend yet
+if (ra == 1) { let rb: cbit = measure(b); }
+X(b);               // error: Qubit 'b' may have been measured
 ```
 
-The last one is a *backend* limitation, not a type error. Classical feed-forward is on the [roadmap](../development/NEXT_STEPS.md).
+An `if` on a measurement result is fine by itself: `if (ra == 1) { X(b); }` becomes `if (c[0] == true) { x q[1]; }`. See [Classical control flow](../language/classical-control-flow.md).
 
 ![Affine errors from the real compiler](../assets/cli-affine-error.svg)
 

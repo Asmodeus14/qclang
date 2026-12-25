@@ -63,7 +63,7 @@ if (flag) { let r: cbit = measure(q); }
 X(q);                  // error: Qubit 'q' may have been measured (in a branch at line …)
 ```
 
-The checker does not evaluate conditions. This holds even when `flag` is a compile-time constant.
+The checker does not evaluate conditions. This holds even when `flag` is a compile-time constant. The same rule applies to an `if` on a measurement result, where the circuit really can take either path.
 
 A branch that returns never reaches the code after it, so what it consumed does not count there:
 

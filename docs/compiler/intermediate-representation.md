@@ -10,7 +10,7 @@ QirFunction { name, return_type, entry_block, blocks: {BlockId -> QirBlock} }
 QirBlock { ops: [QirOp], locs: [Option<SourceLoc>], ... }   // locs[i] = source line:column of ops[i]
 ```
 
-After lowering, a module contains exactly **one function (`main`) with one block**. All classical computation has already been evaluated (see [Classical control flow](../language/classical-control-flow.md)).
+After lowering, a module contains exactly **one function (`main`) with one block**. An `If` operation holds two more blocks of its own. All classical computation has already been evaluated (see [Classical control flow](../language/classical-control-flow.md)).
 
 ## Operations actually produced
 
@@ -20,11 +20,12 @@ After lowering, a module contains exactly **one function (`main`) with one block
 | `AllocCbit { cbit, .. }` | `c0 = alloc_cbit` | fresh classical bit (0) |
 | `ApplyGate { gate, args, .. }` | `apply cnot q0, q1` | gate on concrete qubits (`args` are `QirValue::Qubit`) |
 | `Measure { qubit, cbit }` | `c0 = measure q0` | Z-basis measurement |
+| `If { cbit, value, then_block, else_block }` | `if c0 == true { ... } else { ... }` | run one of two blocks, depending on a measured bit |
 | `Return { .. }` | `ret` | block terminator |
 
 Gates: `H X Y Z S Sdg T Tdg RX(θ) RY(θ) RZ(θ) U3 CNOT SWAP Toffoli`. The front end currently produces `H X Y Z S T RX RY RZ CNOT SWAP`.
 
-`QirOp` also defines classical, memory, struct, array and control-flow operations (`BinaryOp`, `Load`, `Phi`, `Branch`, …). **The builder does not produce them**, the verifier rejects them, and the emitter cannot express them. They are vocabulary reserved for a future IR with run-time classical control. See the IR evolution phase in the [roadmap](../development/ROADMAP.md).
+`QirOp` also defines classical, memory, struct, array and control-flow operations (`BinaryOp`, `Load`, `Phi`, `Branch`, …). **The builder does not produce them**, the verifier rejects them, and the emitter cannot express them. They are left over from an earlier design; see task 2 in [NEXT_STEPS](../development/NEXT_STEPS.md).
 
 ## Source locations
 

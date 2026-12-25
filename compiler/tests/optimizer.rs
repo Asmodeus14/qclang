@@ -42,6 +42,48 @@ fn non_adjacent_pairs_are_not_cancelled() {
     assert_eq!(body(&compile_opt(&src).unwrap()).len(), 5);
 }
 
+/// Compile with `-O` a program that first measures `a` into bit 0.
+fn optimized_if(stmts: &str) -> String {
+    let src = main_with(&format!(
+        "qubit a = |0>; qubit b = |0>; H(a); let r: cbit = measure(a); {}",
+        stmts
+    ));
+    body(&compile_opt(&src).unwrap())[2..].join(" ")
+}
+
+#[test]
+fn gates_cancel_inside_a_branch_but_not_across_an_if() {
+    let end = "let s: cbit = measure(b);";
+    assert_eq!(
+        optimized_if(&format!(
+            "if (r == 1) {{ X(b); H(b); H(b); }} else {{ Z(b); Z(b); }} {}",
+            end
+        )),
+        "if (c[0] == true) { x q[1]; } c[1] = measure q[1];"
+    );
+    assert_eq!(
+        optimized_if(&format!("H(b); if (r == 1) {{ X(b); }} H(b); {}", end)),
+        "h q[1]; if (c[0] == true) { x q[1]; } h q[1]; c[1] = measure q[1];"
+    );
+    // The two `H` meet once the empty `if` is gone.
+    assert_eq!(
+        optimized_if(&format!(
+            "H(b); if (r == 1) {{ X(b); X(b); }} H(b); {}",
+            end
+        )),
+        "c[1] = measure q[1];"
+    );
+}
+
+#[test]
+fn a_qubit_measured_only_in_a_branch_is_live() {
+    assert_eq!(
+        optimized_if("H(b); if (r == 1) { let s: cbit = measure(b); }"),
+        "h q[1]; if (c[0] == true) { c[1] = measure q[1]; }"
+    );
+    assert_eq!(optimized_if("H(b); if (r == 1) { X(b); }"), "");
+}
+
 #[test]
 fn measurements_are_never_removed() {
     let src = main_with("qreg q[3] = |000>; for i in range(0, 3) { let r: cbit = measure(q[i]); }");

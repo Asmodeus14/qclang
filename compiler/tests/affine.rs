@@ -242,6 +242,39 @@ fn branches_start_from_the_same_state() {
 // --- loops ------------------------------------------------------------------
 
 #[test]
+fn consumed_in_either_branch_of_a_measured_if_counts() {
+    let program = |consume: &str, index: &str| {
+        format!(
+            "fn keep(q: qubit) -> () {{ return; }}\n{}",
+            main_with(&format!(
+                "qreg q[3] = |000>; let i: int = 1; let r: cbit = measure(q[0]); {} H(q[{}]);",
+                consume, index
+            ))
+        )
+    };
+    // A computed index is followed during lowering, a literal one before it.
+    for index in ["1", "i"] {
+        for (operation, error) in [
+            ("let s: cbit = measure(Q);", "measured"),
+            ("keep(Q);", "Use of moved quantum value"),
+        ] {
+            let operation = operation.replace('Q', &format!("q[{}]", index));
+            for consume in [
+                format!("if (r == 1) {{ {} }}", operation),
+                format!("if (r == 1) {{ X(q[2]); }} else {{ {} }}", operation),
+                format!("if (r == 1) {{ {0} }} else {{ {0} }}", operation),
+                format!("if (r == 1) {{ if (r == 0) {{ {} }} }}", operation),
+            ] {
+                err(&program(&consume, index), error);
+            }
+        }
+    }
+    // Each branch can consume the same qubit, and other qubits stay usable.
+    let both = "if (r == 1) { keep(q[i]); } else { keep(q[i]); }";
+    ok(&program(both, "2"));
+}
+
+#[test]
 fn consuming_an_outer_qubit_in_a_loop_is_rejected() {
     err(
         &main_with("qubit q = |0>; for i in range(0, 2) { let r: cbit = measure(q); }"),

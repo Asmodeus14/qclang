@@ -146,6 +146,14 @@ pub fn flatten(module: &QirModule) -> Result<Flattened, String> {
                         cbit: cbit.0,
                     });
                 }
+                // The gates inside run only for some measurement results, which a flat list of
+                // steps cannot show. Leaving them out would draw a different program.
+                QirOp::If { .. } => {
+                    return Err(
+                        "a circuit with an `if` on a measurement result cannot be drawn as one list of gates yet"
+                            .to_string(),
+                    )
+                }
                 QirOp::Reset { .. } => out.reset = true,
                 QirOp::Jump { target } => {
                     block_id = *target;
@@ -266,6 +274,14 @@ fn main() -> int {
     return 0;
 }
 "#;
+
+    /// Drawing the gates of an `if` as if they always run would show a different program.
+    #[test]
+    fn a_measured_if_is_refused_rather_than_drawn_wrong() {
+        let src = "fn main() -> int { qubit a = |0>; qubit b = |0>; let r: cbit = measure(a); if (r == 1) { X(b); } return 0; }";
+        let res = Compiler::compile_with_stats(src, false).expect("the fixture must compile");
+        assert!(flatten(&res.ir).unwrap_err().contains("cannot be drawn"));
+    }
 
     /// The whole point: the picture comes from the program, not from a fixture. A Bell pair is one
     /// H, one CNOT and two measurements, in that order, on two wires.

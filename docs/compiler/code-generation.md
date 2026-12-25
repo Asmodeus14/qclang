@@ -31,6 +31,8 @@ bit[M] c;        // omitted if M = 0
 | `Fredkin` | `cswap` |
 | `Custom` | error |
 
+An `If` operation becomes `if (c[0] == true) { ... } else { ... }`. An empty branch is left out: if only the `else` has gates, the output is `if (c[0] == false) { ... }`. The bit is compared with `true` or `false` because `qiskit-qasm3-import` rejects a comparison with `1` or `0`, as well as conditions joined with `&&`.
+
 Angles are printed with Rust's shortest round-trip `f64` formatting, which never uses exponent notation (e.g. `ry(1.5707963267948966)`). Non-finite angles are an error.
 
 Any IR operation the emitter does not understand, or a gate with non-qubit operands or the wrong arity, is an **error**. The previous implementation emitted a comment or nothing.
@@ -40,17 +42,17 @@ Any IR operation the emitter does not understand, or a gate with non-qubit opera
 | Statistic | Definition |
 |---|---|
 | `qubits`, `cbits` | declared register sizes |
-| `gates` | emitted gate instructions, including preparation `x` |
+| `gates` | emitted gate instructions, including preparation `x` and the gates in both branches of an `if` |
 | `measurements` | emitted `measure` instructions |
-| `depth` | longest chain of instructions sharing a qubit or classical bit (ASAP layering) |
+| `depth` | longest chain of instructions sharing a qubit or classical bit (ASAP layering). Instructions in an `if` come after the measurement it tests, and only the longer branch counts |
 
 They are shown by `qclang run`, `compile --verbose` and `compile -f json`.
 
 ## Validation
 
 * `compiler/tests/golden.rs` compares every example and backend case against checked-in `.qasm` files. It also structurally checks each file: header, only `stdgates.inc` gates, declared and in-range registers, no repeated operands.
-* `script/validate_qasm.py` parses every checked-in `.qasm` file with `qiskit.qasm3` (the `qiskit-qasm3-import` package) and compares the Bell, GHZ and register-loop statevectors with analytic expectations. Last run: Qiskit 2.6.3, 15 files parsed, 3 statevector checks, 0 failures. See [Testing](../development/testing.md).
+* `script/validate_qasm.py` parses every checked-in `.qasm` file with `qiskit.qasm3` (the `qiskit-qasm3-import` package) and compares the Bell, GHZ and register-loop statevectors with analytic expectations. Last run: Qiskit 2.6.3, 16 files parsed, 3 statevector checks, 0 failures. See [Testing](../development/testing.md).
 
 ## Not supported
 
-Run-time `if`, loops, subroutines (`def`), classical variables other than `bit`, `barrier`, `reset` and custom `gate` definitions are not emitted. `qiskit-qasm3-import` rejects subroutines and integer variables, so classical code is evaluated at compile time instead. Generating QASM does **not** execute anything; see [Execution model](../runtime/execution-model.md).
+Loops, subroutines (`def`), classical variables other than `bit`, `barrier`, `reset` and custom `gate` definitions are not emitted. `qiskit-qasm3-import` rejects subroutines and integer variables, so classical code is evaluated at compile time instead. Generating QASM does **not** execute anything; see [Execution model](../runtime/execution-model.md).

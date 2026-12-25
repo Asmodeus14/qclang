@@ -102,18 +102,19 @@ impl Compiler {
             "Lowering (QCLang internal IR)",
             "• Compile-time evaluation of classical code; for/qfor/while unrolling; constant if",
             "• User function calls, pasted in at each call (no recursion)",
+            "• if/else on a measurement result (one bit at a time)",
             "• IR verifier (qubit linearity on the unrolled circuit)",
             "Optimizations (-O)",
             "• Adjacent inverse-gate cancellation (state-preserving)",
             "• Dead-qubit elimination (preserves measured-bit distribution)",
             "Backend",
-            "• OpenQASM 3 (stdgates.inc): h x y z s t rx ry rz cx swap",
+            "• OpenQASM 3 (stdgates.inc): h x y z s t rx ry rz cx swap, measure, if/else",
             "Execution (`qclang run --provider ...`)",
             "• local: built-in statevector simulator (no dependencies)",
             "• qiskit-sim: ideal Qiskit simulation; ibm-fake: noisy local models of IBM devices",
             "• ibm: real IBM Quantum hardware via Qiskit Runtime (needs Python, qiskit-ibm-runtime and an IBM Quantum account)",
             "Not supported yet",
-            "• qif, run-time classical control of quantum ops, QIR-Alliance QIR, non-IBM hardware",
+            "• qif, loops controlled by a measurement, QIR-Alliance QIR, non-IBM hardware",
         ]
     }
 

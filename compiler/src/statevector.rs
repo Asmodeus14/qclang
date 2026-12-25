@@ -17,8 +17,8 @@
 //! Measurements are not applied as collapses. The circuit is evolved unitarily to the end and the
 //! result is the **marginal** distribution over the measured qubits. That is exact here, and the
 //! reason is a property of this IR rather than a general truth: `QirOp::ApplyGate` takes
-//! [`QirValue::Qubit`](crate::qir::QirValue) arguments only, so no measured bit can ever reach a
-//! gate. With no classical feedback, the deferred-measurement principle says a mid-circuit
+//! [`QirValue::Qubit`](crate::qir::QirValue) arguments only, and [`flatten`](crate::program::flatten)
+//! refuses a circuit with a `QirOp::If`, so no measured bit can ever reach a gate. With no classical feedback, the deferred-measurement principle says a mid-circuit
 //! measurement is indistinguishable from the same measurement at the end.
 //!
 //! `QirOp::Reset` breaks that, because it collapses unconditionally. [`Flattened::reset`] records

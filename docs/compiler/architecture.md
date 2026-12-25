@@ -37,7 +37,7 @@ script/                       docs generators, QASM validator, legacy build scri
 
 ## Design in one paragraph
 
-QCLang is a *front-end-heavy* compiler. The type system (including affine ownership) is checked on the AST, where diagnostics can point at source. The IR builder then **interprets** all classical code in `main` at compile time and records only quantum operations, producing a single straight-line block of explicit qubit/cbit allocations, gates and measurements. Because that block is concrete, the verifier can check linearity exactly, the optimizer can reason with simple local rules, and the emitter is a near-direct translation to OpenQASM 3. Anything that would require run-time classical control of quantum operations is rejected rather than approximated.
+QCLang is a *front-end-heavy* compiler. The type system (including affine ownership) is checked on the AST, where diagnostics can point at source. The IR builder then **interprets** all classical code in `main` at compile time and records only quantum operations, producing a single block of explicit qubit/cbit allocations, gates, measurements and `if`s on a measured bit. Because that block is concrete, the verifier can check linearity exactly, the optimizer can reason with simple local rules, and the emitter is a near-direct translation to OpenQASM 3. Any other run-time control of quantum operations, such as a loop that ends when a measurement gives 1, is rejected rather than approximated.
 
 ## Driver
 

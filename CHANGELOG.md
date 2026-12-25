@@ -23,6 +23,9 @@ A stabilization pass: the compiler now either produces a correct circuit or reje
 - An int stored in a float struct field, tuple element or later-defined float alias stayed an int, so `RX(p.a / 2, q)` could emit angle `0`.
 - Values a `cbit` cannot hold (`c = 1`, `c[0] = r`) and array initializers (`mut int a[2] = 7;`) were ignored. They are now errors.
 - A function named like a gate was ignored, because `h(a)` always means the gate. Such names are now errors.
+- Code after a loop could be dropped if the loop had a `break` or `continue` that depends on a measurement. Such code is now lowered or rejected.
+- Comparing tuples, arrays or structs that hold measured bits, or that list the same fields in another order, gave a fixed wrong answer. Ints above 2^53 were compared as floats.
+- `if (r == 1) { c = 1; }` and the same assignment in a `while` were ignored with only a warning. They are now errors.
 
 ### Fixed (type safety and diagnostics)
 - Affine ownership was not enforced at all: the ownership checker existed but was never called. Cloning, use after measurement, double measurement and duplicate gate operands are now errors, including across branches and loops. The IR verifier re-checks linearity on the unrolled circuit.
@@ -36,6 +39,7 @@ A stabilization pass: the compiler now either produces a correct circuit or reje
 - The spurious "return statement checking not implemented" warning is gone.
 
 ### Changed
+- **`if`/`else` on a measurement result works.** It becomes a real OpenQASM 3 `if (c[0] == true) { ... } else { ... }`. The condition can test one measured bit against 0 or 1; use nested `if`s to test several. A qubit measured or moved in either branch cannot be used afterwards.
 - **User functions work.** Each call is replaced by the function's body, with its own variables and new qubits. Functions can take and return qubits, registers, structs and classical values. Direct and mutual recursion are errors.
 - The CLI exits with status `1` on failure (previously always `0`).
 - `check` runs the whole compiler, so it fails whenever `compile` does. It used to skip lowering and accept `if` on a measurement, `qif` and out-of-range indices. It also prints warnings now.

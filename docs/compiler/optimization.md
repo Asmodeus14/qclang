@@ -19,9 +19,11 @@ Removes two operations that are **adjacent in the op list** (nothing at all betw
 
 After a removal the newly adjacent pair is examined, so `H X X H` disappears completely. The pass does not commute gates past each other: `H(a) H(b) H(a)` is left unchanged even though the two `H(a)` could cancel. Commutation-aware cancellation is on the [roadmap](../development/ROADMAP.md).
 
+Each branch of an `if` on a measurement result is optimized on its own. Gates never cancel across an `if`, and an `if` with nothing left to do is removed.
+
 ## Dead-qubit elimination
 
-A qubit is *live* if it is measured, or if it shares a multi-qubit gate with a live qubit (the propagation runs to a fixed point and ignores gate order, which is conservative). Gates that touch only dead qubits are removed. Their qubits stay declared, so register numbering is unchanged.
+A qubit is *live* if it is measured (also in a branch of an `if`), or if it shares a multi-qubit gate with a live qubit (the propagation runs to a fixed point and ignores gate order, which is conservative). Gates that touch only dead qubits are removed. Their qubits stay declared, so register numbering is unchanged.
 
 Iterating with cancellation matters: in [`compiler/tests/golden/optimization.O.qc`](../../compiler/tests/golden/optimization.O.qc), a cancelled `CNOT` pair is what makes `scratch` dead.
 

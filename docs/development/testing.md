@@ -14,9 +14,9 @@ cargo test
 | `lexer.rs` | tokens, positions (incl. CRLF, non-ASCII columns), lexical errors | 15 |
 | `parser.rs` | precedence, associativity, declarations, control flow, recovery, EOF | 16 |
 | `semantics.rs` | types, scopes, mutability, calls, recursion, returns, gates, measure | 34 |
-| `affine.rs` | every ownership rule, valid and invalid; IR-verifier cases | 24 |
-| `lowering.rs` | compile-time evaluation, unrolling, function calls, rejection of unsupported constructs, IR shape, stats/depth | 43 |
-| `optimizer.rs` | pass behaviour + randomized statevector equivalence (2 × 200 circuits) | 11 |
+| `affine.rs` | every ownership rule, valid and invalid; IR-verifier cases | 25 |
+| `lowering.rs` | compile-time evaluation, unrolling, function calls, `if` on measurements, rejection of unsupported constructs, IR shape, stats/depth | 56 |
+| `optimizer.rs` | pass behaviour + randomized statevector equivalence (2 × 200 circuits) | 13 |
 | `golden.rs` | `examples/*.qc` and `tests/golden/*.qc` vs. checked-in `.qasm`; structural QASM checks | 3 |
 | `ui.rs` | `tests/ui/fail/*.qc` and `examples/invalid/*.qc` must fail with the expected error | 2 (24 programs) |
 | `cli.rs` | the real `qclang` binary: exit codes, formats, `check`, `run`, `test`, `info`, `capabilities` | 25 |

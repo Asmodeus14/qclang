@@ -20,7 +20,7 @@ qclang run prog.qc --provider <P> [--backend DEVICE] [--shots N]
 | Provider | Runs on | Noise | Needs | Status |
 |---|---|---|---|---|
 | `local` (default) | QCLang's dense statevector simulator | none | nothing | Implemented |
-| `qiskit-sim` | Qiskit `StatevectorSampler` | none | Python + `qiskit`, `qiskit-qasm3-import` | Implemented, tested |
+| `qiskit-sim` | Qiskit `StatevectorSampler` | none | Python + `qiskit`, `qiskit-qasm3-import` | Implemented, tested; Qiskit's sampler cannot run an `if` on a measurement result, which is reported as an error |
 | `ibm-fake` | Qiskit Aer, using a calibrated model of a real IBM device | device model | + `qiskit-ibm-runtime`, `qiskit-aer` | Implemented, tested |
 | `ibm` | **real IBM Quantum hardware** | real | + `qiskit-ibm-runtime`, IBM Quantum account | Implemented. Shares its code with `ibm-fake`; not yet run against IBM's service in testing |
 

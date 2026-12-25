@@ -9,7 +9,7 @@ These eight tasks follow the stabilisation pass, in dependency order. Each is sm
 | 3 | Named quantum and classical registers in OpenQASM output | ST-1 | 1 | M |
 | 4 | ~~Function inlining with ownership transfer and a recursion check~~ **done** | ST-2 | 1 | M |
 | 5 | Gates `Sdg Tdg CZ CCX U` and a `PI` constant | ST-4 | — | S |
-| 6 | Classical feed-forward with OpenQASM 3 `if` | ST-3 | 3, 4 | L |
+| 6 | ~~Classical feed-forward with OpenQASM 3 `if`~~ **done** | ST-3 | 4 | L |
 | 7 | Stable textual IR and IR-level golden tests | ST-5 | 1, 2 | M |
 | 8 | Commutation-aware gate cancellation on a circuit DAG | MT-1 | 5, 7 | L |
 
@@ -23,7 +23,7 @@ Original plan:
 * **Done when:** `qclang compile` on `compiler/tests/ui/fail/unrolled_double_measure.qc` prints `line 5` in the IR verification error, and `tests/affine.rs` asserts it.
 
 ## 2. IR cleanup
-* Remove `QirOp` variants that nothing produces (`ClassicalAssign`, `BinaryOp`, `UnaryOp`, `Load`, `Store`, `GetElementPtr`, struct/array ops, `Phi`, `Branch`, `Jump`) and unused `QirType`/`BitState` members, or move them behind a documented design for IR-level control flow.
+* Remove `QirOp` variants that nothing produces (`ClassicalAssign`, `BinaryOp`, `UnaryOp`, `Load`, `Store`, `GetElementPtr`, struct/array ops, `Phi`, `Branch`, `Jump`; not `If`) and unused `QirType`/`BitState` members, or move them behind a documented design for IR-level control flow.
 * Rename `qir` → `cir` (circuit IR), keeping a deprecated re-export for one release.
 * **Done when:** every remaining variant is produced and handled; the docs no longer need a naming caveat.
 
@@ -40,11 +40,9 @@ Original plan:
 * `PI` is a predefined immutable `float`.
 * **Done when:** each gate has golden, lowering and equivalence coverage, and cancellation includes `S·Sdg`, `T·Tdg` and `CZ·CZ`.
 
-## 6. Feed-forward
-* Limited to: condition `cbit == 0|1` (or `!=`); a body made only of gate applications; an optional else.
-* Emit `if (c[0] == true) { x q[2]; }`, with an `else` block where needed. `qiskit-qasm3-import` compares a bit only with `true` or `false`, not `1` or `0`.
-* Extend the verifier, the built-in simulator and the test statevector simulator with conditional gates (branching over measurement outcomes).
-* **Done when:** a teleportation example (rewritten to keep ownership in `main` or to use inlining) compiles. A Qiskit simulation over |0⟩, |1⟩ and |+⟩ inputs confirms that Bob's qubit matches.
+## 6. Feed-forward (done)
+* `lower_measured_if` in `qir/builder.rs` lowers an `if` on one measured bit to `QirOp::If`, which holds both branches. See [Conditions that depend on measurements](../language/classical-control-flow.md#conditions-that-depend-on-measurements).
+* Still open: conditions on several bits without nesting, and loops that a measurement controls.
 
 ## 7. Textual IR
 * Document the grammar, write a parser, and add `tests/ir_golden/`.
