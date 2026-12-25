@@ -98,7 +98,8 @@ fn partial_failure_exits_non_zero() {
     let o = qclang(&["compile", good.to_str().unwrap(), bad.to_str().unwrap()]);
     assert_eq!(o.status.code(), Some(1));
     assert!(dir.join("good.qasm").exists());
-    assert!(stderr(&o).contains("error: 1 of 2 files failed"));
+    let end = "due to 1 error\n\nerror: 1 of 2 files failed\n";
+    assert!(stderr(&o).ends_with(end), "{}", stderr(&o));
 }
 
 #[test]

@@ -641,6 +641,14 @@ impl Summary {
         self.promises.unchecked += promises.unchecked;
     }
 
+    /// The errors of this file have been shown.
+    fn fail(&mut self) {
+        self.failed += 1;
+        if self.files > 1 {
+            note!("");
+        }
+    }
+
     /// The last line. Returns whether everything went well.
     fn finish(self, ui: Ui) -> bool {
         if self.failed > 0 {
@@ -676,7 +684,7 @@ fn check_files(ui: Ui, inputs: &[PathBuf], show_ast: bool) -> bool {
     let mut summary = Summary::new(inputs.len());
     for path in inputs {
         let Some(source) = read_source(path) else {
-            summary.failed += 1;
+            summary.fail();
             continue;
         };
         match build(path, &source, false) {
@@ -684,7 +692,7 @@ fn check_files(ui: Ui, inputs: &[PathBuf], show_ast: bool) -> bool {
                 ui.status("Checked", path.display());
                 summary.add(res.promises);
             }
-            None => summary.failed += 1,
+            None => summary.fail(),
         }
         if show_ast {
             // Syntax errors were reported above; there is no tree to print then.
@@ -724,7 +732,7 @@ fn compile_files(
             written.then_some((res, outputs))
         });
         let Some((res, outputs)) = done else {
-            summary.failed += 1;
+            summary.fail();
             continue;
         };
         summary.add(res.promises);
