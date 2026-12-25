@@ -8,9 +8,9 @@
 <text x="16" y="62" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#6cb6ff" font-weight="bold">[INFO]</tspan><tspan fill="#d7dde5"> Processing: examples/bell.qc</tspan></text>
 <text x="16" y="80" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5" font-weight="bold" text-decoration="underline">Compilation Summary</tspan></text>
 <text x="16" y="98" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">Status         : </tspan><tspan fill="#8fd18f">Success</tspan></text>
-<text x="16" y="116" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">Time           : 0.0003s</tspan></text>
+<text x="16" y="116" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">Time           : 0.0004s</tspan></text>
 <text x="16" y="134" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">Optimization   : Yes</tspan></text>
-<text x="16" y="152" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">Output         : OpenQASM 2.0</tspan></text>
+<text x="16" y="152" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">Output         : OpenQASM 3</tspan></text>
 <text x="16" y="188" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5" font-weight="bold" text-decoration="underline">Circuit Statistics</tspan></text>
 <text x="16" y="206" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">Qubits         : 2</tspan></text>
 <text x="16" y="224" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">Classical bits : 2</tspan></text>
@@ -23,9 +23,9 @@
 <text x="16" y="368" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">Backend        : qclang-statevector</tspan></text>
 <text x="16" y="386" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">Status         : DONE</tspan></text>
 <text x="16" y="422" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">bits    count    prob   (bit order: c[n-1] ... c[0])</tspan></text>
-<text x="16" y="440" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">00        502   0.502   </tspan><tspan fill="#56d4dd">████████████████████</tspan></text>
-<text x="16" y="458" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">11        498   0.498   </tspan><tspan fill="#56d4dd">████████████████████</tspan></text>
+<text x="16" y="440" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">00        519   0.519   </tspan><tspan fill="#56d4dd">█████████████████████</tspan></text>
+<text x="16" y="458" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">11        481   0.481   </tspan><tspan fill="#56d4dd">███████████████████</tspan></text>
 <text x="16" y="476" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#8fd18f" font-weight="bold">[OK]</tspan><tspan fill="#d7dde5"> Result written to examples/bell.counts.json</tspan></text>
 <text x="16" y="512" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#8fd18f" font-weight="bold">[OK]</tspan><tspan fill="#d7dde5"> Output written to examples/bell.qasm</tspan></text>
-<text x="16" y="556" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="10.5" fill="#7f8794">exit status 0 · Captured from qclang 0.2.2 (commit 3edd7e7) on Windows 11 by script/docs/capture_cli.py</text>
+<text x="16" y="556" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="10.5" fill="#7f8794">exit status 0 · Captured from qclang 0.2.2 (commit 1aabeba) on Windows 11 by script/docs/capture_cli.py</text>
 </svg>

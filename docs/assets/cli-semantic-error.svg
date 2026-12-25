@@ -9,5 +9,5 @@
 <text x="16" y="80" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  - Semantic error at line 8:5: Gate H expects qubit operands, found Int</tspan></text>
 <text x="16" y="98" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  - Semantic error at line 9:5: Type mismatch: variable declared as Bool but expression has type Int</tspan></text>
 <text x="16" y="116" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  hint: Variable type and expression type must be compatible</tspan></text>
-<text x="16" y="160" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="10.5" fill="#7f8794">exit status 1 · Captured from qclang 0.2.2 (commit 3edd7e7) on Windows 11 by script/docs/capture_cli.py</text>
+<text x="16" y="160" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="10.5" fill="#7f8794">exit status 1 · Captured from qclang 0.2.2 (commit 1aabeba) on Windows 11 by script/docs/capture_cli.py</text>
 </svg>
