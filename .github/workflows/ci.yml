@@ -43,11 +43,11 @@ jobs:
       - name: Sample programs
         working-directory: compiler
         run: |
-          cargo run --quiet --bin qclang -- test ../tests --no-color
-          cargo run --quiet --bin qclang -- test ../examples --no-color
-          cargo run --quiet --bin qclang -- test ../examples/invalid --no-color
-          cargo run --quiet --bin qclang -- test tests/golden --no-color
-          cargo run --quiet --bin qclang -- test tests/ui/fail --no-color
+          cargo run --quiet --bin qclang -- test ../tests --color=never
+          cargo run --quiet --bin qclang -- test ../examples --color=never
+          cargo run --quiet --bin qclang -- test ../examples/invalid --color=never
+          cargo run --quiet --bin qclang -- test tests/golden --color=never
+          cargo run --quiet --bin qclang -- test tests/ui/fail --color=never
 
       - name: Runtime crate builds
         working-directory: runtime

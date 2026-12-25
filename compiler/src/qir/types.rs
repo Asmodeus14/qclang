@@ -1,4 +1,5 @@
 // src/qir/types.rs - COMPLETE FIXED VERSION
+use crate::ast::Span;
 use std::fmt;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -18,11 +19,33 @@ pub struct TempId(pub usize);
 pub struct SourceLoc {
     pub line: usize,
     pub column: usize,
+    /// As in [`Span::end`]; 0 for the token at this position.
+    pub end: usize,
 }
 
 impl SourceLoc {
     pub fn new(line: usize, column: usize) -> Self {
-        Self { line, column }
+        Self {
+            line,
+            column,
+            end: 0,
+        }
+    }
+}
+
+impl From<&Span> for SourceLoc {
+    fn from(span: &Span) -> Self {
+        Self {
+            line: span.line,
+            column: span.column,
+            end: span.end,
+        }
+    }
+}
+
+impl From<SourceLoc> for Span {
+    fn from(loc: SourceLoc) -> Self {
+        Span::new(loc.line, loc.column, 0, loc.end)
     }
 }
 

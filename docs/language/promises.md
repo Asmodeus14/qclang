@@ -17,10 +17,16 @@ A promise stands between the header and the body. A function can have several. I
 If the `CNOT` is missing, `qclang check` and `qclang compile` print this and exit with status `1`:
 
 ```text
-Promise error at line 2:5: 'bell' does not do what it promises
-  given:    00
-  expected: 00: 50%, 11: 50%
-  actual:   00: 50%, 10: 50%
+error[promise]: 'bell' does not do what it promises
+ --> bell.qc:2:5
+  |
+2 |     given 00 expect 00: 50%, 11: 50%
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = given:    00
+  = expected: 00: 50%, 11: 50%
+  = actual:   00: 50%, 10: 50%
+  = hint:     look for a missing, extra or swapped gate in the function, or correct the promise
 ```
 
 ## At a glance
@@ -98,11 +104,17 @@ fn bell(a: qubit, b: qubit) -> (qubit, qubit)
 If the state is wrong for some measurement results only, the error says for which:
 
 ```text
-Promise error at line 2:5: 'teleport' does not do what it promises
-  given:    1
-  expected: |1>
-  actual:   |0>
-  when:     the measurements give 01 or 11 (50% of the time)
+error[promise]: 'teleport' does not do what it promises
+ --> teleport.qc:2:5
+  |
+2 |     given 1 expect |1>
+  |     ^^^^^^^^^^^^^^^^^^
+  |
+  = given:    1
+  = expected: |1>
+  = actual:   |0>
+  = when:     the measurements give 01 or 11 (50% of the time)
+  = hint:     look for a missing, extra or swapped gate in the function, or correct the promise
 ```
 
 A function that returns `cbit`s has no state. Use percentages or `same as`.
@@ -130,11 +142,16 @@ Without `given` this covers every input. Both functions have to take and return 
 Measurements inside the functions may differ, as long as nothing in the result shows it. If the functions differ, the error names an input for which they do:
 
 ```text
-Promise error at line 2:5: 'flip_phase' does not do what it promises
-  given:    |0> + |1>
-  expected: |0> - |1>
-  actual:   |0> + |1>
-  hint: The percentages are right, but not the phases between the terms
+error[promise]: 'flip_phase' does not do what it promises
+ --> flip_phase.qc:2:5
+  |
+2 |     expect same as just_z
+  |     ^^^^^^^^^^^^^^^^^^^^^
+  |
+  = given:    |0> + |1>
+  = expected: |0> - |1>
+  = actual:   |0> + |1>
+  = hint:     the percentages are right, but not the phases between the terms
 ```
 
 ## Every input: `given any`
@@ -163,11 +180,16 @@ fn teleport(msg: qubit) -> qubit
 Trying `0` and `1` is not enough. Without the `Z`, this function still delivers both of them, but not `|0> + |1>`:
 
 ```text
-Promise error at line 2:5: 'teleport' does not do what it promises
-  given:    |0> + |1>
-  expected: |0> + |1>
-  actual:   |0> + |1> (50%) or |0> - |1> (50%)
-  hint: The percentages are right, but the qubits end in a random mix of states. Look for a missing correction after a measurement, or for a helper qubit that is still entangled with them
+error[promise]: 'teleport' does not do what it promises
+ --> teleport.qc:2:5
+  |
+2 |     given any expect same as input
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = given:    |0> + |1>
+  = expected: |0> + |1>
+  = actual:   |0> + |1> (50%) or |0> - |1> (50%)
+  = hint:     the percentages are right, but the qubits end in a random mix of states. Look for a missing correction after a measurement, or for a helper qubit that is still entangled with them
 ```
 
 One check is enough for all inputs. The compiler prepares each input qubit as half of a Bell pair and keeps the other half. The state of all pairs together afterwards describes the function completely (it is known as the Choi state).
@@ -199,8 +221,15 @@ The simulation holds up to 2^20 amplitudes, which is 20 qubits at the same time,
 A larger promise is **not checked**. The build goes on, with a warning, and the summary counts it separately:
 
 ```text
-[WARN] large.qc: line 2:5: the promise of 'large' was not checked: too large to simulate exactly: ...
-[OK] large.qc: OK (3 promises kept, 1 not checked)
+warning[promise]: the promise of 'large' was not checked: too large to simulate exactly: 21 qubits in 1 branch need 2097152 amplitudes (limit 1048576)
+ --> large.qc:2:5
+  |
+2 |     given 000000000000000000000 expect |000000000000000000000>
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = hint: give the function a smaller size, such as a shorter register, or split it up
+
+    Finished 1 file in 0.02s, 1 promise not checked
 ```
 
 There are three ways to get a check anyway: name one input instead of `given any`, promise something about a smaller function that the large one uses, or write the function for a smaller register.

@@ -115,8 +115,8 @@ Registers work the same way: `let r: qreg[2] = bell(q);`.
 ```rust
 for i in range(0, 2) { let a: cbit = measure(q[i]); }
 for i in range(0, 2) { let b: cbit = measure(q[i]); }
-// IR verification error at line 4:51: Qubit q[0] (q0) is measured more than once
-//   (first measured at line 3:51)
+// error[ownership]: qubit q[0] (q0) is measured more than once
+// Both measurements are shown with their source lines.
 ```
 
 Every IR operation carries the source location it was lowered from, and every qubit remembers its source name (`q[0]`, `a`, `p.x`), so these diagnostics point back at the program.

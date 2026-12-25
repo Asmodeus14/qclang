@@ -260,9 +260,12 @@ impl Run<'_> {
                     if self.amplitudes + size > MAX_AMPLITUDES {
                         let most = branches.iter().map(|b| b.qubits.len()).max().unwrap_or(0);
                         return Err(too_large(format!(
-                            "{} qubits in {} branch(es) need {} amplitudes (limit {})",
+                            "{} qubits in {} need {} amplitudes (limit {})",
                             most + 1,
-                            branches.len(),
+                            match branches.len() {
+                                1 => "1 branch".to_string(),
+                                n => format!("{} branches", n),
+                            },
                             self.amplitudes + size,
                             MAX_AMPLITUDES
                         )));
@@ -1362,7 +1365,7 @@ fn main() -> int {
         assert_eq!(idle(2).unwrap().len(), 4);
         let err = idle(3).unwrap_err();
         assert_eq!(err.loc.map(|l| l.line), Some(4), "{}", err);
-        assert!(err.message.contains("19 qubits in 4 branch(es)"), "{}", err);
+        assert!(err.message.contains("19 qubits in 4 branches"), "{}", err);
         assert!(err.too_large);
     }
 
@@ -1447,7 +1450,8 @@ fn main() -> int {
         ] {
             let err = with(op);
             assert!(err.message.contains(expected), "{}", err);
-            assert_eq!(err.loc, Some(SourceLoc::new(3, 5)), "{}", err);
+            let at = err.loc.map(|loc| (loc.line, loc.column));
+            assert_eq!(at, Some((3, 5)), "{}", err);
         }
     }
 }

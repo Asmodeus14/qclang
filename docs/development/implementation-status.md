@@ -77,6 +77,7 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | Other hardware vendors (IonQ, Braket, Azure) | Planned | — | — | |
 | `runtime` crate | Not implemented | `runtime/` | builds in CI | placeholder; execution lives in `compiler/src/execution/` |
 | CLI: compile, check, run, test, info, capabilities, version, benchmark, repl | Implemented | `bin/qclang.rs` | `tests/cli.rs` | `repl` is single-line |
+| Diagnostics with source lines, carets and hints | Implemented | `diagnostic.rs` | `diagnostic.rs`, `tests/cli.rs` | |
 | CLI: update | Implemented (untested) | `bin/qclang.rs` | — | needs network; not exercised by tests |
 | CI for tests | Implemented | `.github/workflows/ci.yml` | — | runs on every branch and pull request; not yet observed running on GitHub |
 | Release workflow | Implemented | `.github/workflows/release.yaml` | — | uses archived `actions-rs/toolchain` |

@@ -85,7 +85,7 @@ DEFS = (
 
 
 def run(*args, cwd=ROOT):
-    res = subprocess.run([str(EXE), *args, "--no-color"], cwd=cwd, capture_output=True, text=True)
+    res = subprocess.run([str(EXE), *args, "--color=never"], cwd=cwd, capture_output=True, text=True)
     if res.returncode != 0:
         sys.exit(f"qclang {' '.join(args)} failed:\n{res.stderr}")
     return res.stdout
@@ -153,8 +153,8 @@ def pipeline():
 def ir_lowering():
     src_path = ROOT / "examples" / "bell.qc"
     tmp = pathlib.Path(tempfile.mkdtemp())
-    run("compile", str(src_path), "-f", "both", "-o", str(tmp), "--silent")
-    run("compile", str(src_path), "-f", "qir", "-o", str(tmp), "--silent")
+    run("compile", str(src_path), "-f", "both", "-o", str(tmp), "--quiet")
+    run("compile", str(src_path), "-f", "qir", "-o", str(tmp), "--quiet")
     qasm = (tmp / "bell.qasm").read_text().splitlines()
     ir = (tmp / "bell.qir.txt").read_text().splitlines()
 
@@ -236,7 +236,7 @@ def ir_lowering():
 def circuit():
     src = ROOT / "examples" / "bell.qc"
     tmp = pathlib.Path(tempfile.mkdtemp())
-    run("compile", str(src), "-o", str(tmp), "--silent")
+    run("compile", str(src), "-o", str(tmp), "--quiet")
     qasm = (tmp / "bell.qasm").read_text()
     assert qasm == (ROOT / "examples" / "bell.qasm").read_text().replace("\r\n", "\n"), "examples/bell.qasm is stale"
 

@@ -1,18 +1,38 @@
 # Compilation pipeline
 
-| # | Phase | Code | Input → output | Diagnostics prefix |
+| # | Phase | Code | Input → output | Shown as |
 |---|---|---|---|---|
-| 1 | Lexing | `lexer::lex` | text → tokens (line, column) | `Lexical error at line L:C:` |
-| 2 | Parsing | `parser::Parser::parse_program` | tokens → `ast::Program` | `Syntax error at line L:C:` |
-| 3 | Semantic analysis | `semantics::SemanticAnalyzer` | AST → typed AST (checked) | `Semantic error at line L:C:` |
-| 4 | Ownership check | `semantics::OwnershipChecker` | AST → checked | `Semantic error at line L:C:` |
-| 5 | Lowering | `qir::builder::QirBuilder` | AST → `QirModule` (main only) | `Lowering error at line L:` |
-| 6 | Verification | `qir::analysis::QirAnalyzer` | IR → checked | `IR verification error:` |
-| 7 | Promise check | `promise::check_program` | AST → one simulated circuit per promise | `Promise error at line L:C:` |
-| 8 | Optimization (`-O`) | `qir::optimizer::QirOptimizer` | IR → IR, then re-verified | `IR verification error after optimization:` |
-| 9 | Emission | `codegen::QASMGenerator` | IR → OpenQASM 3 + stats | (internal errors only) |
+| 1 | Lexing | `lexer::lex` | text → tokens (line, column) | `error[syntax]` |
+| 2 | Parsing | `parser::Parser::parse_program` | tokens → `ast::Program` | `error[syntax]` |
+| 3 | Semantic analysis | `semantics::SemanticAnalyzer` | AST → typed AST (checked) | `error[semantic]` |
+| 4 | Ownership check | `semantics::OwnershipChecker` | AST → checked | `error[ownership]` |
+| 5 | Lowering | `qir::builder::QirBuilder` | AST → `QirModule` (main only) | `error[circuit]` |
+| 6 | Verification | `qir::analysis::QirAnalyzer` | IR → checked | `error[ownership]` |
+| 7 | Promise check | `promise::check_program` | AST → one simulated circuit per promise | `error[promise]` |
+| 8 | Optimization (`-O`) | `qir::optimizer::QirOptimizer` | IR → IR, then re-verified | `error[internal]` |
+| 9 | Emission | `codegen::QASMGenerator` | IR → OpenQASM 3 + stats | `error[internal]` |
 
 Each phase runs only if the previous phases succeeded.
+
+## Diagnostics
+
+Every phase reports problems as a `Diagnostic` (`src/diagnostic.rs`): a phase, a message, the place in the source, a hint, and optionally other places and an expected and actual result. A hint is required, so no error can be written without one. `Diagnostic::render` shows it with its source lines:
+
+```text
+error[ownership]: qubit 'q' used after measurement
+ --> hello.qc:5:7
+  |
+4 |     let r: cbit = measure(q);
+  |                           - measured here
+5 |     X(q);
+  |       ^
+  |
+  = hint: measurement consumes the qubit. Do this before measuring, or use a new qubit
+```
+
+`error[internal]` means that the compiler is wrong, not the program.
+
+`Compiler::build` returns diagnostics. `Compiler::compile_with_stats` returns the same problems as plain text, such as `Semantic error at line 5:7: Qubit 'q' used after measurement (measured at line 4)`.
 
 ## 1. Lexing
 

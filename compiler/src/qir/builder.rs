@@ -21,7 +21,9 @@
 // cbits to compute a return value) is accepted with a warning, because it has
 // no effect on the emitted circuit.
 use super::*;
-use crate::ast::{BinaryOp, Expr, Function, Gate as AstGate, Program, Stmt, Type, UnaryOp};
+use crate::ast::{BinaryOp, Expr, Function, Gate as AstGate, Program, Span, Stmt, Type, UnaryOp};
+use crate::diagnostic::{plural, Diagnostic, Phase};
+use crate::semantics::analyzer::bounds_hint;
 use crate::semantics::symbols::TypeRegistry;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -46,7 +48,7 @@ enum Val {
     Str(String),
     Qubit(QubitId),
     /// Where a qubit used to be, and the line that moved it somewhere else.
-    Moved(QubitId, usize),
+    Moved(QubitId, SourceLoc),
     /// A classical bit slot. Its contents are only known at run time.
     Cbit(CbitId),
     Array(Vec<Val>),
@@ -76,7 +78,15 @@ struct Arm {
     block: QirBlock,
     flow: Flow,
     scopes: Scopes,
-    divergence: Option<String>,
+    divergence: Option<Divergence>,
+}
+
+/// A place that some measurement results do not get past.
+#[derive(Debug, Clone, Copy)]
+struct Divergence {
+    /// "`if`" or "loop"
+    what: &'static str,
+    at: SourceLoc,
 }
 
 /// Error marker; the message has already been pushed to `errors`.
@@ -87,13 +97,13 @@ type Lower<T> = Result<T, Failed>;
 pub struct QirBuilder {
     module: QirModule,
     scopes: Scopes,
-    errors: Vec<String>,
-    warnings: Vec<String>,
+    errors: Vec<Diagnostic>,
+    warnings: Vec<Diagnostic>,
     iterations: usize,
     functions: HashMap<String, Rc<Function>>,
     types: TypeRegistry,
     /// The calls being inlined, outermost first: function name and call line.
-    calls: Vec<(String, usize)>,
+    calls: Vec<(String, SourceLoc)>,
     inlined_calls: usize,
     /// The value returned so far by the function being lowered. If it depends
     /// on a measurement which qubit or bit that is, this is `Runtime`.
@@ -112,7 +122,7 @@ pub struct QirBuilder {
     /// Set once control flow after this point depends on a run-time value
     /// (e.g. a `return` inside a measurement-dependent `if`). Quantum
     /// operations after that point cannot be emitted unconditionally.
-    divergence: Option<String>,
+    divergence: Option<Divergence>,
     /// Source location of the construct currently being lowered; attached to
     /// every emitted op so later diagnostics can point at the source.
     loc: SourceLoc,
@@ -150,22 +160,31 @@ impl QirBuilder {
     /// Warnings produced by the last call to [`build_from_program`].
     ///
     /// [`build_from_program`]: QirBuilder::build_from_program
-    pub fn warnings(&self) -> &[String] {
+    pub fn warnings(&self) -> &[Diagnostic] {
         &self.warnings
     }
 
     /// Lower `main` to a QIR module. Other functions are lowered only where
     /// they are called.
-    pub fn build_from_program(&mut self, program: &Program) -> Result<QirModule, Vec<String>> {
+    pub fn build_from_program(&mut self, program: &Program) -> Result<QirModule, Vec<Diagnostic>> {
         let Some(main) = program.functions.iter().find(|f| f.name == "main") else {
-            return Err(vec![
-                "Lowering error: no `main` function found: the OpenQASM backend compiles the circuit described by `fn main()`".to_string(),
-            ]);
+            let source = program.source.as_deref().unwrap_or("").trim_end();
+            let last = source.lines().last().unwrap_or("");
+            let end = Span::new(source.lines().count(), last.chars().count() + 1, 0, 0);
+            return Err(vec![Diagnostic::error(
+                Phase::Lowering,
+                &end,
+                "The program has no `main` function",
+                "The output is the circuit of `main`: add `fn main() -> int { ... return 0; }`",
+            )]);
         };
-        if !main.params.is_empty() {
-            return Err(vec![
-                "Lowering error: `main` must not take parameters".to_string()
-            ]);
+        if let Some(param) = main.params.first() {
+            return Err(vec![Diagnostic::error(
+                Phase::Lowering,
+                &param.span,
+                "`main` must not take parameters",
+                "Create the values inside `main`, as in `qubit q = |0>;`",
+            )]);
         }
 
         self.add_definitions(program);
@@ -216,11 +235,15 @@ impl QirBuilder {
         &mut self,
         name: &str,
         args: &[Expr],
-        line: usize,
+        at: SourceLoc,
         func: &mut QirFunction,
     ) -> Lower<Val> {
         let Some(callee) = self.functions.get(name).cloned() else {
-            return self.fail(line, format!("Unknown function '{}'", name));
+            return self.fail(
+                at,
+                format!("Unknown function '{}'", name),
+                "Define it, or check the spelling",
+            );
         };
         let first_new_qubit = func.next_qubit_id;
         let mut params = HashMap::new();
@@ -230,7 +253,7 @@ impl QirBuilder {
             Self::name_qubits(&param.name, &value, func);
             params.insert(param.name.clone(), value);
         }
-        let value = self.inline_body(&callee, params, line, func)?;
+        let value = self.inline_body(&callee, params, at, func)?;
         // Let the caller name the qubits that this call created.
         let (qubits, _) = resources(&value);
         for q in qubits.iter().filter(|q| q.0 >= first_new_qubit) {
@@ -244,7 +267,7 @@ impl QirBuilder {
         &mut self,
         callee: &Function,
         params: HashMap<String, Val>,
-        line: usize,
+        at: SourceLoc,
         func: &mut QirFunction,
     ) -> Lower<Val> {
         let name = callee.name.as_str();
@@ -253,25 +276,27 @@ impl QirBuilder {
         self.inlined_calls += 1;
         if self.inlined_calls > MAX_INLINED_CALLS {
             return self.fail(
-                line,
+                at,
                 format!("Inlining exceeded {} function calls", MAX_INLINED_CALLS),
+                "Each call is pasted into the circuit. Use fewer calls or smaller loops",
             );
         }
         if self.calls.len() == MAX_CALL_DEPTH {
             return self.fail(
-                line,
+                at,
                 format!(
                     "Function calls are nested more than {} deep",
                     MAX_CALL_DEPTH
                 ),
+                "Let one function do the work of several",
             );
         }
 
         // The body sees only its parameters, never the caller's variables.
         let caller_scopes = std::mem::replace(&mut self.scopes, vec![params]);
-        let caller_divergence = self.divergence.clone();
+        let caller_divergence = self.divergence;
         let caller_returned = self.returned.take();
-        self.calls.push((name.to_string(), line));
+        self.calls.push((name.to_string(), at));
         self.lower_body(&callee.body, func)?;
         self.calls.pop();
         self.scopes = caller_scopes;
@@ -283,11 +308,12 @@ impl QirBuilder {
         let value = match std::mem::replace(&mut self.returned, caller_returned) {
             Some(Val::Runtime) if self.types.is_quantum_type(&callee.return_type) == Ok(true) => {
                 return self.fail(
-                    line,
+                    at,
                     format!(
-                        "Which qubit '{}' returns depends on a measurement result; this is not supported by the OpenQASM 3 backend",
+                        "Which qubit '{}' returns depends on a measurement result; OpenQASM 3 cannot express this",
                         name
                     ),
+                    "Return the same qubit on every path",
                 );
             }
             Some(value) => self.widen(value, &callee.return_type),
@@ -349,37 +375,44 @@ impl QirBuilder {
 
     // ----------------------------------------------------------------- errors
 
-    fn fail<T>(&mut self, line: usize, message: impl Into<String>) -> Lower<T> {
-        let mut message = message.into();
-        if let Some((name, call_line)) = self.calls.last() {
-            message = format!("{} (in '{}', called at line {})", message, name, call_line);
+    fn fail<T>(
+        &mut self,
+        at: SourceLoc,
+        message: impl Into<String>,
+        hint: impl Into<String>,
+    ) -> Lower<T> {
+        let error = Diagnostic::error(Phase::Lowering, &at.into(), message, hint);
+        self.report(error)
+    }
+
+    fn report<T>(&mut self, mut error: Diagnostic) -> Lower<T> {
+        if let Some((name, call)) = self.calls.last() {
+            let detail = format!(" (in '{}', called at line {})", name, call.line);
+            error = error.relate(
+                &(*call).into(),
+                &format!("in this call of '{}'", name),
+                detail,
+            );
         }
-        if line > 0 {
-            self.errors
-                .push(format!("Lowering error at line {}: {}", line, message));
-        } else {
-            self.errors.push(format!("Lowering error: {}", message));
-        }
+        self.errors.push(error);
         Err(Failed)
     }
 
-    fn warn(&mut self, line: usize, message: impl Into<String>) {
-        let w = format!("line {}: {}", line, message.into());
-        if !self.warnings.contains(&w) {
-            self.warnings.push(w);
-        }
-    }
-
     /// Guard every quantum operation against run-time-dependent control flow.
-    fn check_unconditional(&mut self, line: usize) -> Lower<()> {
-        if let Some(reason) = self.divergence.clone() {
-            return self.fail(
-                line,
-                format!(
-                    "This quantum operation would run only for some measurement results, because {}",
-                    reason
-                ),
+    fn check_unconditional(&mut self, at: SourceLoc) -> Lower<()> {
+        if let Some(Divergence { what, at: cause }) = self.divergence {
+            let hint = match what {
+                "loop" => "Do the quantum operations before the loop",
+                _ => "Put the operation in an `else` instead",
+            };
+            let error = Diagnostic::error(
+                Phase::Lowering,
+                &at.into(),
+                "This quantum operation would run only for some measurement results",
+                hint,
             );
+            let detail = format!(", because the {} at line {} may return", what, cause.line);
+            return self.report(error.relate(&cause.into(), "this may return first", detail));
         }
         Ok(())
     }
@@ -443,18 +476,18 @@ impl QirBuilder {
     }
 
     fn lower_stmt(&mut self, stmt: &Stmt, func: &mut QirFunction) -> Lower<Flow> {
-        let line = stmt.span().line;
-        self.loc = SourceLoc::new(line, stmt.span().column);
+        let at = SourceLoc::from(stmt.span());
+        self.loc = stmt.span().into();
         match stmt {
             Stmt::Let(name, ty, expr, _, _) => {
-                let value = self.lower_let(ty, expr, line, func)?;
+                let value = self.lower_let(ty, expr, at, func)?;
                 Self::name_qubits(name, &value, func);
                 self.bind(name, value);
                 Ok(Flow::Normal)
             }
             Stmt::Assign(name, expr, _) => {
                 let target = Expr::Variable(name.clone(), stmt.span().clone());
-                self.lower_assign(&target, &BinaryOp::Assign, expr, line, func)?;
+                self.lower_assign(&target, &BinaryOp::Assign, expr, at, func)?;
                 Ok(Flow::Normal)
             }
             Stmt::Expr(expr, _) => {
@@ -488,7 +521,7 @@ impl QirBuilder {
                     None => Ok(Flow::Normal),
                 },
                 condition => {
-                    self.loc = SourceLoc::new(line, stmt.span().column);
+                    self.loc = stmt.span().into();
                     self.lower_measured_if(condition, then_branch, else_branch.as_deref(), func)
                 }
             },
@@ -496,18 +529,18 @@ impl QirBuilder {
                 match self.eval(cond, func)? {
                     Val::Bool(false) => return Ok(Flow::Normal),
                     Val::Bool(true) => {
-                        self.count_iteration(line)?;
+                        self.count_iteration(at)?;
                         match self.with_scope(|b| b.lower_stmt(body, func))? {
                             Flow::Break => return Ok(Flow::Normal),
                             Flow::Return => return Ok(Flow::Return),
-                            Flow::Undecided => return self.leave_undecided_loop(body, line),
+                            Flow::Undecided => return self.leave_undecided_loop(body, at),
                             Flow::Normal | Flow::Continue => {}
                         }
                     }
                     _ => {
                         self.runtime_region(
                             body,
-                            line,
+                            at,
                             "a `while` loop whose condition depends on a measurement result",
                         )?;
                         return Ok(Flow::Normal);
@@ -523,11 +556,15 @@ impl QirBuilder {
                     None => 1,
                 };
                 if step == 0 {
-                    return self.fail(line, "range() step must not be zero");
+                    return self.fail(
+                        at,
+                        "range() step must not be zero",
+                        "Leave it out to count up by 1, or use -1 to count down",
+                    );
                 }
                 let mut i = start;
                 while (step > 0 && i < end) || (step < 0 && i > end) {
-                    self.count_iteration(line)?;
+                    self.count_iteration(at)?;
                     let flow = self.with_scope(|b| {
                         b.bind(var, Val::Int(i));
                         b.lower_stmt(body, func)
@@ -535,7 +572,7 @@ impl QirBuilder {
                     match flow {
                         Flow::Break => break,
                         Flow::Return => return Ok(Flow::Return),
-                        Flow::Undecided => return self.leave_undecided_loop(body, line),
+                        Flow::Undecided => return self.leave_undecided_loop(body, at),
                         Flow::Normal | Flow::Continue => {}
                     }
                     i = match i.checked_add(step) {
@@ -546,8 +583,9 @@ impl QirBuilder {
                 Ok(Flow::Normal)
             }
             Stmt::QIf(..) => self.fail(
-                line,
-                "`qif` is parsed but not supported: quantum-controlled branching has no lowering yet (use controlled gates such as CNOT)",
+                at,
+                "`qif` is parsed but not supported",
+                "Use a controlled gate such as CNOT, or measure first and use `if`",
             ),
             Stmt::Break(_) => Ok(Flow::Break),
             Stmt::Continue(_) => Ok(Flow::Continue),
@@ -555,15 +593,16 @@ impl QirBuilder {
         }
     }
 
-    fn count_iteration(&mut self, line: usize) -> Lower<()> {
+    fn count_iteration(&mut self, at: SourceLoc) -> Lower<()> {
         self.iterations += 1;
         if self.iterations > MAX_UNROLLED_ITERATIONS {
             return self.fail(
-                line,
+                at,
                 format!(
                     "Loop unrolling exceeded {} iterations; loops must have small compile-time bounds",
                     MAX_UNROLLED_ITERATIONS
                 ),
+                "Each round is pasted into the circuit. Check that the loop ends, or use a smaller range",
             );
         }
         Ok(())
@@ -579,7 +618,7 @@ impl QirBuilder {
     ) -> Lower<Flow> {
         let loc = self.loc;
         let scopes = self.scopes.clone();
-        let divergence = self.divergence.clone();
+        let divergence = self.divergence;
         let then_arm = self.lower_arm(Some(then_branch), func)?;
         self.scopes = scopes;
         self.divergence = divergence;
@@ -588,7 +627,7 @@ impl QirBuilder {
 
         if then_arm.block.ops.is_empty() && else_arm.block.ops.is_empty() {
             self.warn_classical_only(
-                loc.line,
+                loc,
                 "An `if` whose condition depends on a measurement result",
             );
         } else if let Val::Test(cbit, value) = condition {
@@ -603,8 +642,9 @@ impl QirBuilder {
             );
         } else {
             return self.fail(
-                loc.line,
-                "An `if` with quantum operations can only test one measured bit against 0 or 1. To test several bits, put one `if` inside another",
+                loc,
+                "An `if` with quantum operations can only test one measured bit against 0 or 1",
+                "To test several bits, put one `if` inside another",
             );
         }
 
@@ -612,10 +652,10 @@ impl QirBuilder {
         let (then_flow, else_flow) = (then_arm.flow, else_arm.flow);
         if (then_flow == Flow::Return) != (else_flow == Flow::Return) {
             // Only the other branch reaches the code after the `if`.
-            self.divergence.get_or_insert(format!(
-                "the `if` at line {} may return. Put the operation in an `else` instead",
-                loc.line
-            ));
+            self.divergence.get_or_insert(Divergence {
+                what: "`if`",
+                at: loc,
+            });
             let (scopes, flow) = if then_flow == Flow::Return {
                 (else_arm.scopes, else_flow)
             } else {
@@ -624,7 +664,7 @@ impl QirBuilder {
             self.scopes = scopes;
             return Ok(flow);
         }
-        self.scopes = self.join_scopes(then_arm.scopes, else_arm.scopes, loc.line)?;
+        self.scopes = self.join_scopes(then_arm.scopes, else_arm.scopes, loc)?;
         Ok(if then_flow == else_flow {
             then_flow
         } else {
@@ -652,7 +692,7 @@ impl QirBuilder {
     }
 
     /// The variables after an `if` that ended with either `a` or `b`.
-    fn join_scopes(&mut self, a: Scopes, mut b: Scopes, line: usize) -> Lower<Scopes> {
+    fn join_scopes(&mut self, a: Scopes, mut b: Scopes, at: SourceLoc) -> Lower<Scopes> {
         let mut joined = Vec::new();
         for (a, b) in a.into_iter().zip(&mut b) {
             let mut scope = HashMap::new();
@@ -662,11 +702,12 @@ impl QirBuilder {
                     Some(value) => scope.insert(name, value),
                     None => {
                         return self.fail(
-                            line,
+                            at,
                             format!(
-                                "Which qubit or measurement result '{}' holds after this `if` depends on a measurement; this is not supported by the OpenQASM 3 backend",
+                                "Which qubit or measurement result '{}' holds after this `if` depends on a measurement; OpenQASM 3 cannot express this",
                                 name
                             ),
+                            "Use the same qubit or bit in both branches, or finish the work inside the `if`",
                         )
                     }
                 };
@@ -678,10 +719,10 @@ impl QirBuilder {
 
     /// Leave a loop in which a measurement decides about a `break` or
     /// `continue`: how often the rest of the body runs is not known.
-    fn leave_undecided_loop(&mut self, body: &Stmt, line: usize) -> Lower<Flow> {
+    fn leave_undecided_loop(&mut self, body: &Stmt, at: SourceLoc) -> Lower<Flow> {
         self.runtime_region(
             body,
-            line,
+            at,
             "a loop with a `break` or `continue` that depends on a measurement result",
         )?;
         Ok(Flow::Normal)
@@ -690,14 +731,15 @@ impl QirBuilder {
     /// A loop body that runs a number of times that depends on run-time data.
     /// It is accepted only if it contains no quantum operations; any classical
     /// variable it assigns becomes run-time valued.
-    fn runtime_region(&mut self, body: &Stmt, line: usize, what: &str) -> Lower<()> {
+    fn runtime_region(&mut self, body: &Stmt, at: SourceLoc, what: &str) -> Lower<()> {
         if stmt_is_quantum(body) {
             return self.fail(
-                line,
+                at,
                 format!(
                     "Quantum operations inside {} are not supported by the OpenQASM 3 backend",
                     what
                 ),
+                "Use a `for` loop with a fixed range and an `if` on the result inside it",
             );
         }
         let mut assigned = Vec::new();
@@ -705,7 +747,9 @@ impl QirBuilder {
         collect_assigned(body, &mut assigned, &mut returns);
         for name in assigned {
             match self.lookup_mut(&name) {
-                Some(slot) if !resources(slot).1.is_empty() => return self.fail(line, CBIT_VALUE),
+                Some(slot) if !resources(slot).1.is_empty() => {
+                    return self.fail(at, CBIT_VALUE, CBIT_HINT)
+                }
                 Some(slot) => *slot = Val::Runtime,
                 None => {}
             }
@@ -713,33 +757,38 @@ impl QirBuilder {
         if returns {
             self.returned = Some(Val::Runtime);
             self.divergence
-                .get_or_insert(format!("the loop at line {} may return", line));
+                .get_or_insert(Divergence { what: "loop", at });
         }
-        self.warn_classical_only(line, &capitalize(what));
+        self.warn_classical_only(at, &capitalize(what));
         Ok(())
     }
 
-    fn warn_classical_only(&mut self, line: usize, what: &str) {
-        self.warn(
-            line,
+    fn warn_classical_only(&mut self, at: SourceLoc, what: &str) {
+        let warning = Diagnostic::warning(
+            Phase::Lowering,
+            &at.into(),
             format!(
                 "{} only affects classical values; it is not represented in the OpenQASM output",
                 what
             ),
+            "Compute these values from the measured bits after the circuit has run",
         );
+        if !self.warnings.contains(&warning) {
+            self.warnings.push(warning);
+        }
     }
 
     fn lower_let(
         &mut self,
         ty: &Type,
         expr: &Expr,
-        line: usize,
+        at: SourceLoc,
         func: &mut QirFunction,
     ) -> Lower<Val> {
         match (ty, expr) {
             // Also for a register of size 1, whose literal alone is a qubit.
             (Type::Qreg(_), Expr::LiteralQubit(literal, _)) => {
-                self.check_unconditional(line)?;
+                self.check_unconditional(at)?;
                 let qubits = literal
                     .bits
                     .iter()
@@ -763,7 +812,7 @@ impl QirBuilder {
             _ => match (self.types.resolve_type(ty), self.take(expr, func)?) {
                 // Bits start as 0: allocate one that can receive a result later.
                 (Ok(Type::Cbit), Val::Int(0)) => Ok(Val::Cbit(self.alloc_cbit(func))),
-                (Ok(Type::Cbit), Val::Int(_)) => self.fail(line, CBIT_VALUE),
+                (Ok(Type::Cbit), Val::Int(_)) => self.fail(at, CBIT_VALUE, CBIT_HINT),
                 (_, value) => Ok(self.widen(value, ty)),
             },
         }
@@ -799,7 +848,7 @@ impl QirBuilder {
             self.shared_cbits.extend(cbits);
             if !qubits.is_empty() {
                 for slot in self.scopes.iter_mut().flat_map(|s| s.values_mut()) {
-                    mark_moved(slot, &qubits, expr.span().line);
+                    mark_moved(slot, &qubits, expr.span().into());
                 }
             }
         }
@@ -844,16 +893,16 @@ impl QirBuilder {
         target: &Expr,
         op: &BinaryOp,
         rhs: &Expr,
-        line: usize,
+        at: SourceLoc,
         func: &mut QirFunction,
     ) -> Lower<Val> {
         // Evaluate the target once: its index may contain a call.
         let place = self.eval_place(target, func)?;
         if let Val::Cbit(slot) = place.current {
             if *op != BinaryOp::Assign {
-                return self.fail(line, CBIT_VALUE);
+                return self.fail(at, CBIT_VALUE, CBIT_HINT);
             }
-            let cbit = self.assign_cbit(slot, rhs, line, func)?;
+            let cbit = self.assign_cbit(slot, rhs, at, func)?;
             if let Some(slot) = place.slot(self) {
                 *slot = Val::Cbit(cbit);
             }
@@ -871,7 +920,7 @@ impl QirBuilder {
                 BinaryOp::MulAssign => BinaryOp::Mul,
                 _ => BinaryOp::Div,
             };
-            self.fold_binary(&arith, current, new_value, line)?
+            self.fold_binary(&arith, current, new_value, at)?
         };
 
         if let Val::Test(cbit, _) = new_value {
@@ -882,7 +931,11 @@ impl QirBuilder {
                 *slot = widen_like(slot, new_value.clone());
                 Ok(new_value)
             }
-            None => self.fail(line, "Unsupported assignment target"),
+            None => self.fail(
+                at,
+                "Unsupported assignment target",
+                "Assign to a variable, an element or a field",
+            ),
         }
     }
 
@@ -892,13 +945,13 @@ impl QirBuilder {
         &mut self,
         slot: CbitId,
         rhs: &Expr,
-        line: usize,
+        at: SourceLoc,
         func: &mut QirFunction,
     ) -> Lower<CbitId> {
         if let Expr::Measure(arg, _) = rhs {
-            let qubit = self.qubit_operand(arg, line, func)?;
-            self.check_unconditional(line)?;
-            self.loc = SourceLoc::new(rhs.span().line, rhs.span().column);
+            let qubit = self.qubit_operand(arg, at, func)?;
+            self.check_unconditional(at)?;
+            self.loc = rhs.span().into();
             let cbit = if self.shared_cbits.contains(&slot) {
                 self.alloc_cbit(func)
             } else {
@@ -928,13 +981,13 @@ impl QirBuilder {
                 *self.measured_cbits.entry(slot).or_default() |= on_every_path;
                 Ok(slot)
             }
-            _ => self.fail(line, CBIT_VALUE),
+            _ => self.fail(at, CBIT_VALUE, CBIT_HINT),
         }
     }
 
     /// Resolve an lvalue to a description of where it lives.
     fn eval_place(&mut self, target: &Expr, func: &mut QirFunction) -> Lower<Place> {
-        let line = target.span().line;
+        let at = SourceLoc::from(target.span());
         match target {
             Expr::Variable(name, _) => match self.lookup(name).cloned() {
                 Some(current) => Ok(Place {
@@ -942,7 +995,11 @@ impl QirBuilder {
                     path: Vec::new(),
                     current,
                 }),
-                None => self.fail(line, format!("Unknown variable '{}'", name)),
+                None => self.fail(
+                    at,
+                    format!("Unknown variable '{}'", name),
+                    "Declare it first, or check the spelling",
+                ),
             },
             Expr::Index(base, index, _) => {
                 let mut place = self.eval_place(base, func)?;
@@ -953,17 +1010,24 @@ impl QirBuilder {
                             Some(v) => v.clone(),
                             None => {
                                 return self.fail(
-                                    line,
+                                    at,
                                     format!(
                                         "Index {} is out of bounds for size {}",
                                         idx,
                                         items.len()
                                     ),
+                                    bounds_hint(items.len()),
                                 )
                             }
                         }
                     }
-                    _ => return self.fail(line, "Cannot index this value"),
+                    _ => {
+                        return self.fail(
+                            at,
+                            "Cannot index this value",
+                            "Only registers and arrays have elements",
+                        )
+                    }
                 };
                 place.path.push(PathSeg::Index(idx as usize));
                 place.current = elem;
@@ -977,10 +1041,18 @@ impl QirBuilder {
                         place.current = v;
                         Ok(place)
                     }
-                    None => self.fail(line, format!("Cannot access field '{}'", field)),
+                    None => self.fail(
+                        at,
+                        format!("Cannot access field '{}'", field),
+                        "Only structs and tuples have fields",
+                    ),
                 }
             }
-            _ => self.fail(line, "Unsupported assignment target"),
+            _ => self.fail(
+                at,
+                "Unsupported assignment target",
+                "Assign to a variable, an element or a field",
+            ),
         }
     }
 
@@ -990,24 +1062,25 @@ impl QirBuilder {
         match self.eval(expr, func)? {
             Val::Int(i) => Ok(i),
             _ => self.fail(
-                expr.span().line,
+                expr.span().into(),
                 format!(
                     "{} must be a compile-time integer constant",
                     capitalize(what)
                 ),
+                "Its value must be known before the circuit runs, so it cannot depend on a measurement",
             ),
         }
     }
 
     fn eval(&mut self, expr: &Expr, func: &mut QirFunction) -> Lower<Val> {
-        let line = expr.span().line;
+        let at = SourceLoc::from(expr.span());
         match expr {
             Expr::LiteralInt(v, _) => Ok(Val::Int(*v)),
             Expr::LiteralFloat(v, _) => Ok(Val::Float(*v)),
             Expr::LiteralBool(v, _) => Ok(Val::Bool(*v)),
             Expr::LiteralString(v, _) => Ok(Val::Str(v.clone())),
             Expr::LiteralQubit(bits, _) => {
-                self.check_unconditional(line)?;
+                self.check_unconditional(at)?;
                 if bits.bits.len() == 1 {
                     Ok(Val::Qubit(self.alloc_qubit(bits.bits[0] == 1, func)))
                 } else {
@@ -1024,24 +1097,29 @@ impl QirBuilder {
                 match find_moved(&value) {
                     Some((qubit, moved_at)) => {
                         let name = func.describe_qubit(qubit);
-                        self.fail(
-                            line,
-                            format!(
-                                "Use of moved quantum value '{}' (moved at line {})",
-                                name, moved_at
-                            ),
-                        )
+                        let error = Diagnostic::error(
+                            Phase::Ownership,
+                            &at.into(),
+                            format!("Use of moved quantum value '{}'", name),
+                            "Quantum values cannot be copied (no-cloning); use the new binding instead",
+                        );
+                        let detail = format!(" (moved at line {})", moved_at.line);
+                        self.report(error.relate(&moved_at.into(), "moved here", detail))
                     }
                     None => Ok(value),
                 }
             }
-            Expr::Variable(name, _) => self.fail(line, format!("Unknown variable '{}'", name)),
+            Expr::Variable(name, _) => self.fail(
+                at,
+                format!("Unknown variable '{}'", name),
+                "Declare it first, or check the spelling",
+            ),
             Expr::BinaryOp(lhs, op, rhs, _) => match op {
                 BinaryOp::Assign
                 | BinaryOp::AddAssign
                 | BinaryOp::SubAssign
                 | BinaryOp::MulAssign
-                | BinaryOp::DivAssign => self.lower_assign(lhs, op, rhs, line, func),
+                | BinaryOp::DivAssign => self.lower_assign(lhs, op, rhs, at, func),
                 _ => {
                     let l = self.eval(lhs, func)?;
                     // The right side may measure into the same bit again.
@@ -1049,32 +1127,34 @@ impl QirBuilder {
                         self.shared_cbits.extend(bit_of(&l));
                     }
                     let r = self.eval(rhs, func)?;
-                    self.fold_binary(op, l, r, line)
+                    self.fold_binary(op, l, r, at)
                 }
             },
             Expr::UnaryOp(op, operand, _) => match (op, self.eval(operand, func)?) {
                 (UnaryOp::Neg, Val::Int(i)) => match i.checked_neg() {
                     Some(v) => Ok(Val::Int(v)),
-                    None => self.fail(line, "Integer overflow in negation"),
+                    None => self.fail(at, "Integer overflow in negation", INT_RANGE),
                 },
                 (UnaryOp::Neg, Val::Float(f)) => Ok(Val::Float(-f)),
                 (UnaryOp::Not, Val::Bool(b)) => Ok(Val::Bool(!b)),
                 (UnaryOp::Not, Val::Test(cbit, value)) => Ok(Val::Test(cbit, !value)),
                 (_, Val::Runtime) | (_, Val::Cbit(_)) => Ok(Val::Runtime),
-                (op, _) => self.fail(line, format!("Unsupported unary operator {:?}", op)),
+                (op, _) => self.fail(
+                    at,
+                    format!("Unsupported unary operator {:?}", op),
+                    "Use `-` on numbers and `!` on bool",
+                ),
             },
-            Expr::Call(name, args, _) => self.inline_call(name, args, line, func),
+            Expr::Call(name, args, _) => self.inline_call(name, args, at, func),
             Expr::Measure(arg, _) => {
-                let qubit = self.qubit_operand(arg, line, func)?;
-                self.check_unconditional(line)?;
-                self.loc = SourceLoc::new(line, expr.span().column);
+                let qubit = self.qubit_operand(arg, at, func)?;
+                self.check_unconditional(at)?;
+                self.loc = expr.span().into();
                 let cbit = self.alloc_cbit(func);
                 self.emit_measure(qubit, cbit, func);
                 Ok(Val::Cbit(cbit))
             }
-            Expr::GateApply(gate, args, span) => {
-                self.lower_gate(gate, args, SourceLoc::new(span.line, span.column), func)
-            }
+            Expr::GateApply(gate, args, span) => self.lower_gate(gate, args, span.into(), func),
             Expr::Index(base, index, _) => {
                 let base = self.eval(base, func)?;
                 let idx = self.const_int(index, func, "an index")?;
@@ -1083,19 +1163,28 @@ impl QirBuilder {
                         match usize::try_from(idx).ok().and_then(|i| items.get(i)) {
                             Some(v) => Ok(v.clone()),
                             None => self.fail(
-                                line,
+                                at,
                                 format!("Index {} is out of bounds for size {}", idx, items.len()),
+                                bounds_hint(items.len()),
                             ),
                         }
                     }
-                    _ => self.fail(line, "Cannot index this value"),
+                    _ => self.fail(
+                        at,
+                        "Cannot index this value",
+                        "Only registers and arrays have elements",
+                    ),
                 }
             }
             Expr::MemberAccess(base, field, _) => {
                 let base = self.eval(base, func)?;
                 match member(&base, field) {
                     Some(v) => Ok(v),
-                    None => self.fail(line, format!("Cannot access field '{}'", field)),
+                    None => self.fail(
+                        at,
+                        format!("Cannot access field '{}'", field),
+                        "Only structs and tuples have fields",
+                    ),
                 }
             }
             Expr::Tuple(items, _) => {
@@ -1120,11 +1209,11 @@ impl QirBuilder {
         }
     }
 
-    fn fold_binary(&mut self, op: &BinaryOp, l: Val, r: Val, line: usize) -> Lower<Val> {
+    fn fold_binary(&mut self, op: &BinaryOp, l: Val, r: Val, at: SourceLoc) -> Lower<Val> {
         use Val::*;
         let is_runtime = |v: &Val| matches!(v, Runtime | Cbit(_) | Test(..));
         if is_runtime(&l) || is_runtime(&r) {
-            return self.fold_test(op, l, r, line);
+            return self.fold_test(op, l, r, at);
         }
         let as_f = |v: &Val| match v {
             Int(i) => Some(*i as f64),
@@ -1135,7 +1224,13 @@ impl QirBuilder {
             (BinaryOp::Add, Int(a), Int(b)) => a.checked_add(*b).map(Int),
             (BinaryOp::Sub, Int(a), Int(b)) => a.checked_sub(*b).map(Int),
             (BinaryOp::Mul, Int(a), Int(b)) => a.checked_mul(*b).map(Int),
-            (BinaryOp::Div, Int(_), Int(0)) => return self.fail(line, "Division by zero"),
+            (BinaryOp::Div, Int(_), Int(0)) => {
+                return self.fail(
+                    at,
+                    "Division by zero",
+                    "Check that the right side is not 0 before dividing",
+                )
+            }
             (BinaryOp::Div, Int(a), Int(b)) => a.checked_div(*b).map(Int),
             (BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div, _, _) => {
                 match (as_f(&l), as_f(&r)) {
@@ -1173,19 +1268,23 @@ impl QirBuilder {
         };
         match result {
             Some(v) => Ok(v),
-            None => self.fail(
-                line,
-                format!(
-                    "Cannot evaluate {:?} on these operands at compile time (or integer overflow)",
-                    op
+            None => match (op, &l, &r) {
+                (BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div, Int(_), Int(_)) => {
+                    let message = format!("The result of `{}` does not fit into an int", op);
+                    self.fail(at, message, INT_RANGE)
+                }
+                _ => self.fail(
+                    at,
+                    format!("Cannot evaluate `{}` on these values", op),
+                    "Compare a measured bit with 0 or 1 first, and check floats for a division by zero",
                 ),
-            ),
+            },
         }
     }
 
     /// Fold an operation on run-time data. If it depends on a single classical
     /// bit, working it out for both values of the bit gives the exact result.
-    fn fold_test(&mut self, op: &BinaryOp, l: Val, r: Val, line: usize) -> Lower<Val> {
+    fn fold_test(&mut self, op: &BinaryOp, l: Val, r: Val, at: SourceLoc) -> Lower<Val> {
         let mut bits: Vec<CbitId> = [&l, &r].into_iter().filter_map(bit_of).collect();
         bits.dedup();
         if bits.len() != 1 || l == Val::Runtime || r == Val::Runtime {
@@ -1196,8 +1295,8 @@ impl QirBuilder {
             Val::Test(_, value) => Val::Bool(bit == *value),
             v => v.clone(),
         };
-        let if_one = self.fold_binary(op, given(&l, true), given(&r, true), line)?;
-        let if_zero = self.fold_binary(op, given(&l, false), given(&r, false), line)?;
+        let if_one = self.fold_binary(op, given(&l, true), given(&r, true), at)?;
+        let if_zero = self.fold_binary(op, given(&l, false), given(&r, false), at)?;
         Ok(match (if_one, if_zero) {
             (Val::Bool(one), Val::Bool(zero)) if one != zero => Val::Test(bits[0], one),
             (one, zero) => join(one, zero).unwrap_or(Val::Runtime),
@@ -1208,21 +1307,23 @@ impl QirBuilder {
     fn qubit_operand(
         &mut self,
         expr: &Expr,
-        line: usize,
+        at: SourceLoc,
         func: &mut QirFunction,
     ) -> Lower<QubitId> {
         match self.eval(expr, func)? {
             Val::Qubit(q) => Ok(q),
             Val::Array(_) => self.fail(
-                line,
-                "Expected a single qubit but found a register; index it, e.g. q[0]",
+                at,
+                "Expected a single qubit but found a register",
+                "Index it, e.g. q[0]",
             ),
             other => self.fail(
-                line,
+                at,
                 format!(
                     "Operand does not resolve to a qubit (found {})",
                     describe(&other)
                 ),
+                "Pass a qubit here",
             ),
         }
     }
@@ -1231,19 +1332,25 @@ impl QirBuilder {
         &mut self,
         gate: &AstGate,
         args: &[Expr],
-        loc: SourceLoc,
+        at: SourceLoc,
         func: &mut QirFunction,
     ) -> Lower<Val> {
-        let line = loc.line;
         let angle = match gate {
             AstGate::RX(a) | AstGate::RY(a) | AstGate::RZ(a) => match self.eval(a, func)? {
                 Val::Int(i) => Some(i as f64),
                 Val::Float(f) if f.is_finite() => Some(f),
-                Val::Float(_) => return self.fail(line, "Rotation angle is not a finite number"),
+                Val::Float(_) => {
+                    return self.fail(
+                        a.span().into(),
+                        "Rotation angle is not a finite number",
+                        "Check the calculation for a division by zero or an overflow",
+                    )
+                },
                 _ => {
                     return self.fail(
-                        line,
+                        a.span().into(),
                         "Rotation angle must be a compile-time numeric constant",
+                        "It cannot depend on a measurement; use an `if` with a fixed angle in each branch",
                     )
                 }
             },
@@ -1251,7 +1358,7 @@ impl QirBuilder {
         };
         let qir_gate = match QirGate::from_ast_gate(gate, angle) {
             Some(g) => g,
-            None => return self.fail(line, "Unsupported gate"),
+            None => return self.fail(at, "Unsupported gate", "Use one of the built-in gates"),
         };
 
         let mut operands = Vec::new();
@@ -1260,7 +1367,7 @@ impl QirBuilder {
         }
 
         // Operand evaluation may have moved `self.loc`; tag the gate with its own position.
-        self.loc = loc;
+        self.loc = at;
 
         // Single-qubit gate on a whole register: apply it to every element.
         if operands.len() == 1 {
@@ -1271,16 +1378,17 @@ impl QirBuilder {
                         Val::Qubit(q) => qubits.push(*q),
                         other => {
                             return self.fail(
-                                line,
+                                at,
                                 format!(
                                     "Gate operand does not resolve to a qubit (found {})",
                                     describe(other)
                                 ),
+                                "Pass a qubit here",
                             )
                         }
                     }
                 }
-                self.check_unconditional(line)?;
+                self.check_unconditional(at)?;
                 for q in &qubits {
                     self.emit(
                         func,
@@ -1301,38 +1409,41 @@ impl QirBuilder {
                 Val::Qubit(q) => {
                     if qubits.contains(q) {
                         return self.fail(
-                            line,
+                            at,
                             format!(
-                                "The same qubit ({}) is passed more than once to one gate",
-                                q
+                                "The same qubit '{}' is passed more than once to one gate",
+                                func.describe_qubit(*q)
                             ),
+                            "A multi-qubit gate needs distinct qubits",
                         );
                     }
                     qubits.push(*q)
                 }
                 other => {
                     return self.fail(
-                        line,
+                        at,
                         format!(
                             "Gate operand does not resolve to a qubit (found {})",
                             describe(other)
                         ),
+                        "Pass a qubit here",
                     )
                 }
             }
         }
         if qubits.len() != qir_gate.arity() {
             return self.fail(
-                line,
+                at,
                 format!(
-                    "Gate expects {} qubit(s), got {}",
-                    qir_gate.arity(),
+                    "Gate expects {}, got {}",
+                    plural(qir_gate.arity(), "qubit"),
                     qubits.len()
                 ),
+                "Pass one qubit for each",
             );
         }
 
-        self.check_unconditional(line)?;
+        self.check_unconditional(at)?;
         self.emit(
             func,
             QirOp::ApplyGate {
@@ -1378,7 +1489,9 @@ impl Place {
     }
 }
 
+const INT_RANGE: &str = "An int holds 64 bits; use float for larger numbers";
 const CBIT_VALUE: &str = "A cbit can only start as 0 or receive a measurement result; copying another cbit or a number into it cannot be written in the OpenQASM 3 output";
+const CBIT_HINT: &str = "Use the first cbit itself, or keep the value in an `int` or `bool`";
 
 /// A variable, or an element or field of one.
 fn is_place(expr: &Expr) -> bool {
@@ -1475,25 +1588,25 @@ fn bit_of(v: &Val) -> Option<CbitId> {
     }
 }
 
-fn find_moved(v: &Val) -> Option<(QubitId, usize)> {
+fn find_moved(v: &Val) -> Option<(QubitId, SourceLoc)> {
     match v {
-        Val::Moved(qubit, line) => Some((*qubit, *line)),
+        Val::Moved(qubit, at) => Some((*qubit, *at)),
         _ => parts(v).into_iter().find_map(find_moved),
     }
 }
 
 /// Replace `qubits` wherever they are held in `slot`.
-fn mark_moved(slot: &mut Val, qubits: &HashSet<QubitId>, line: usize) {
+fn mark_moved(slot: &mut Val, qubits: &HashSet<QubitId>, at: SourceLoc) {
     match slot {
-        Val::Qubit(q) if qubits.contains(q) => *slot = Val::Moved(*q, line),
+        Val::Qubit(q) if qubits.contains(q) => *slot = Val::Moved(*q, at),
         Val::Array(items) | Val::Tuple(items) => {
             for item in items {
-                mark_moved(item, qubits, line);
+                mark_moved(item, qubits, at);
             }
         }
         Val::Struct(fields) => {
             for (_, item) in fields {
-                mark_moved(item, qubits, line);
+                mark_moved(item, qubits, at);
             }
         }
         _ => {}

@@ -30,7 +30,7 @@ pub struct TrialInput<'a> {
 
 pub enum TrialError {
     /// The function does not compile.
-    Invalid(Vec<String>),
+    Invalid(Vec<Diagnostic>),
     /// It does, but what it returns cannot be told apart by a check.
     Unsupported(String),
 }
@@ -107,7 +107,7 @@ impl QirBuilder {
             settings: Vec::new(),
         };
         self.scopes = vec![HashMap::new()];
-        self.loc = SourceLoc::new(function.span.line, function.span.column);
+        self.loc = SourceLoc::from(&function.span);
         let result = self.lower_trial(function, input, run, &mut trial, &mut func);
         if !self.errors.is_empty() {
             return Err(TrialError::Invalid(std::mem::take(&mut self.errors)));
@@ -148,7 +148,11 @@ impl QirBuilder {
         for param in &function.params {
             let value = if is_setting(&param.ty, &self.types) {
                 let Some(expr) = values.next() else {
-                    return self.fail(param.span.line, format!("'{}' has no value", param.name));
+                    return self.fail(
+                        (&param.span).into(),
+                        format!("'{}' has no value", param.name),
+                        "Give it one, as in `given name = value`",
+                    );
                 };
                 let value = self.eval(expr, func)?;
                 let value = self.widen(value, &param.ty);
@@ -167,7 +171,7 @@ impl QirBuilder {
             return Ok(Ok(()));
         }
 
-        let value = self.inline_body(function, params, function.span.line, func)?;
+        let value = self.inline_body(function, params, (&function.span).into(), func)?;
         if result_is_params(function, &self.types) {
             let qubits = |wire: &&Wire| matches!(wire, Wire::Qubit(_));
             trial.outputs = trial.inputs.iter().filter(qubits).copied().collect();

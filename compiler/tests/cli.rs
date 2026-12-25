@@ -4,9 +4,17 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn qclang(args: &[&str]) -> Output {
+    qclang_with(args, &[])
+}
+
+/// Run with these environment variables and no others that affect colours.
+fn qclang_with(args: &[&str], vars: &[(&str, &str)]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_qclang"))
         .args(args)
-        .arg("--no-color")
+        .env_remove("NO_COLOR")
+        .env_remove("CLICOLOR")
+        .env_remove("CLICOLOR_FORCE")
+        .envs(vars.iter().copied())
         .output()
         .expect("failed to run qclang")
 }
@@ -90,14 +98,15 @@ fn partial_failure_exits_non_zero() {
     let o = qclang(&["compile", good.to_str().unwrap(), bad.to_str().unwrap()]);
     assert_eq!(o.status.code(), Some(1));
     assert!(dir.join("good.qasm").exists());
-    assert!(stderr(&o).contains("Compiled 1/2 files"));
+    assert!(stderr(&o).contains("error: 1 of 2 files failed"));
 }
 
 #[test]
 fn missing_input_file_exits_non_zero() {
     let o = qclang(&["compile", "definitely/not/here.qc"]);
     assert_eq!(o.status.code(), Some(1));
-    assert!(stderr(&o).contains("Failed to read"));
+    let expected = "error: cannot read `definitely/not/here.qc`: no such file\n";
+    assert_eq!(stderr(&o), expected);
 }
 
 #[test]
@@ -146,8 +155,10 @@ fn show_prints_generated_code() {
     let dir = scratch("cli_show");
     let input = write(&dir, "bell.qc", BELL);
     let o = qclang(&["compile", input.to_str().unwrap(), "--show"]);
-    assert!(stdout(&o).contains("--- Generated OpenQASM ---"));
-    assert!(stdout(&o).contains("OPENQASM 3.0;"));
+    // Exactly the file, so that the output can be piped into another program.
+    let file = fs::read_to_string(dir.join("bell.qasm")).unwrap();
+    assert!(file.contains("OPENQASM 3.0;"));
+    assert_eq!(stdout(&o).trim_end(), file.trim_end());
 }
 
 #[test]
@@ -176,7 +187,7 @@ fn warnings_are_printed_but_do_not_fail() {
     );
     let o = qclang(&["compile", input.to_str().unwrap()]);
     assert!(o.status.success());
-    assert!(stderr(&o).contains("[WARN]"));
+    assert!(stderr(&o).contains("warning[circuit]: "), "{}", stderr(&o));
 }
 
 #[test]
@@ -186,7 +197,8 @@ fn check_command() {
     let bad = write(&dir, "bad.qc", BAD);
     let o = qclang(&["check", good.to_str().unwrap()]);
     assert!(o.status.success());
-    assert!(stdout(&o).contains("OK"));
+    assert!(stderr(&o).contains("     Checked "), "{}", stderr(&o));
+    assert!(stderr(&o).contains("    Finished 1 file in "));
     let o = qclang(&["check", good.to_str().unwrap(), bad.to_str().unwrap()]);
     assert_eq!(o.status.code(), Some(1));
     assert!(stderr(&o).contains("used after measurement"));
@@ -213,13 +225,6 @@ fn check_fails_whenever_compile_does() {
             "fn main() -> int { qreg q[2] = |00>; let k: int = 0; for i in range(0, 2) { let r: cbit = measure(q[k]); } return 0; }",
         ),
     ];
-    let errors = |o: &Output| -> Vec<String> {
-        stderr(o)
-            .lines()
-            .filter(|l| l.starts_with("  - "))
-            .map(String::from)
-            .collect()
-    };
     let dir = scratch("cli_check_lowering");
     for (name, src) in cases {
         let input = write(&dir, &format!("{}.qc", name), src);
@@ -227,11 +232,11 @@ fn check_fails_whenever_compile_does() {
         let check = qclang(&["check", input.to_str().unwrap()]);
         assert_eq!(compile.status.code(), Some(1), "{}", name);
         assert_eq!(check.status.code(), Some(1), "{}", name);
-        assert!(!errors(&check).is_empty(), "{}", name);
+        assert!(stderr(&check).starts_with("error["), "{}", name);
         // These programs must get past the parser to test anything.
-        assert!(!stderr(&check).contains("Syntax error"), "{}", name);
-        assert_eq!(errors(&check), errors(&compile), "{}", name);
-        assert!(!stdout(&check).contains("OK"), "{}", name);
+        assert!(!stderr(&check).contains("error[syntax]"), "{}", name);
+        assert_eq!(stderr(&check), stderr(&compile), "{}", name);
+        assert!(!stderr(&check).contains("Checked"), "{}", name);
     }
 }
 
@@ -263,7 +268,7 @@ fn check_writes_no_files_and_shows_warnings() {
     );
     let o = qclang(&["check", input.to_str().unwrap()]);
     assert!(o.status.success(), "{}", stderr(&o));
-    assert!(stderr(&o).contains("[WARN]"));
+    assert!(stderr(&o).contains("warning[circuit]: "));
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
 }
 
@@ -287,7 +292,7 @@ fn run_reports_statistics_and_simulates() {
     let o = qclang(&["run", input.to_str().unwrap(), "--simulate"]);
     assert!(o.status.success(), "{}", stderr(&o));
     let out = stdout(&o);
-    assert!(out.contains("Depth          : 3"), "{}", out);
+    assert!(out.contains("\ndepth           3\n"), "{}", out);
     // Bell pair: both measurements agree
     let results: Vec<&str> = out
         .lines()
@@ -360,7 +365,7 @@ fn capabilities_are_honest() {
 fn benchmark_runs_a_valid_program() {
     let o = qclang(&["benchmark", "-i", "5"]);
     assert!(o.status.success(), "{}", stderr(&o));
-    assert!(stdout(&o).contains("Average Compile Time"));
+    assert!(stdout(&o).contains("average "));
 }
 
 #[test]
@@ -398,7 +403,9 @@ fn a_broken_promise_fails_check_and_compile_and_writes_nothing() {
         assert_eq!(o.status.code(), Some(1), "{:?}", args);
         let all = stdout(&o) + &stderr(&o);
         for part in [
-            "Promise error at line 2:5: 'flip' does not do what it promises",
+            "error[promise]: 'flip' does not do what it promises",
+            "p.qc:2:5\n",
+            "2 |     given 0 expect |1>\n  |     ^^^^^^^^^^^^^^^^^^\n",
             "expected: |1>",
             "actual:   |0>",
         ] {
@@ -420,7 +427,8 @@ fn kept_and_unchecked_promises_are_counted() {
     );
     let o = qclang(&["check", good.to_str().unwrap()]);
     assert!(o.status.success(), "{}", stderr(&o));
-    assert!(stdout(&o).contains("OK (1 promise kept)"), "{}", stdout(&o));
+    let summary = |o: &Output| stderr(o).lines().last().unwrap_or("").to_string();
+    assert!(summary(&o).ends_with("s, 1 promise kept"), "{}", stderr(&o));
 
     let zeros = "0".repeat(21);
     let large = write(
@@ -435,8 +443,8 @@ fn kept_and_unchecked_promises_are_counted() {
     );
     let o = qclang(&["compile", "-f", "json", large.to_str().unwrap()]);
     assert!(o.status.success(), "{}", stderr(&o));
-    let kept = "All files compiled successfully (1 promise kept, 1 not checked).";
-    assert!(stdout(&o).contains(kept), "{}", stdout(&o));
+    let kept = "s, 1 promise kept, 1 not checked";
+    assert!(summary(&o).ends_with(kept), "{}", stderr(&o));
     assert!(stderr(&o).contains("the promise of 'f' was not checked: too large"));
     let report: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(dir.join("large.json")).unwrap()).unwrap();
@@ -449,5 +457,244 @@ fn kept_and_unchecked_promises_are_counted() {
     // Nothing changes for programs without promises.
     let plain = write(&dir, "plain.qc", BELL);
     let o = qclang(&["check", plain.to_str().unwrap()]);
-    assert!(stdout(&o).trim_end().ends_with(": OK"), "{}", stdout(&o));
+    assert!(!stderr(&o).contains(" kept"), "{}", stderr(&o));
+}
+
+/// The `.qc` files that must not compile.
+fn broken_programs() -> Vec<PathBuf> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let dirs = [
+        "tests/ui/fail",
+        "../examples/invalid",
+        "../tests/stage1/unsafe",
+    ];
+    let files = dirs
+        .iter()
+        .flat_map(|dir| fs::read_dir(root.join(dir)).unwrap());
+    files
+        .map(|f| f.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "qc"))
+        .collect()
+}
+
+#[test]
+fn every_error_shows_the_place_the_line_a_caret_and_a_hint() {
+    let programs = broken_programs();
+    assert!(programs.len() >= 30, "{}", programs.len());
+    for path in programs {
+        let source = fs::read_to_string(&path).unwrap();
+        let file = path.to_str().unwrap();
+        let o = qclang(&["check", file]);
+        assert_eq!(o.status.code(), Some(1), "{}", file);
+        assert_eq!(stdout(&o), "", "{}", file);
+        let text = stderr(&o);
+        let (errors, end) = text.split_at(text.rfind("\nerror: could not").unwrap());
+        assert!(end.contains(file), "{}", end);
+        let errors: Vec<&str> = errors.split("\nerror[").collect();
+        for error in errors {
+            let place = error.lines().find(|l| l.trim_start().starts_with("--> "));
+            let place = place.unwrap_or_else(|| panic!("no place: {}", text));
+            let mut numbers = place.rsplit(':').map(|n| n.parse::<usize>().unwrap());
+            let (column, line) = (numbers.next().unwrap(), numbers.next().unwrap());
+            let shown = source.lines().nth(line - 1).unwrap().replace('\t', "    ");
+            let quoted = format!("{} | {}", line, shown.trim_end());
+            let mut rest = error.lines().skip_while(|l| l.trim_start() != quoted);
+            assert!(rest.next().is_some(), "line {} is missing: {}", line, text);
+            let caret = rest.next().unwrap_or("");
+            assert!(caret.contains('^'), "no caret: {}", text);
+            if !source.contains('\t') && source.is_ascii() {
+                let gutter = caret.find('|').unwrap() + 2;
+                assert_eq!(caret.find('^').unwrap() - gutter + 1, column, "{}", text);
+            }
+            let mut notes = error.lines().map(str::trim_start);
+            let hint = notes.find(|l| l.starts_with("= hint:"));
+            let hint = hint.unwrap_or_else(|| panic!("no hint: {}", text));
+            assert!(hint.len() > "= hint: ".len() + 10, "{}", text);
+        }
+    }
+}
+
+#[test]
+fn colors_follow_the_flag_then_the_environment_then_the_terminal() {
+    let dir = scratch("cli_color");
+    let good = write(&dir, "good.qc", BELL);
+    let bad = write(&dir, "bad.qc", BAD);
+    let (good, bad) = (good.to_str().unwrap(), bad.to_str().unwrap());
+    /// Flags, environment variables, and whether the output is coloured.
+    type Case<'a> = (&'a [&'a str], &'a [(&'a str, &'a str)], bool);
+    let cases: [Case; 9] = [
+        // Here, neither stream is a terminal.
+        (&[], &[], false),
+        (&["--color=auto"], &[], false),
+        (&["--color=always"], &[], true),
+        (&["--color", "always"], &[], true),
+        (&["--color=never"], &[("CLICOLOR_FORCE", "1")], false),
+        (&["--no-color"], &[("CLICOLOR_FORCE", "1")], false),
+        (&[], &[("CLICOLOR_FORCE", "1")], true),
+        (&["--color=always"], &[("NO_COLOR", "1")], true),
+        (&[], &[("NO_COLOR", "1")], false),
+    ];
+    for (flags, vars, colored) in cases {
+        for command in [
+            &["check", good, bad][..],
+            &["test", dir.to_str().unwrap()],
+            &["capabilities"],
+            &["check", "nothing.qc"],
+            // The argument parser prints these.
+            &["--help"],
+            &["frobnicate"],
+        ] {
+            let o = qclang_with(&[flags, command].concat(), vars);
+            let text = stdout(&o) + &stderr(&o);
+            assert_eq!(text.contains('\x1b'), colored, "{:?} {:?}", flags, command);
+        }
+    }
+    assert_eq!(qclang(&["--color=red", "info"]).status.code(), Some(2));
+}
+
+#[test]
+fn colors_change_nothing_but_the_colors() {
+    let plain = |text: String| {
+        let mut parts = text.split('\x1b');
+        let mut plain = parts.next().unwrap().to_string();
+        for part in parts {
+            plain += part.split_once('m').expect("only colours are used").1;
+        }
+        plain
+    };
+    for path in broken_programs() {
+        let file = path.to_str().unwrap();
+        let colored = qclang(&["check", "--color=always", file]);
+        assert_eq!(plain(stderr(&colored)), stderr(&qclang(&["check", file])));
+    }
+}
+
+#[test]
+fn quiet_prints_only_problems_and_results() {
+    let dir = scratch("cli_quiet");
+    let good = write(&dir, "good.qc", BELL);
+    let good = good.to_str().unwrap();
+    for quiet in ["-q", "--quiet", "--silent"] {
+        for command in ["check", "compile"] {
+            let o = qclang(&[command, quiet, good]);
+            assert!(o.status.success());
+            assert_eq!(stdout(&o) + &stderr(&o), "", "{} {}", command, quiet);
+        }
+    }
+    let o = qclang(&["compile", "-q", "--show", good]);
+    assert!(stdout(&o).starts_with("// Generated by QCLang"));
+    assert_eq!(stderr(&o), "");
+    let o = qclang(&["test", "-q", dir.to_str().unwrap()]);
+    assert_eq!(stdout(&o) + &stderr(&o), "");
+
+    let bad = write(&dir, "bad.qc", BAD);
+    let o = qclang(&["check", "-q", bad.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(stderr(&o).starts_with("error[ownership]: "));
+    let o = qclang(&["test", "-q", dir.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(stdout(&o).starts_with("FAIL  bad.qc"), "{}", stdout(&o));
+
+    // A promise that was not checked is never passed over in silence.
+    let zeros = "0".repeat(21);
+    let large = write(
+        &dir,
+        "large.qc",
+        &format!(
+            "fn f(r: qreg[21]) -> qreg[21] given {zeros} expect |{zeros}> {{ return r; }}\nfn main() -> int {{ return 0; }}",
+        ),
+    );
+    let o = qclang(&["check", "-q", large.to_str().unwrap()]);
+    assert!(o.status.success());
+    assert!(stderr(&o).starts_with("warning[promise]: the promise of 'f' was not checked"));
+    assert_eq!(
+        qclang(&["check", "-q", "-v", good]).status.code(),
+        Some(2),
+        "these flags contradict each other"
+    );
+}
+
+#[test]
+fn every_failure_says_why_and_exits_with_1() {
+    let dir = scratch("cli_failures");
+    let empty = scratch("cli_failures_empty");
+    let empty = empty.to_str().unwrap();
+    fs::write(
+        dir.join("latin.qc"),
+        b"// caf\xe9\nfn main() -> int { return 0; }",
+    )
+    .unwrap();
+    let latin = dir.join("latin.qc");
+    let good = write(&dir, "good.qc", BELL);
+    let file = good.to_str().unwrap();
+    // Without measurements there is nothing to run.
+    let still = write(&dir, "still.qc", "fn main() -> int { return 0; }");
+    let cases: [(&[&str], &str); 8] = [
+        (&["check", empty], "it is a directory"),
+        (&["check", latin.to_str().unwrap()], "it is not UTF-8 text"),
+        (&["test", "no/such/dir"], "no such directory"),
+        (&["test", empty], "no .qc files in"),
+        (
+            &["test", dir.to_str().unwrap(), "-p", "xyz"],
+            "no .qc files whose name contains 'xyz'",
+        ),
+        (&["compile", file, "-o", file], "cannot create"),
+        (&["run", "no.qc"], "no such file"),
+        (
+            &["run", still.to_str().unwrap(), "--provider", "local"],
+            "no measurements",
+        ),
+    ];
+    for (args, reason) in cases {
+        let o = qclang(args);
+        assert_eq!(o.status.code(), Some(1), "{:?}", args);
+        let text = stderr(&o);
+        assert!(text.contains("error: "), "{:?}: {}", args, text);
+        assert!(text.contains(reason), "{:?}: {}", args, text);
+    }
+    for args in [&[][..], &["check"], &["compile", "-f", "exe", file]] {
+        assert_eq!(qclang(args).status.code(), Some(2), "{:?}", args);
+    }
+}
+
+#[test]
+fn the_test_command_shows_why_a_program_does_not_compile() {
+    let dir = scratch("cli_test_diagnostics");
+    write(&dir, "bad.qc", BAD);
+    write(
+        &dir,
+        "other.qc",
+        &format!("// expect-error: a different reason\n{}", BAD),
+    );
+    let o = qclang(&["test", dir.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(stdout(&o).contains("FAIL  bad.qc    does not compile (1 error)\n"));
+    assert!(stdout(&o).contains("no error contains 'a different reason'"));
+    assert_eq!(stderr(&o).matches("error[ownership]: ").count(), 2);
+}
+
+#[test]
+fn the_repl_fails_when_a_piped_program_does() {
+    use std::io::Write;
+    use std::process::Stdio;
+    for (input, code) in [
+        (BELL.to_string(), 0),
+        (format!("{}\n{}\nexit\n", BAD, BELL), 1),
+    ] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_qclang"))
+            .arg("repl")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(input.as_bytes()).unwrap();
+        drop(stdin);
+        let o = child.wait_with_output().unwrap();
+        assert_eq!(o.status.code(), Some(code), "{}", stderr(&o));
+        // No prompts, so the output is a program.
+        assert!(stdout(&o).starts_with("// Generated by QCLang"));
+        assert_eq!(stderr(&o).contains(" --> repl:1:"), code == 1);
+    }
 }

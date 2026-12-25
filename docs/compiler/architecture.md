@@ -8,6 +8,7 @@
 compiler/                     crate `qclang_compiler` (library + `qclang` binary)
   build.rs                    embeds the git commit hash (GIT_HASH)
   src/lib.rs                  Compiler::compile_with_stats: the pipeline driver
+  src/diagnostic.rs           errors and warnings, shown with their source lines
   src/lexer.rs                logos tokenizer, `lex()` returns tokens + errors
   src/parser.rs               recursive-descent parser with error recovery
   src/ast.rs                  AST types
@@ -15,7 +16,6 @@ compiler/                     crate `qclang_compiler` (library + `qclang` binary
     analyzer.rs               types, scopes, returns, call/gate checking
     ownership_checker.rs      affine ownership rules on the AST
     symbols.rs                SymbolTable, TypeRegistry
-    errors.rs                 SemanticError (line:column + hint)
   src/qir/                    QCLang internal IR (not QIR-Alliance QIR)
     types.rs, operations.rs   ids, values, QirOp, QirGate
     mod.rs                    QirModule/QirFunction/QirBlock, text printer
@@ -65,4 +65,4 @@ QCLang is a *front-end-heavy* compiler. The type system (including affine owners
 
 ## Dependencies
 
-`logos` (lexer), `clap` (CLI), `colored` and `indicatif` (terminal output), `serde`/`serde_json` (`-f json`), `chrono` (build timestamp), `self_update` (`qclang update`), `num-complex` and `rand` (simulator). `lazy_static` and `regex` are declared in `Cargo.toml` but currently unused.
+`logos` (lexer), `clap` (CLI), `anstream`, `anstyle` and `unicode-width` (terminal output), `serde`/`serde_json` (`-f json`), `chrono` (build timestamp), `self_update` (`qclang update`), `num-complex` and `rand` (simulator). `lazy_static` and `regex` are declared in `Cargo.toml` but currently unused.

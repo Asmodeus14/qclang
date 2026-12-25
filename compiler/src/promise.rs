@@ -24,13 +24,14 @@
 use crate::ast::{
     Decimal, Expect, Expr, Function, Given, Percentage, Program, Promise, Term, Type,
 };
+use crate::diagnostic::{Diagnostic, Phase};
 use crate::qir::analysis::QirAnalyzer;
 use crate::qir::builder::trial::{
     is_setting, result_is_params, type_parts, Part, Trial, TrialError, TrialInput,
 };
 use crate::qir::builder::QirBuilder;
 use crate::qir::{BitState, QirBlock, QirOp};
-use crate::semantics::{SemanticError, TypeRegistry};
+use crate::semantics::TypeRegistry;
 use crate::statevector::{
     probabilities, simulate, Amplitude, Branch, Wire, MAX_QUBITS, MAX_STEPS, TOLERANCE,
 };
@@ -68,15 +69,16 @@ impl std::fmt::Display for PromiseCounts {
 /// Everything about the promises of `function` that is wrong whatever the function does.
 ///
 /// The types of `name = value` are checked by the semantic analyzer.
-pub fn check_form(
-    function: &Function,
-    program: &Program,
-    types: &TypeRegistry,
-) -> Vec<SemanticError> {
+pub fn check_form(function: &Function, program: &Program, types: &TypeRegistry) -> Vec<Diagnostic> {
     let mut errors = Vec::new();
     for promise in &function.promises {
         if let Err((message, hint)) = promise_form(promise, function, program, types) {
-            errors.push(SemanticError::new(&promise.span, &message, Some(&hint)));
+            errors.push(Diagnostic::error(
+                Phase::Analyzer,
+                &promise.span,
+                message,
+                hint,
+            ));
         }
     }
     errors
@@ -449,8 +451,9 @@ enum Problem {
     /// The question makes no sense for this function: why, and what to do.
     Refused(String, &'static str),
     /// The function does not compile.
-    Invalid(Vec<String>),
-    Unchecked(String),
+    Invalid(Vec<Diagnostic>),
+    /// Too large, or too hard to follow: why, and what to do.
+    Unchecked(String, String),
 }
 
 #[derive(Default)]
@@ -469,38 +472,36 @@ struct Difference {
 pub fn check_program(
     program: &Program,
     types: &TypeRegistry,
-    warnings: &mut Vec<String>,
-) -> Result<PromiseCounts, Vec<String>> {
+    warnings: &mut Vec<Diagnostic>,
+) -> Result<PromiseCounts, Vec<Diagnostic>> {
     let mut counts = PromiseCounts::default();
     let mut errors = Vec::new();
     for function in &program.functions {
         for promise in &function.promises {
-            let place = format!("{}:{}", promise.span.line, promise.span.column);
-            let name = &function.name;
+            let (span, name) = (&promise.span, &function.name);
             match (Check { program, types }).promise(function, promise) {
                 Ok(()) => counts.kept += 1,
-                Err(Problem::Unchecked(reason)) => {
+                Err(Problem::Unchecked(reason, hint)) => {
                     counts.unchecked += 1;
-                    warnings.push(format!(
-                        "line {}: the promise of '{}' was not checked: {}",
-                        place, name, reason
-                    ));
+                    let message = format!("the promise of '{}' was not checked: {}", name, reason);
+                    warnings.push(Diagnostic::warning(Phase::Promise, span, message, hint));
                 }
                 Err(Problem::Broken(difference)) => {
-                    errors.push(format!(
-                        "Promise error at line {}: '{}' does not do what it promises{}",
-                        place, name, difference
-                    ));
+                    let message = format!("'{}' does not do what it promises", name);
+                    let mut error = Diagnostic::error(Phase::Promise, span, message, "");
+                    error.hint = Some(difference.hint());
+                    error.notes = difference.notes();
+                    errors.push(error);
                 }
-                Err(Problem::Refused(reason, hint)) => errors.push(format!(
-                    "Promise error at line {}: {}\n  hint: {}",
-                    place, reason, hint
-                )),
+                Err(Problem::Refused(reason, hint)) => {
+                    errors.push(Diagnostic::error(Phase::Promise, span, reason, hint));
+                }
                 Err(Problem::Invalid(list)) => errors.extend(list.into_iter().map(|e| {
-                    format!(
-                        "{}\n  while checking the promise of '{}' at line {}",
-                        e, name, place
-                    )
+                    let detail = format!(
+                        "\n  while checking the promise of '{}' at line {}:{}",
+                        name, span.line, span.column
+                    );
+                    e.relate(span, "found while checking this promise", detail)
                 })),
             }
         }
@@ -512,21 +513,31 @@ pub fn check_program(
     }
 }
 
-impl std::fmt::Display for Difference {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if let Some(given) = &self.given {
-            write!(f, "\n  given:    {}", given)?;
-        }
-        write!(f, "\n  expected: {}", self.expected)?;
-        write!(f, "\n  actual:   {}", self.actual)?;
-        if let Some(when) = &self.when {
-            write!(f, "\n  when:     {}", when)?;
-        }
-        match &self.hint {
-            Some(hint) => write!(f, "\n  hint: {}", hint),
-            None => Ok(()),
-        }
+impl Difference {
+    fn notes(&self) -> Vec<(&'static str, String)> {
+        let mut notes = Vec::new();
+        notes.extend(self.given.clone().map(|given| ("given", given)));
+        notes.push(("expected", self.expected.clone()));
+        notes.push(("actual", self.actual.clone()));
+        notes.extend(self.when.clone().map(|when| ("when", when)));
+        notes
     }
+
+    fn hint(&self) -> String {
+        self.hint.clone().unwrap_or_else(|| {
+            "Look for a missing, extra or swapped gate in the function, or correct the promise"
+                .to_string()
+        })
+    }
+}
+
+fn internal(message: impl Into<String>) -> Problem {
+    Problem::Invalid(vec![Diagnostic::internal("Simulation error", message)])
+}
+
+fn too_large(message: impl Into<String>) -> Problem {
+    let hint = "Give the function a smaller size, such as a shorter register, or split it up";
+    Problem::Unchecked(message.into(), hint.to_string())
 }
 
 /// A function that has been run on the input of a promise.
@@ -571,8 +582,7 @@ impl Check<'_> {
         match &promise.expect {
             Expect::Percent(list) => run.percentages(list, given),
             Expect::State(terms) => {
-                let target =
-                    Target::new(terms).map_err(|(message, _)| Problem::Invalid(vec![message]))?;
+                let target = Target::new(terms).map_err(|(message, _)| internal(message))?;
                 let expected = Behaviour::constant(&target.state);
                 if promise.exactly {
                     let actual = run.exact_behaviour()?;
@@ -649,28 +659,27 @@ impl Check<'_> {
             .build_trial(self.program, function, &input, body)
             .map_err(|e| match e {
                 TrialError::Invalid(errors) => Problem::Invalid(errors),
-                TrialError::Unsupported(reason) => Problem::Unchecked(reason),
+                TrialError::Unsupported(reason) => {
+                    Problem::Unchecked(reason, "Return the same bit on every path".to_string())
+                }
             })?;
         let mut verifier = QirAnalyzer::new();
         if !verifier.analyze_module(&trial.module) {
-            let errors = verifier.get_errors().iter();
-            return Err(Problem::Invalid(
-                errors
-                    .map(|e| crate::verification_error("IR verification error", e))
-                    .collect(),
-            ));
+            return Err(Problem::Invalid(verifier.get_errors().to_vec()));
         }
         let branches = simulate(&trial.module).map_err(|e| {
             if !e.too_large {
-                Problem::Invalid(vec![format!("Simulation error: {}", e)])
+                internal(e.to_string())
             } else if digits.is_none() {
-                Problem::Unchecked(format!(
-                    "{}. Every input at once needs twice as many qubits; a single input such as `given {}` may still fit",
+                Problem::Unchecked(
                     e.message,
-                    "0".repeat(trial.inputs.len())
-                ))
+                    format!(
+                        "Every input at once needs twice as many qubits; a single input such as `given {}` may still fit",
+                        "0".repeat(trial.inputs.len())
+                    ),
+                )
             } else {
-                Problem::Unchecked(e.message)
+                too_large(e.message)
             }
         })?;
         Ok(Run {
@@ -717,8 +726,7 @@ impl Run<'_> {
     ) -> Result<(), Problem> {
         let size = self.trial.outputs.len();
         // Fails if there are more bits than fit into a table.
-        let actual =
-            probabilities(&self.branches, &self.trial.outputs).map_err(Problem::Unchecked)?;
+        let actual = probabilities(&self.branches, &self.trial.outputs).map_err(too_large)?;
         let mut expected = BTreeMap::new();
         for p in list {
             let index = p.digits.iter().fold(0, |i, d| i << 1 | *d as usize);
@@ -821,10 +829,14 @@ impl Run<'_> {
         }
         for (mine, theirs) in self.trial.values.iter().zip(&other.trial.values) {
             let (Some(mine), Some(theirs)) = (mine, theirs) else {
-                return Err(Problem::Unchecked(format!(
-                    "'{}' or '{}' also returns a number or bool that depends on a measurement. Return the cbit instead",
+                let reason = format!(
+                    "'{}' or '{}' also returns a number or bool that depends on a measurement",
                     self.name, other.name
-                )));
+                );
+                return Err(Problem::Unchecked(
+                    reason,
+                    "Return the cbit instead".to_string(),
+                ));
             };
             if mine != theirs {
                 return Err(Problem::Broken(Difference {
@@ -875,7 +887,6 @@ impl Run<'_> {
             }
         }
         let helpers = 1usize << (all.len() - known);
-        let internal = |e: String| Problem::Invalid(vec![format!("Simulation error: {}", e)]);
         let state = self.branches[0].parts(&all).map_err(internal)?.remove(0);
         let changed: f64 = state
             .iter()
@@ -967,9 +978,7 @@ impl Behaviour {
                     .collect()
             };
             let key = (read(&run.trial.references), read(&run.trial.outputs));
-            let parts = branch
-                .parts(&wires)
-                .map_err(|e| Problem::Invalid(vec![format!("Simulation error: {}", e)]))?;
+            let parts = branch.parts(&wires).map_err(internal)?;
             behaviour.groups.entry(key).or_default().extend(parts);
         }
         Ok(behaviour)
@@ -1220,8 +1229,8 @@ fn mix_distance(
         let mut combination = vec![Amplitude::ZERO; basis.len()];
         *steps = steps.saturating_add(4 * (basis.len() + 1) * state.len());
         if *steps > MAX_STEPS {
-            return Err(Problem::Unchecked(
-                "too large to compare: the results have too many different states".to_string(),
+            return Err(too_large(
+                "too large to compare: the results have too many different states",
             ));
         }
         // The second round removes the rounding errors of the first.

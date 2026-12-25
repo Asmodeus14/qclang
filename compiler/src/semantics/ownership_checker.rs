@@ -21,7 +21,7 @@
 // a literal (`q[i]`) cannot be resolved here; such uses are checked exactly
 // after loop unrolling by `QirAnalyzer`'s linearity verifier.
 use crate::ast::*;
-use crate::semantics::errors::SemanticError;
+use crate::diagnostic::{Diagnostic, Phase};
 use crate::semantics::symbols::TypeRegistry;
 use std::collections::HashMap;
 
@@ -59,7 +59,7 @@ enum How {
 struct Consumed {
     path: Path,
     how: How,
-    line: usize,
+    span: Span,
     /// Consumed on only one path through a branch.
     maybe: bool,
 }
@@ -84,7 +84,6 @@ enum Ctx {
 
 #[derive(Debug, Clone)]
 pub struct OwnershipChecker {
-    source: String,
     type_registry: TypeRegistry,
     scopes: Vec<HashMap<String, (usize, Type)>>,
     next_uid: usize,
@@ -93,13 +92,18 @@ pub struct OwnershipChecker {
     returned: bool,
     /// For each enclosing loop: what was consumed at each `break`/`continue`.
     loop_exits: Vec<Vec<Consumed>>,
-    errors: Vec<SemanticError>,
+    errors: Vec<Diagnostic>,
+}
+
+impl Default for OwnershipChecker {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl OwnershipChecker {
-    pub fn new(source: &str) -> Self {
+    pub fn new() -> Self {
         Self {
-            source: source.to_string(),
             type_registry: TypeRegistry::new(),
             scopes: vec![HashMap::new()],
             next_uid: 0,
@@ -114,7 +118,7 @@ impl OwnershipChecker {
         self.type_registry = registry;
     }
 
-    pub fn check_program(&mut self, program: &Program) -> Result<(), Vec<SemanticError>> {
+    pub fn check_program(&mut self, program: &Program) -> Result<(), Vec<Diagnostic>> {
         for type_alias in &program.type_aliases {
             self.type_registry
                 .add_type_alias(type_alias.name.clone(), type_alias.target.clone());
@@ -162,11 +166,6 @@ impl OwnershipChecker {
 
     fn lookup(&self, name: &str) -> Option<&(usize, Type)> {
         self.scopes.iter().rev().find_map(|scope| scope.get(name))
-    }
-
-    fn error(&mut self, span: &Span, message: String, hint: &str) {
-        self.errors
-            .push(SemanticError::new(span, &message, Some(hint)));
     }
 
     fn scoped(&mut self, stmt: &Stmt) {
@@ -316,16 +315,16 @@ impl OwnershipChecker {
             }
         }
         for c in offenders {
-            let span = Span::new(c.line, 1, 0, 0);
-            self.error(
-                &span,
+            self.errors.push(Diagnostic::error(
+                Phase::Ownership,
+                &c.span,
                 format!(
                     "Quantum value '{}' is {} inside a loop but declared outside it; it would be consumed again on the next iteration",
                     c.path.display,
                     if c.how == How::Measured { "measured" } else { "moved" }
                 ),
                 "Declare the qubit inside the loop, or index a register with the loop variable (e.g. measure(q[i]))",
-            );
+            ));
         }
     }
 
@@ -420,40 +419,43 @@ impl OwnershipChecker {
             .cloned();
 
         if let Some(c) = conflict {
-            let span = expr.span().clone();
-            let (message, hint) = match (c.how, c.maybe) {
+            let line = c.span.line;
+            let (message, detail, label, hint) = match (c.how, c.maybe) {
                 (How::Measured, false) if action == Action::Measure => (
-                    format!(
-                        "Qubit '{}' is measured twice (already measured at line {})",
-                        path.display, c.line
-                    ),
-                    "Measurement consumes a qubit; a second measurement is not allowed",
+                    format!("Qubit '{}' is measured twice", path.display),
+                    format!(" (already measured at line {})", line),
+                    "first measured here",
+                    "Measurement consumes a qubit; use the first result again instead",
                 ),
                 (How::Measured, false) => (
-                    format!(
-                        "Qubit '{}' used after measurement (measured at line {})",
-                        path.display, c.line
-                    ),
-                    "Quantum values are affine: measurement consumes the qubit",
+                    format!("Qubit '{}' used after measurement", path.display),
+                    format!(" (measured at line {})", line),
+                    "measured here",
+                    "Measurement consumes the qubit. Do this before measuring, or use a new qubit",
                 ),
                 (How::Measured, true) => (
-                    format!(
-                        "Qubit '{}' may have been measured (in a branch at line {})",
-                        path.display, c.line
-                    ),
+                    format!("Qubit '{}' may have been measured", path.display),
+                    format!(" (in a branch at line {})", line),
+                    "measured here, on only one path",
                     "Measure the qubit on every path, or only after the branch",
                 ),
                 (How::Moved, maybe) => (
+                    format!("Use of moved quantum value '{}'", path.display),
                     format!(
-                        "Use of moved quantum value '{}' ({}moved at line {})",
-                        path.display,
+                        " ({}moved at line {})",
                         if maybe { "possibly " } else { "" },
-                        c.line
+                        line
                     ),
+                    if maybe {
+                        "moved here, on only one path"
+                    } else {
+                        "moved here"
+                    },
                     "Quantum values cannot be copied (no-cloning); use the new binding instead",
                 ),
             };
-            self.error(&span, message, hint);
+            let error = Diagnostic::error(Phase::Ownership, expr.span(), message, hint);
+            self.errors.push(error.relate(&c.span, label, detail));
             return;
         }
 
@@ -466,7 +468,7 @@ impl OwnershipChecker {
             self.consumed.push(Consumed {
                 path,
                 how,
-                line: expr.span().line,
+                span: expr.span().clone(),
                 maybe: false,
             });
         }
@@ -493,26 +495,28 @@ impl OwnershipChecker {
                 }
             }
 
-            Expr::GateApply(gate, args, span) => {
-                let mut operands: Vec<Path> = Vec::new();
+            Expr::GateApply(gate, args, _) => {
+                let mut operands: Vec<(Path, &Span)> = Vec::new();
                 for arg in args {
                     if self.is_quantum(arg) {
                         self.touch(arg, Action::Use);
                         if let Some((path, true)) = self.path_of(arg) {
-                            if let Some(prev) = operands.iter().find(|p| p.overlaps(&path)) {
+                            if let Some((prev, place)) =
+                                operands.iter().find(|(p, _)| p.overlaps(&path))
+                            {
                                 let message = format!(
-                                    "Qubit '{}' is passed more than once to gate {} (overlaps '{}')",
+                                    "Qubit '{}' is passed more than once to gate {}",
                                     path.display,
                                     crate::semantics::analyzer::gate_name(gate),
-                                    prev.display
                                 );
-                                self.error(
-                                    span,
-                                    message,
-                                    "A multi-qubit gate needs distinct qubits",
-                                );
+                                let hint = "A multi-qubit gate needs distinct qubits";
+                                let error =
+                                    Diagnostic::error(Phase::Ownership, arg.span(), message, hint);
+                                let detail = format!(" (overlaps '{}')", prev.display);
+                                self.errors
+                                    .push(error.relate(place, "first used here", detail));
                             }
-                            operands.push(path);
+                            operands.push((path, arg.span()));
                         }
                     } else {
                         self.check_expr(arg, Ctx::Value);
@@ -563,9 +567,5 @@ impl OwnershipChecker {
             | Expr::LiteralString(..)
             | Expr::LiteralQubit(..) => {}
         }
-    }
-
-    pub fn format_error(&self, error: &SemanticError) -> String {
-        error.format_with_source(&self.source)
     }
 }

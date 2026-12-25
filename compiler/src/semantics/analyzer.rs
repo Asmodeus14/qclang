@@ -2,11 +2,13 @@
 //
 // Affine (ownership) rules for quantum values are enforced separately by
 // `OwnershipChecker`, which runs after this pass succeeds.
-use crate::ast::{BinaryOp, Expr, Function, Gate, Program, Span, Stmt, Type, UnaryOp};
+use crate::ast::{
+    BinaryOp, Expr, Function, Gate, Param, Program, Span, Stmt, StructDef, Type, UnaryOp,
+};
+use crate::diagnostic::{closest, plural, some_of, Diagnostic, Phase};
 use crate::lexer::is_gate_name;
 use crate::promise::check_form;
 use crate::qir::builder::trial::is_setting;
-use crate::semantics::errors::SemanticError;
 use crate::semantics::symbols::{Symbol, SymbolTable, TypeRegistry};
 use std::collections::{HashMap, HashSet};
 
@@ -14,8 +16,8 @@ use std::collections::{HashMap, HashSet};
 pub struct SemanticAnalyzer {
     pub symbol_table: SymbolTable,
     pub type_registry: TypeRegistry,
-    pub errors: Vec<SemanticError>,
-    pub warnings: Vec<String>,
+    pub errors: Vec<Diagnostic>,
+    pub warnings: Vec<Diagnostic>,
     pub current_function: Option<String>,
     pub current_return_type: Option<Type>,
     pub loop_depth: usize,
@@ -43,7 +45,7 @@ impl SemanticAnalyzer {
         }
     }
 
-    pub fn analyze_program(&mut self, program: &Program) -> Result<(), Vec<SemanticError>> {
+    pub fn analyze_program(&mut self, program: &Program) -> Result<(), Vec<Diagnostic>> {
         // PASS 1: collect type aliases, structs and all function signatures, so
         // functions may be called before (or from within) their definition.
         self.collect_definitions(program);
@@ -101,7 +103,7 @@ impl SemanticAnalyzer {
                     self.error(
                         span,
                         &message,
-                        Some("Functions are pasted in at each call, so a function cannot call itself, directly or through others; use a loop"),
+                        "Functions are pasted in at each call, so a function cannot call itself, directly or through others; use a loop",
                     );
                 } else if !done.contains(callee.as_str()) {
                     chain.push((callee, 0));
@@ -110,18 +112,38 @@ impl SemanticAnalyzer {
         }
     }
 
-    fn error(&mut self, span: &Span, message: &str, hint: Option<&str>) {
-        self.errors.push(SemanticError::new(span, message, hint));
+    fn error(&mut self, span: &Span, message: impl Into<String>, hint: impl Into<String>) {
+        self.errors.push(*problem(span, message, hint));
+    }
+
+    /// Resolve a type that is written at `span`.
+    fn resolve(&self, ty: &Type, span: &Span) -> Checked<Type> {
+        self.type_registry.resolve_type(ty).map_err(|unknown| {
+            let known = self.type_registry.type_names();
+            let hint = match closest(&unknown, known.iter().copied()) {
+                Some(name) => format!("Did you mean '{}'?", name),
+                None => format!(
+                    "Define it with `struct` or `type`, or use one of {}",
+                    BUILT_IN
+                ),
+            };
+            problem(span, format!("Unknown type: '{}'", unknown), hint)
+        })
+    }
+
+    /// What to do about a name that does not exist.
+    fn suggest(&self, name: &str, functions: bool, otherwise: &str) -> String {
+        let wanted = |symbol: &Symbol| matches!(symbol, Symbol::Function { .. }) == functions;
+        match closest(name, self.symbol_table.names(wanted)) {
+            Some(similar) => format!("Did you mean '{}'?", similar),
+            None => otherwise.to_string(),
+        }
     }
 
     fn collect_definitions(&mut self, program: &Program) {
         for type_alias in &program.type_aliases {
-            if let Err(e) = self.type_registry.resolve_type(&type_alias.target) {
-                self.error(
-                    &type_alias.span,
-                    &format!("Invalid type alias target: {}", e),
-                    Some("Type alias must reference a valid type"),
-                );
+            if let Err(e) = self.resolve(&type_alias.target, &type_alias.span) {
+                self.errors.push(*e);
                 continue;
             }
 
@@ -135,8 +157,8 @@ impl SemanticAnalyzer {
             if self.symbol_table.insert(symbol).is_err() {
                 self.error(
                     &type_alias.span,
-                    &format!("Type alias '{}' is already defined", type_alias.name),
-                    Some("Type aliases must have unique names"),
+                    format!("Type alias '{}' is already defined", type_alias.name),
+                    "Choose another name for one of them",
                 );
             }
         }
@@ -150,8 +172,8 @@ impl SemanticAnalyzer {
             {
                 self.error(
                     &struct_def.span,
-                    &format!("Struct '{}' is already defined", struct_def.name),
-                    Some("Struct names must be unique"),
+                    format!("Struct '{}' is already defined", struct_def.name),
+                    "Choose another name for one of them",
                 );
                 continue;
             }
@@ -163,20 +185,16 @@ impl SemanticAnalyzer {
             if self.symbol_table.insert(symbol).is_err() {
                 self.error(
                     &struct_def.span,
-                    &format!("Name '{}' is already defined", struct_def.name),
-                    Some("Struct names must not clash with other type names"),
+                    format!("Name '{}' is already defined", struct_def.name),
+                    "Choose another name for the struct",
                 );
             }
         }
 
         for struct_def in &program.struct_defs {
             for field in &struct_def.fields {
-                if let Err(e) = self.type_registry.resolve_type(&field.ty) {
-                    self.error(
-                        &field.span,
-                        &format!("Invalid field type: {}", e),
-                        Some("Struct field types must be valid"),
-                    );
+                if let Err(e) = self.resolve(&field.ty, &field.span) {
+                    self.errors.push(*e);
                 }
             }
         }
@@ -191,29 +209,21 @@ impl SemanticAnalyzer {
         if is_gate_name(&function.name) || function.name == "measure" {
             self.error(
                 &function.span,
-                &format!(
+                format!(
                     "Function '{}' has the name of a built-in operation",
                     function.name
                 ),
-                Some("Gate names are reserved in upper and lower case; rename the function"),
+                "Gate names are reserved in upper and lower case; rename the function",
             );
         }
 
-        if let Err(e) = self.type_registry.resolve_type(&function.return_type) {
-            self.error(
-                &function.span,
-                &format!("Invalid return type: {}", e),
-                Some("Function return type must be a valid type"),
-            );
+        if let Err(e) = self.resolve(&function.return_type, &function.span) {
+            self.errors.push(*e);
         }
 
         for param in &function.params {
-            if let Err(e) = self.type_registry.resolve_type(&param.ty) {
-                self.error(
-                    &param.span,
-                    &format!("Invalid parameter type: {}", e),
-                    Some("Parameter types must be valid"),
-                );
+            if let Err(e) = self.resolve(&param.ty, &param.span) {
+                self.errors.push(*e);
             }
         }
 
@@ -227,8 +237,8 @@ impl SemanticAnalyzer {
         if self.symbol_table.insert(symbol).is_err() {
             self.error(
                 &function.span,
-                &format!("Function '{}' is already defined", function.name),
-                Some("Function names must be unique"),
+                format!("Function '{}' is already defined", function.name),
+                "Choose another name for one of them",
             );
         }
     }
@@ -258,8 +268,8 @@ impl SemanticAnalyzer {
             if self.symbol_table.insert(symbol).is_err() {
                 self.error(
                     &param.span,
-                    &format!("Duplicate parameter '{}'", param.name),
-                    Some("Parameter names must be unique"),
+                    format!("Duplicate parameter '{}'", param.name),
+                    "Choose another name for one of them",
                 );
             }
         }
@@ -271,11 +281,14 @@ impl SemanticAnalyzer {
         if return_type != Type::Unit && !Self::always_returns(&function.body) {
             self.error(
                 &function.span,
-                &format!(
-                    "Function '{}' must return a value of type {:?} on every path",
+                format!(
+                    "Function '{}' must return a value of type {} on every path",
                     function.name, return_type
                 ),
-                Some("Add a `return` statement at the end of the function"),
+                format!(
+                    "Add `return` and a value of type {} at the end of the function",
+                    return_type
+                ),
             );
         }
 
@@ -296,7 +309,7 @@ impl SemanticAnalyzer {
                     self.error(
                         span,
                         &message,
-                        Some("Use one digit for each qubit and bit, and `name = value` for other parameters"),
+                        "Use one digit for each qubit and bit, and `name = value` for other parameters",
                     );
                     continue;
                 };
@@ -306,33 +319,33 @@ impl SemanticAnalyzer {
                 {
                     self.error(
                         span,
-                        &format!("'{}' is given twice", name),
-                        Some("Give each parameter one value"),
+                        format!("'{}' is given twice", name),
+                        "Give each parameter one value",
                     );
                 }
                 if !Self::is_constant(value) {
                     self.error(
                         span,
-                        &format!(
+                        format!(
                             "The value of '{}' is not a plain number, bool or string",
                             name
                         ),
-                        Some("Write the value itself; arithmetic such as `3.14159 / 2` is allowed"),
+                        "Write the value itself; arithmetic such as `3.14159 / 2` is allowed",
                     );
                     continue;
                 }
-                let Ok(actual) = self.analyze_expression(value, span) else {
+                let Ok(actual) = self.analyze_expression(value) else {
                     continue;
                 };
                 let expected = self.type_registry.resolve_type(&param.ty);
                 if !expected.is_ok_and(|ty| self.are_types_compatible(&ty, &actual)) {
                     self.error(
                         span,
-                        &format!(
-                            "Type mismatch for '{}': expected {:?}, found {:?}",
+                        format!(
+                            "Type mismatch for '{}': expected {}, found {}",
                             name, param.ty, actual
                         ),
-                        None,
+                        format!("Write a value of type {}", param.ty),
                     );
                 }
             }
@@ -391,9 +404,7 @@ impl SemanticAnalyzer {
                         self.error(
                             expr.span(),
                             "Arrays cannot be initialized with a value",
-                            Some(
-                                "Declare the array without `=` and assign its elements one by one",
-                            ),
+                            "Declare the array without `=` and assign its elements one by one",
                         );
                     }
                 } else {
@@ -405,8 +416,8 @@ impl SemanticAnalyzer {
                 self.analyze_assign_stmt(name, expr, span);
             }
 
-            Stmt::Expr(expr, span) => {
-                let _ = self.analyze_expression(expr, span);
+            Stmt::Expr(expr, _) => {
+                let _ = self.analyze_expression(expr);
             }
 
             Stmt::Return(expr, span) => {
@@ -421,16 +432,16 @@ impl SemanticAnalyzer {
                 self.symbol_table.pop_scope();
             }
 
-            Stmt::If(condition, then_branch, else_branch, span) => {
-                self.check_condition(condition, span, "if");
+            Stmt::If(condition, then_branch, else_branch, _) => {
+                self.check_condition(condition, "if");
                 self.analyze_scoped(then_branch);
                 if let Some(else_branch) = else_branch {
                     self.analyze_scoped(else_branch);
                 }
             }
 
-            Stmt::While(condition, body, span) => {
-                self.check_condition(condition, span, "while");
+            Stmt::While(condition, body, _) => {
+                self.check_condition(condition, "while");
                 self.loop_depth += 1;
                 self.analyze_scoped(body);
                 self.loop_depth -= 1;
@@ -441,8 +452,8 @@ impl SemanticAnalyzer {
                 self.analyze_for_range_stmt(var_name, start, end, step, body, span);
             }
 
-            Stmt::QIf(condition, then_branch, else_branch, span) => {
-                let _ = self.analyze_expression(condition, span);
+            Stmt::QIf(condition, then_branch, else_branch, _) => {
+                let _ = self.analyze_expression(condition);
                 self.analyze_scoped(then_branch);
                 if let Some(else_branch) = else_branch {
                     self.analyze_scoped(else_branch);
@@ -458,7 +469,7 @@ impl SemanticAnalyzer {
                     self.error(
                         span,
                         "Break statement outside loop",
-                        Some("Break statements must be inside loops"),
+                        "Remove it, or put it inside a `for` or `while` loop",
                     );
                 }
             }
@@ -468,7 +479,7 @@ impl SemanticAnalyzer {
                     self.error(
                         span,
                         "Continue statement outside loop",
-                        Some("Continue statements must be inside loops"),
+                        "Remove it, or put it inside a `for` or `while` loop",
                     );
                 }
             }
@@ -482,13 +493,13 @@ impl SemanticAnalyzer {
         self.symbol_table.pop_scope();
     }
 
-    fn check_condition(&mut self, condition: &Expr, span: &Span, keyword: &str) {
-        if let Ok(ty) = self.analyze_expression(condition, span) {
+    fn check_condition(&mut self, condition: &Expr, keyword: &str) {
+        if let Ok(ty) = self.analyze_expression(condition) {
             if ty != Type::Bool {
                 self.error(
                     condition.span(),
-                    &format!("`{}` condition must be bool, found {:?}", keyword, ty),
-                    Some("Use a comparison such as `x == 1`"),
+                    format!("`{}` condition must be bool, found {}", keyword, ty),
+                    "Use a comparison such as `x == 1`",
                 );
             }
         }
@@ -498,8 +509,8 @@ impl SemanticAnalyzer {
         if self.symbol_table.contains(name) {
             self.error(
                 span,
-                &format!("Variable '{}' already defined in this scope", name),
-                Some("Variable names must be unique within the same scope"),
+                format!("Variable '{}' already defined in this scope", name),
+                "Choose another name, or assign to the existing variable with `=`",
             );
             return;
         }
@@ -524,14 +535,14 @@ impl SemanticAnalyzer {
             self.error(
                 span,
                 "Quantum registers cannot be mutable",
-                Some("Remove 'mut' keyword from qreg declaration"),
+                "Remove `mut`; gates change the qubits in place",
             );
         }
         if size == 0 {
             self.error(
                 span,
                 "Quantum register size must be at least 1",
-                Some("Use: qreg name[n] = |0...0>; with n >= 1"),
+                "Use: qreg name[n] = |0...0>; with n >= 1",
             );
         }
 
@@ -540,12 +551,12 @@ impl SemanticAnalyzer {
                 if bit_string.bits.len() != size {
                     self.error(
                         span,
-                        &format!(
+                        format!(
                             "Bit string length {} doesn't match qreg size {}",
                             bit_string.bits.len(),
                             size
                         ),
-                        Some("Bit string must have same length as qreg size"),
+                        format!("Write one digit per qubit: |{}>", "0".repeat(size.min(64))),
                     );
                 }
             }
@@ -554,14 +565,19 @@ impl SemanticAnalyzer {
                 Ok(Type::Qreg(actual)) if actual == size => {}
                 Ok(actual) => self.error(
                     span,
-                    &format!(
-                        "Type mismatch: variable declared as {:?} but expression has type {:?}",
+                    format!(
+                        "Type mismatch: variable declared as {} but expression has type {}",
                         Type::Qreg(size),
                         actual
                     ),
-                    Some("Use syntax: qreg name[size] = |bits...>;"),
+                    format!(
+                        "Write `qreg {}[{}] = |{}>;`",
+                        name,
+                        size,
+                        "0".repeat(size.min(64))
+                    ),
                 ),
-                Err(e) => self.error(expr.span(), &e, None),
+                Err(e) => self.errors.push(*e),
             },
         }
 
@@ -579,15 +595,15 @@ impl SemanticAnalyzer {
         if let Err(e) = self.type_registry.resolve_type(element_type) {
             self.error(
                 span,
-                &format!("Invalid array element type: {}", e),
-                Some("Array element type must be a valid type"),
+                format!("Invalid array element type: {}", e),
+                "Array element type must be a valid type",
             );
         }
         if let Ok(true) = self.type_registry.is_quantum_type(element_type) {
             self.error(
                 span,
                 "Arrays of quantum values are not supported",
-                Some("Use a quantum register: qreg name[n] = |0...0>;"),
+                "Use a quantum register: qreg name[n] = |0...0>;",
             );
         }
 
@@ -600,16 +616,9 @@ impl SemanticAnalyzer {
     }
 
     fn analyze_let_stmt(&mut self, name: &str, ty: &Type, expr: &Expr, mutable: bool, span: &Span) {
-        let resolved_ty = match self.type_registry.resolve_type(ty) {
+        let resolved_ty = match self.resolve(ty, span) {
             Ok(t) => t,
-            Err(e) => {
-                self.error(
-                    span,
-                    &format!("Invalid type in variable declaration: {}", e),
-                    Some("Variable type must be a valid type"),
-                );
-                return;
-            }
+            Err(e) => return self.errors.push(*e),
         };
 
         if mutable {
@@ -617,7 +626,7 @@ impl SemanticAnalyzer {
                 self.error(
                     span,
                     "Quantum types cannot be mutable",
-                    Some("Remove 'mut' keyword from quantum variable declaration"),
+                    "Remove `mut`; gates change the qubit in place",
                 );
             }
         }
@@ -626,11 +635,11 @@ impl SemanticAnalyzer {
             if bits.bits.len() != 1 {
                 self.error(
                     span,
-                    &format!(
+                    format!(
                         "A single qubit must be initialized with |0> or |1>, found {}",
                         bits
                     ),
-                    Some("Use a register for multiple qubits: qreg q[n] = |...>;"),
+                    "Use a register for multiple qubits: qreg q[n] = |...>;",
                 );
             }
         }
@@ -640,64 +649,70 @@ impl SemanticAnalyzer {
                 if !self.are_types_compatible(&resolved_ty, &expr_ty) {
                     self.error(
                         span,
-                        &format!(
-                            "Type mismatch: variable declared as {:?} but expression has type {:?}",
+                        format!(
+                            "Type mismatch: variable declared as {} but expression has type {}",
                             resolved_ty, expr_ty
                         ),
-                        Some("Variable type and expression type must be compatible"),
+                        mismatch_hint(&resolved_ty, &expr_ty),
                     );
                 }
             }
-            Err(e) => {
-                self.error(
-                    expr.span(),
-                    &e,
-                    Some("Expression type could not be determined"),
-                );
-            }
+            Err(e) => self.errors.push(*e),
         }
 
         self.declare_variable(name, resolved_ty, mutable, span);
     }
 
     fn analyze_assign_stmt(&mut self, name: &str, expr: &Expr, span: &Span) {
-        let target = Expr::Variable(name.to_string(), span.clone());
+        // The name is the first token of the statement.
+        let place = Span::new(span.line, span.column, span.start, 0);
+        let target = Expr::Variable(name.to_string(), place);
         if let Err(e) = self.check_assignment(&target, &BinaryOp::Assign, expr) {
-            self.error(span, &e, None);
+            self.errors.push(*e);
         }
     }
 
     /// Check an assignment `lhs <op>= rhs` and return the assigned type.
-    fn check_assignment(&mut self, lhs: &Expr, op: &BinaryOp, rhs: &Expr) -> Result<Type, String> {
+    fn check_assignment(&mut self, lhs: &Expr, op: &BinaryOp, rhs: &Expr) -> Checked<Type> {
         let root = Self::root_variable(lhs).ok_or_else(|| {
-            "Left-hand side of an assignment must be a variable, an element or a field".to_string()
+            problem(
+                lhs.span(),
+                "Left-hand side of an assignment must be a variable, an element or a field",
+                "To compare two values, write `==`",
+            )
         })?;
         let (root_ty, mutable, _) = self
             .symbol_table
             .lookup_variable(&root)
             .map(|(t, m, d)| (t.clone(), m, d))
-            .ok_or_else(|| format!("Variable '{}' not found", root))?;
+            .ok_or_else(|| self.no_variable(&root, lhs.span()))?;
 
         let target_ty = self.analyze_expression_type(lhs)?;
 
         if let Ok(true) = self.type_registry.is_quantum_type(&target_ty) {
-            return Err(format!(
-                "Cannot reassign quantum value '{}': quantum values are affine; apply gates in place instead (e.g. `H(q);`)",
-                root
+            return Err(problem(
+                lhs.span(),
+                format!(
+                    "Cannot reassign quantum value '{}': quantum values are affine",
+                    root
+                ),
+                "Apply gates in place instead, as in `H(q);`, or give the new value its own name with `let`",
             ));
         }
         if let Ok(true) = self.type_registry.is_quantum_type(&root_ty) {
             if !matches!(lhs, Expr::Variable(..)) {
-                return Err(format!(
-                    "Cannot assign into '{}', which holds quantum values",
-                    root
+                return Err(problem(
+                    lhs.span(),
+                    format!("Cannot assign into '{}', which holds quantum values", root),
+                    "Keep the classical values in a variable of their own",
                 ));
             }
         }
         if !mutable {
-            return Err(format!(
-                "Cannot assign to immutable variable '{}' (declare it with `let mut`)",
-                root
+            return Err(problem(
+                lhs.span(),
+                format!("Cannot assign to immutable variable '{}'", root),
+                format!("Declare it with `let mut {}`", root),
             ));
         }
 
@@ -705,9 +720,13 @@ impl SemanticAnalyzer {
         match op {
             BinaryOp::Assign => {
                 if !self.are_types_compatible(&target_ty, &rhs_ty) {
-                    return Err(format!(
-                        "Type mismatch in assignment: target is {:?} but expression is {:?}",
-                        target_ty, rhs_ty
+                    return Err(problem(
+                        rhs.span(),
+                        format!(
+                            "Type mismatch in assignment: target is {} but expression is {}",
+                            target_ty, rhs_ty
+                        ),
+                        mismatch_hint(&target_ty, &rhs_ty),
                     ));
                 }
             }
@@ -718,11 +737,15 @@ impl SemanticAnalyzer {
                     BinaryOp::MulAssign => BinaryOp::Mul,
                     _ => BinaryOp::Div,
                 };
-                let result = self.check_arithmetic_types(&target_ty, &rhs_ty, arith)?;
+                let result = self.check_arithmetic_types(&target_ty, &rhs_ty, arith, rhs.span())?;
                 if !self.are_types_compatible(&target_ty, &result) {
-                    return Err(format!(
-                        "Compound assignment would change the type of '{}' from {:?} to {:?}",
-                        root, target_ty, result
+                    return Err(problem(
+                        rhs.span(),
+                        format!(
+                            "Compound assignment would change the type of '{}' from {} to {}",
+                            root, target_ty, result
+                        ),
+                        format!("Declare '{}' as {}", root, result),
                     ));
                 }
             }
@@ -739,22 +762,24 @@ impl SemanticAnalyzer {
         }
     }
 
-    fn analyze_expression(&mut self, expr: &Expr, span: &Span) -> Result<Type, ()> {
-        match self.analyze_expression_type(expr) {
-            Ok(ty) => Ok(ty),
-            Err(e) => {
-                let span = if expr.span().line > 0 {
-                    expr.span()
-                } else {
-                    span
-                };
-                self.error(span, &e, None);
-                Err(())
-            }
-        }
+    fn no_variable(&self, name: &str, span: &Span) -> Box<Diagnostic> {
+        problem(
+            span,
+            format!("Variable '{}' not found", name),
+            self.suggest(
+                name,
+                false,
+                "Declare it first, as in `let x: int = 0;` or `qubit q = |0>;`",
+            ),
+        )
     }
 
-    fn analyze_expression_type(&mut self, expr: &Expr) -> Result<Type, String> {
+    fn analyze_expression(&mut self, expr: &Expr) -> Result<Type, ()> {
+        self.analyze_expression_type(expr)
+            .map_err(|e| self.errors.push(*e))
+    }
+
+    fn analyze_expression_type(&mut self, expr: &Expr) -> Checked<Type> {
         match expr {
             Expr::LiteralInt(_, _) => Ok(Type::Int),
             Expr::LiteralFloat(_, _) => Ok(Type::Float),
@@ -772,8 +797,8 @@ impl SemanticAnalyzer {
                 let (ty, _, _) = self
                     .symbol_table
                     .lookup_variable(name)
-                    .ok_or_else(|| format!("Variable '{}' not found", name))?;
-                self.type_registry.resolve_type(ty)
+                    .ok_or_else(|| self.no_variable(name, expr.span()))?;
+                self.resolve(ty, expr.span())
             }
 
             Expr::BinaryOp(left, op, right, _) => match op {
@@ -785,17 +810,18 @@ impl SemanticAnalyzer {
                 _ => {
                     let left_ty = self.analyze_expression_type(left)?;
                     let right_ty = self.analyze_expression_type(right)?;
+                    let span = expr.span();
                     match op {
                         BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div => {
-                            self.check_arithmetic_types(&left_ty, &right_ty, op.clone())
+                            self.check_arithmetic_types(&left_ty, &right_ty, op.clone(), span)
                         }
                         BinaryOp::Eq | BinaryOp::Neq => {
-                            self.check_equality_types(&left_ty, &right_ty)
+                            self.check_equality_types(&left_ty, &right_ty, span)
                         }
                         BinaryOp::Lt | BinaryOp::Gt | BinaryOp::Le | BinaryOp::Ge => {
-                            self.check_relational_types(&left_ty, &right_ty)
+                            self.check_relational_types(&left_ty, &right_ty, span)
                         }
-                        _ => self.check_logical_types(&left_ty, &right_ty),
+                        _ => self.check_logical_types(&left_ty, &right_ty, span),
                     }
                 }
             },
@@ -807,17 +833,29 @@ impl SemanticAnalyzer {
                         if matches!(operand_ty, Type::Int | Type::Float) {
                             Ok(operand_ty)
                         } else {
-                            Err(format!("Cannot apply negation to type {:?}", operand_ty))
+                            Err(problem(
+                                expr.span(),
+                                format!("Cannot apply negation to type {}", operand_ty),
+                                "`-` works on int and float",
+                            ))
                         }
                     }
                     UnaryOp::Not => {
                         if matches!(operand_ty, Type::Bool) {
                             Ok(Type::Bool)
                         } else {
-                            Err(format!("Cannot apply logical NOT to type {:?}", operand_ty))
+                            Err(problem(
+                                expr.span(),
+                                format!("Cannot apply logical NOT to type {}", operand_ty),
+                                "`!` works on bool; for a measured bit write `c == 0`",
+                            ))
                         }
                     }
-                    other => Err(format!("Unary operator {:?} is not supported", other)),
+                    _ => Err(problem(
+                        expr.span(),
+                        "`++` and `--` are not supported",
+                        "Write `x += 1` or `x -= 1`",
+                    )),
                 }
             }
 
@@ -826,68 +864,97 @@ impl SemanticAnalyzer {
                     self.calls
                         .push((caller.clone(), name.clone(), span.clone()));
                 }
-                let (params, return_type, _) = self
-                    .symbol_table
-                    .lookup_function(name)
-                    .ok_or_else(|| format!("Function '{}' not found", name))?;
+                let (params, return_type, _) =
+                    self.symbol_table.lookup_function(name).ok_or_else(|| {
+                        let gates =
+                            format!("Define it with `fn {}(...)`. Built-in: {}", name, GATES);
+                        let hint = match closest(name, GATES.split(", ")) {
+                            Some(gate) => format!("Did you mean '{}'?", gate),
+                            None => self.suggest(name, true, &gates),
+                        };
+                        problem(span, format!("Function '{}' not found", name), hint)
+                    })?;
 
                 if args.len() != params.len() {
-                    return Err(format!(
-                        "Function '{}' expects {} arguments, got {}",
-                        name,
-                        params.len(),
-                        args.len()
+                    return Err(problem(
+                        span,
+                        format!(
+                            "Function '{}' expects {} arguments, got {}",
+                            name,
+                            params.len(),
+                            args.len()
+                        ),
+                        format!("Call it as `{}({})`", name, signature(&params)),
                     ));
                 }
 
                 for (i, (arg, param)) in args.iter().zip(params.iter()).enumerate() {
                     let arg_ty = self.analyze_expression_type(arg)?;
-                    let param_ty = self.type_registry.resolve_type(&param.ty)?;
+                    let param_ty = self.resolve(&param.ty, &param.span)?;
                     if !self.are_types_compatible(&param_ty, &arg_ty) {
-                        return Err(format!(
-                            "Argument {} of '{}' ('{}') expects {:?}, got {:?}",
-                            i + 1,
-                            name,
-                            param.name,
-                            param_ty,
-                            arg_ty
+                        return Err(problem(
+                            arg.span(),
+                            format!(
+                                "Argument {} of '{}' ('{}') expects {}, got {}",
+                                i + 1,
+                                name,
+                                param.name,
+                                param_ty,
+                                arg_ty
+                            ),
+                            mismatch_hint(&param_ty, &arg_ty),
                         ));
                     }
                 }
 
-                self.type_registry.resolve_type(&return_type)
+                self.resolve(&return_type, span)
             }
 
             Expr::Measure(qubit_expr, _) => {
                 let qubit_ty = self.analyze_expression_type(qubit_expr)?;
                 match qubit_ty {
                     Type::Qubit => Ok(Type::Cbit),
-                    Type::Qreg(_) => Err(
-                        "measure() takes a single qubit; measure register elements individually, e.g. `measure(q[i])` in a loop"
-                            .to_string(),
-                    ),
-                    other => Err(format!("Cannot measure non-qubit type {:?}", other)),
+                    Type::Qreg(_) => Err(problem(
+                        qubit_expr.span(),
+                        "measure() takes a single qubit, not a register",
+                        "Measure the qubits one by one, as in `measure(q[i])` in a loop",
+                    )),
+                    other => Err(problem(
+                        qubit_expr.span(),
+                        format!("Cannot measure non-qubit type {}", other),
+                        "Pass a qubit",
+                    )),
                 }
             }
 
-            Expr::GateApply(gate, args, _) => {
+            Expr::GateApply(gate, args, span) => {
                 let expected_arity = gate.arity();
                 if args.len() != expected_arity {
-                    return Err(format!(
-                        "Gate {} expects {} qubit argument(s), got {}",
-                        gate_name(gate),
-                        expected_arity,
-                        args.len()
+                    let name = gate_name(gate);
+                    let qubits = if expected_arity == 1 { "q" } else { "a, b" };
+                    return Err(problem(
+                        span,
+                        format!(
+                            "Gate {} expects {}, got {}",
+                            name,
+                            plural(expected_arity, "qubit argument"),
+                            args.len()
+                        ),
+                        format!("Write `{}({});`", name, qubits),
                     ));
                 }
 
                 if let Gate::RX(angle) | Gate::RY(angle) | Gate::RZ(angle) = gate.as_ref() {
                     let angle_ty = self.analyze_expression_type(angle)?;
                     if !matches!(angle_ty, Type::Int | Type::Float) {
-                        return Err(format!(
-                            "Rotation angle of {} must be a number, found {:?}",
-                            gate_name(gate),
-                            angle_ty
+                        return Err(problem(
+                            angle.span(),
+                            format!(
+                                "Rotation angle of {} must be a number, found {}",
+                                gate_name(gate),
+                                angle_ty
+                            ),
+                            format!("The angle comes first: `{}(0.5, q);`", gate_name(gate)),
                         ));
                     }
                 }
@@ -899,16 +966,24 @@ impl SemanticAnalyzer {
                         Type::Qubit => {}
                         Type::Qreg(_) if expected_arity == 1 => {}
                         Type::Qreg(_) => {
-                            return Err(format!(
-                                "Gate {} cannot be applied to a whole register; pass individual qubits such as q[0]",
-                                gate_name(gate)
+                            return Err(problem(
+                                arg.span(),
+                                format!(
+                                    "Gate {} cannot be applied to a whole register",
+                                    gate_name(gate)
+                                ),
+                                "Pass individual qubits such as q[0]",
                             ))
                         }
                         other => {
-                            return Err(format!(
-                                "Gate {} expects qubit operands, found {:?}",
-                                gate_name(gate),
-                                other
+                            return Err(problem(
+                                arg.span(),
+                                format!(
+                                    "Gate {} expects qubit operands, found {}",
+                                    gate_name(gate),
+                                    other
+                                ),
+                                "Pass a qubit here",
                             ))
                         }
                     }
@@ -922,20 +997,32 @@ impl SemanticAnalyzer {
                 let index_ty = self.analyze_expression_type(index_expr)?;
 
                 if !matches!(index_ty, Type::Int) {
-                    return Err(format!("Array index must be int, got {:?}", index_ty));
+                    return Err(problem(
+                        index_expr.span(),
+                        format!("Array index must be int, got {}", index_ty),
+                        "Use a whole number or an int variable",
+                    ));
                 }
                 if let (Expr::LiteralInt(i, _), Type::Qreg(n) | Type::Array(_, n)) =
                     (index_expr.as_ref(), &array_ty)
                 {
                     if *i < 0 || *i as usize >= *n {
-                        return Err(format!("Index {} is out of bounds for size {}", i, n));
+                        return Err(problem(
+                            index_expr.span(),
+                            format!("Index {} is out of bounds for size {}", i, n),
+                            bounds_hint(*n),
+                        ));
                     }
                 }
 
                 match array_ty {
                     Type::Array(elem_type, _) => Ok(*elem_type),
                     Type::Qreg(_) => Ok(Type::Qubit),
-                    _ => Err(format!("Cannot index type {:?}", array_ty)),
+                    _ => Err(problem(
+                        array_expr.span(),
+                        format!("Cannot index type {}", array_ty),
+                        "Only registers and arrays have elements; for a tuple write `.0`",
+                    )),
                 }
             }
 
@@ -948,27 +1035,45 @@ impl SemanticAnalyzer {
                             .type_registry
                             .get_struct_def(&name)
                             .cloned()
-                            .ok_or_else(|| format!("'{}' is not a struct", name))?;
+                            .ok_or_else(|| {
+                                problem(
+                                    base_expr.span(),
+                                    format!("'{}' is not a struct", name),
+                                    "Only structs and tuples have fields",
+                                )
+                            })?;
 
                         for field in &struct_def.fields {
                             if field.name == *field_name {
-                                return self.type_registry.resolve_type(&field.ty);
+                                return self.resolve(&field.ty, &field.span);
                             }
                         }
 
-                        Err(format!("Struct '{}' has no field '{}'", name, field_name))
+                        Err(problem(
+                            expr.span(),
+                            format!("Struct '{}' has no field '{}'", name, field_name),
+                            fields_hint(&struct_def, field_name),
+                        ))
                     }
                     Type::Tuple(types) => {
                         if let Ok(index) = field_name.parse::<usize>() {
                             if index < types.len() {
-                                return self.type_registry.resolve_type(&types[index]);
+                                return self.resolve(&types[index], expr.span());
                             }
                         }
-                        Err(format!("Invalid tuple field '{}'", field_name))
+                        Err(problem(
+                            expr.span(),
+                            format!("Invalid tuple field '{}'", field_name),
+                            format!(
+                                "This tuple has the fields .0 to .{}",
+                                types.len().saturating_sub(1)
+                            ),
+                        ))
                     }
-                    _ => Err(format!(
-                        "Cannot access field '{}' on type {:?}",
-                        field_name, base_ty
+                    _ => Err(problem(
+                        expr.span(),
+                        format!("Cannot access field '{}' on type {}", field_name, base_ty),
+                        "Only structs and tuples have fields",
                     )),
                 }
             }
@@ -986,16 +1091,31 @@ impl SemanticAnalyzer {
                     .type_registry
                     .get_struct_def(struct_name)
                     .cloned()
-                    .ok_or_else(|| format!("Struct '{}' not defined", struct_name))?;
+                    .ok_or_else(|| {
+                        let names = self.type_registry.struct_defs.keys().map(String::as_str);
+                        let hint = match closest(struct_name, names) {
+                            Some(name) => format!("Did you mean '{}'?", name),
+                            None => format!("Define it first: `struct {} {{ ... }};`", struct_name),
+                        };
+                        problem(
+                            expr.span(),
+                            format!("Struct '{}' not defined", struct_name),
+                            hint,
+                        )
+                    })?;
 
                 for struct_field in &struct_def.fields {
                     if !fields
                         .iter()
                         .any(|(field_name, _)| field_name == &struct_field.name)
                     {
-                        return Err(format!(
-                            "Missing field '{}' in struct literal",
-                            struct_field.name
+                        return Err(problem(
+                            expr.span(),
+                            format!("Missing field '{}' in struct literal", struct_field.name),
+                            format!(
+                                "Add `{}:` and a value of type {}",
+                                struct_field.name, struct_field.ty
+                            ),
                         ));
                     }
                 }
@@ -1006,14 +1126,22 @@ impl SemanticAnalyzer {
                         .iter()
                         .find(|f| &f.name == field_name)
                         .ok_or_else(|| {
-                            format!("Struct '{}' has no field '{}'", struct_name, field_name)
+                            problem(
+                                value.span(),
+                                format!("Struct '{}' has no field '{}'", struct_name, field_name),
+                                fields_hint(&struct_def, field_name),
+                            )
                         })?;
-                    let expected = self.type_registry.resolve_type(&field.ty)?;
+                    let expected = self.resolve(&field.ty, &field.span)?;
                     let actual = self.analyze_expression_type(value)?;
                     if !self.are_types_compatible(&expected, &actual) {
-                        return Err(format!(
-                            "Field '{}' of '{}' expects {:?}, got {:?}",
-                            field_name, struct_name, expected, actual
+                        return Err(problem(
+                            value.span(),
+                            format!(
+                                "Field '{}' of '{}' expects {}, got {}",
+                                field_name, struct_name, expected, actual
+                            ),
+                            mismatch_hint(&expected, &actual),
                         ));
                     }
                 }
@@ -1028,53 +1156,65 @@ impl SemanticAnalyzer {
         left: &Type,
         right: &Type,
         op: BinaryOp,
-    ) -> Result<Type, String> {
+        span: &Span,
+    ) -> Checked<Type> {
         match (left, right) {
             (Type::Int, Type::Int) => Ok(Type::Int),
             (Type::Float, Type::Float) => Ok(Type::Float),
             (Type::Int, Type::Float) | (Type::Float, Type::Int) => Ok(Type::Float),
-            _ => Err(format!(
-                "Cannot apply {:?} to types {:?} and {:?}",
-                op, left, right
+            _ => Err(problem(
+                span,
+                format!("Cannot apply `{}` to types {} and {}", op, left, right),
+                "Arithmetic works on int and float",
             )),
         }
     }
 
-    fn check_equality_types(&self, left: &Type, right: &Type) -> Result<Type, String> {
+    fn check_equality_types(&self, left: &Type, right: &Type, span: &Span) -> Checked<Type> {
         if matches!(left, Type::Qubit | Type::Qreg(_))
             || matches!(right, Type::Qubit | Type::Qreg(_))
         {
-            return Err("Qubits cannot be compared; measure them first".to_string());
+            return Err(problem(
+                span,
+                "Qubits cannot be compared",
+                "Measure them first and compare the results, as in `measure(a) == measure(b)`",
+            ));
         }
         if self.are_types_compatible(left, right) || self.are_types_compatible(right, left) {
             Ok(Type::Bool)
         } else {
-            Err(format!(
-                "Cannot compare types {:?} and {:?} for equality",
-                left, right
+            Err(problem(
+                span,
+                format!("Cannot compare types {} and {} for equality", left, right),
+                "Both sides must have the same type",
             ))
         }
     }
 
-    fn check_relational_types(&self, left: &Type, right: &Type) -> Result<Type, String> {
+    fn check_relational_types(&self, left: &Type, right: &Type, span: &Span) -> Checked<Type> {
         match (left, right) {
             (Type::Int, Type::Int)
             | (Type::Float, Type::Float)
             | (Type::Int, Type::Float)
             | (Type::Float, Type::Int) => Ok(Type::Bool),
-            _ => Err(format!(
-                "Cannot compare types {:?} and {:?} relationally",
-                left, right
+            _ => Err(problem(
+                span,
+                format!("Cannot compare types {} and {} relationally", left, right),
+                "`<`, `>`, `<=` and `>=` work on int and float",
             )),
         }
     }
 
-    fn check_logical_types(&self, left: &Type, right: &Type) -> Result<Type, String> {
+    fn check_logical_types(&self, left: &Type, right: &Type, span: &Span) -> Checked<Type> {
         match (left, right) {
             (Type::Bool, Type::Bool) => Ok(Type::Bool),
-            _ => Err(format!(
-                "Cannot apply logical operation to types {:?} and {:?}",
-                left, right
+            _ => Err(problem(
+                span,
+                format!(
+                    "Cannot apply logical operation to types {} and {}",
+                    left, right
+                ),
+                "Both sides must be bool; for a measured bit write `c == 1`",
             )),
         }
     }
@@ -1103,21 +1243,21 @@ impl SemanticAnalyzer {
         let expected = self.current_return_type.clone().unwrap_or(Type::Unit);
         match expr {
             Some(expr) => {
-                if let Ok(actual) = self.analyze_expression(expr, span) {
+                if let Ok(actual) = self.analyze_expression(expr) {
                     if expected == Type::Unit {
                         self.error(
                             span,
                             "Cannot return a value from a function returning ()",
-                            Some("Remove the value or change the return type"),
+                            "Remove the value or change the return type",
                         );
                     } else if !self.are_types_compatible(&expected, &actual) {
                         self.error(
                             span,
-                            &format!(
-                                "Return type mismatch: expected {:?}, found {:?}",
+                            format!(
+                                "Return type mismatch: expected {}, found {}",
                                 expected, actual
                             ),
-                            None,
+                            mismatch_hint(&expected, &actual),
                         );
                     }
                 }
@@ -1126,8 +1266,8 @@ impl SemanticAnalyzer {
                 if expected != Type::Unit {
                     self.error(
                         span,
-                        &format!("Missing return value of type {:?}", expected),
-                        None,
+                        format!("Missing return value of type {}", expected),
+                        format!("Write `return` and a value of type {}", expected),
                     );
                 }
             }
@@ -1148,12 +1288,12 @@ impl SemanticAnalyzer {
             bounds.push(step);
         }
         for bound in bounds {
-            if let Ok(ty) = self.analyze_expression(bound, span) {
+            if let Ok(ty) = self.analyze_expression(bound) {
                 if ty != Type::Int {
                     self.error(
                         bound.span(),
-                        &format!("range() bounds must be int, found {:?}", ty),
-                        None,
+                        format!("range() bounds must be int, found {}", ty),
+                        "Use whole numbers, as in `range(0, 4)`",
                     );
                 }
             }
@@ -1169,17 +1309,63 @@ impl SemanticAnalyzer {
         self.symbol_table.pop_scope();
     }
 
-    pub fn get_errors(&self) -> &[SemanticError] {
+    pub fn get_errors(&self) -> &[Diagnostic] {
         &self.errors
     }
 
-    pub fn get_warnings(&self) -> &[String] {
+    pub fn get_warnings(&self) -> &[Diagnostic] {
         &self.warnings
     }
 
     pub fn get_type_registry(&self) -> &TypeRegistry {
         &self.type_registry
     }
+}
+
+/// A type, or what is wrong.
+type Checked<T> = Result<T, Box<Diagnostic>>;
+
+const BUILT_IN: &str = "int, float, bool, string, qubit, cbit, qreg[n]";
+const GATES: &str = "H, X, Y, Z, S, T, RX, RY, RZ, CNOT, SWAP, measure";
+
+fn problem(span: &Span, message: impl Into<String>, hint: impl Into<String>) -> Box<Diagnostic> {
+    Box::new(Diagnostic::error(Phase::Analyzer, span, message, hint))
+}
+
+/// How to get from a value of type `found` to one of type `wanted`.
+fn mismatch_hint(wanted: &Type, found: &Type) -> String {
+    match (wanted, found) {
+        (Type::Cbit, Type::Qubit) => "Measure the qubit: `measure(q)`".to_string(),
+        (Type::Bool, Type::Cbit) => "Compare the bit: `c == 1`".to_string(),
+        (Type::Qubit, Type::Qreg(_)) => "Pick one qubit of the register: `q[0]`".to_string(),
+        (Type::Qreg(a), Type::Qreg(b)) => {
+            format!("The registers need the same size: {} is not {}", b, a)
+        }
+        (Type::Int, Type::Float) => "Use a whole number, or make the type float".to_string(),
+        _ => format!("Use a value of type {} here, or change the type", wanted),
+    }
+}
+
+pub(crate) fn bounds_hint(size: usize) -> String {
+    match size {
+        0 => "It has no elements".to_string(),
+        1 => "The only index is 0".to_string(),
+        n => format!("Indices go from 0 to {}", n - 1),
+    }
+}
+
+fn fields_hint(def: &StructDef, name: &str) -> String {
+    let fields: Vec<&str> = def.fields.iter().map(|f| f.name.as_str()).collect();
+    match closest(name, fields.iter().copied()) {
+        Some(field) => format!("Did you mean '{}'?", field),
+        None => format!("Its fields are: {}", some_of(&fields)),
+    }
+}
+
+/// `a: qubit, angle: float`
+fn signature(params: &[Param]) -> String {
+    let params = params.iter().map(|p| format!("{}: {}", p.name, p.ty));
+    params.collect::<Vec<_>>().join(", ")
 }
 
 /// Source-level name of a gate, for diagnostics.

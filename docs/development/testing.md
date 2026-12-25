@@ -15,13 +15,15 @@ cargo test
 | `parser.rs` | precedence, associativity, declarations, control flow, recovery, EOF | 16 |
 | `semantics.rs` | types, scopes, mutability, calls, recursion, returns, gates, measure | 34 |
 | `affine.rs` | every ownership rule, valid and invalid; IR-verifier cases | 25 |
-| `lowering.rs` | compile-time evaluation, unrolling, function calls, `if` on measurements, rejection of unsupported constructs, IR shape, stats/depth | 56 |
+| `lowering.rs` | compile-time evaluation, unrolling, function calls, `if` on measurements, rejection of unsupported constructs, IR shape, stats/depth | 57 |
 | `expect.rs` | promises: every form, broken functions, exact phase, sizes that are too large, malformed promises | 34 |
 | `optimizer.rs` | pass behaviour + randomized statevector equivalence (2 × 200 circuits) | 13 |
 | `golden.rs` | `examples/*.qc` and `tests/golden/*.qc` vs. checked-in `.qasm`; structural QASM checks | 3 |
 | `ui.rs` | `tests/ui/fail/*.qc` and `examples/invalid/*.qc` must fail with the expected error | 2 (26 programs) |
-| `cli.rs` | the real `qclang` binary: exit codes, formats, `check`, `run`, `test`, `info`, `capabilities`, promises | 27 |
+| `cli.rs` | the real `qclang` binary: exit codes, formats, most commands, promises, colours, `--quiet`; every invalid program shows its place, line, caret and hint | 34 |
+| `diagnostics.rs` | the complete text of typical errors | 5 |
 | `execution.rs` | execution providers; the Qiskit ones only if `QCLANG_PYTHON` is set | 12 |
+| `src/diagnostic.rs` | layout, tabs and wide letters, control characters, suggestions for misspelled names | 11 |
 | `src/statevector.rs` | exact simulation: `tests/teleport.qc` in all four branches, broken versions of it, measured `if`, rotations, limits | 24 |
 | `src/execution/`, `src/highlight.rs`, `src/program.rs` | unit tests | 19 |
 

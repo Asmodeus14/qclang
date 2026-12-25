@@ -285,7 +285,7 @@ fn a_return_that_depends_on_a_measurement_ends_with_the_call() {
 fn errors_inside_a_call_name_both_lines() {
     err(
         "fn f(n: int) -> int {\n return 1 / n;\n}\nfn main() -> int {\n let x: int = f(0);\n return 0;\n}",
-        "at line 2: Division by zero (in 'f', called at line 5)",
+        "at line 2:9: Division by zero (in 'f', called at line 5)",
     );
 }
 
@@ -687,7 +687,8 @@ fn runtime_condition_classical_only_is_a_warning() {
     )
     .unwrap();
     assert_eq!(res.warnings.len(), 1);
-    assert!(res.warnings[0].contains("not represented in the OpenQASM output"));
+    let warning = res.warnings[0].to_string();
+    assert!(warning.contains("not represented in the OpenQASM output"));
 }
 
 #[test]
@@ -828,4 +829,16 @@ fn register_elements_are_named() {
         .map(|i| f.describe_qubit(qclang_compiler::qir::QubitId(i)))
         .collect();
     assert_eq!(names, vec!["data[0] (q0)", "data[1] (q1)", "anc (q2)"]);
+}
+
+#[test]
+fn a_calculation_that_fails_says_what_is_wrong() {
+    let big = "let big: int = 9223372036854775807; let n: int = big + 1;";
+    err(
+        &main_with(big),
+        "The result of `+` does not fit into an int",
+    );
+    // Not a number, which is neither smaller nor larger than anything.
+    let nan = "let zero: float = 0.0; if (zero / zero < 1.0) { qubit q = |0>; }";
+    err(&main_with(nan), "Cannot evaluate `<` on these values");
 }

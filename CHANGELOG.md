@@ -49,17 +49,22 @@ A stabilization pass: the compiler now either produces a correct circuit or reje
 - The Qiskit-based providers (`qiskit-sim`, `ibm-fake`, `ibm`) read OpenQASM 3 and need the `qiskit-qasm3-import` Python package. `qclang providers` reports it when it is missing.
 - OpenQASM output: registers are sized to what is allocated (omitted when empty), and `|1>` preparation is emitted at the allocation point.
 - `run` reports real circuit depth (previously the gate count).
+- The CLI has a plain, `cargo`-like look without the banner, the progress bars and the boxes. Progress, warnings and errors go to stderr, and results to stdout. `--show` prints exactly the generated code. `--no-color` and `--silent` still work.
+- `qclang test` in a directory without programs, a cancelled hardware job and a failing program piped into `qclang repl` say why they failed and exit with status `1`.
 - `info` reports the correct license (Apache-2.0) and the host architecture.
 - One version source (`Cargo.toml`) for the library, banner and CLI.
 - The optimizer iterates gate cancellation and dead-qubit elimination to a fixed point; nested pairs such as `H X X H` cancel.
 - The experimental simulator honours `|1>` initialisation and supports Y, Z, S, T, RX, RY, RZ and SWAP.
 
 ### Added
+- **Diagnostics with source lines.** Every error and warning shows `file:line:column`, the source line with a caret, related places such as where a qubit was measured, and a hint. Broken promises also show the expected and the actual result. `Compiler::build` returns them as `Diagnostic` values.
+- `--color=auto|always|never`. stdout and stderr are looked at separately, so `2> log.txt` never contains colour codes, and `NO_COLOR` is respected.
+- `--quiet` prints only warnings, errors and results.
 - **Promises.** `given 00 expect 00: 50%, 11: 50%` between the header and the body of a function says what it does, and every build checks it with an exact simulation. The result can be percentages, an exact state (`|00> + |11>`) or `same as` another function. `given any` covers every input in one check. `exactly` also compares the global phase. A promise that is too large to simulate is reported and counted as not checked. See [docs/language/promises.md](docs/language/promises.md).
 - `-> type` can be left out for a function that returns nothing.
 - **Execution providers** (`qclang run --provider ...`): `local` (built-in simulator, multi-shot counts), `qiskit-sim` (Qiskit ideal simulation), `ibm-fake` (noisy local models of IBM devices) and **`ibm` (real IBM Quantum hardware via Qiskit Runtime)**. New commands `qclang job <id>`, `qclang backends` and `qclang providers`. Results are printed as a histogram and saved to `<file>.counts.json`. The Qiskit-based providers use an embedded Python bridge; see `docs/runtime/ibm-quantum.md`.
 - Source locations in the IR: every op records the `line:column` it was lowered from, and qubits keep their source names, so IR verification errors point at the program (`at line 5:19: Qubit q[1] (q1) is measured more than once (first measured at line 4:42)`).
-- 280 Rust tests: lexer, parser, semantics, affine ownership, lowering, promises, optimizer (including randomized statevector-equivalence tests), golden QASM, invalid programs and CLI.
+- 304 Rust tests: lexer, parser, semantics, affine ownership, lowering, promises, optimizer (including randomized statevector-equivalence tests), golden QASM, invalid programs and CLI.
 - `statevector.rs` follows every measurement result exactly, including `if` on a measured bit. It can check each branch on its own or add up probabilities over all of them, and it now simulates `RX`, `RY` and `RZ`. Promises are checked with it.
 - `examples/` with golden outputs, and `script/validate_qasm.py` (Qiskit-based OpenQASM validation).
 - A reorganised `docs/` tree with generated diagrams and captured CLI output.

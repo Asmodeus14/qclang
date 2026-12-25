@@ -15,7 +15,7 @@ fn kept(functions: &str) {
         Ok(res) => {
             assert!(res.promises.kept > 0, "nothing was checked: {}", functions);
             assert_eq!(res.promises.unchecked, 0, "{}", functions);
-            assert_eq!(res.warnings, Vec::<String>::new(), "{}", functions);
+            assert!(res.warnings.is_empty(), "{:?}", res.warnings);
         }
         Err(errors) => panic!("{}\n{}", functions, errors.join("\n")),
     }
@@ -543,8 +543,9 @@ fn unchecked(functions: &str, reason: &str) {
     };
     assert_eq!(res.promises, expected);
     assert_eq!(res.warnings.len(), 1);
+    let warning = res.warnings[0].to_string();
     for part in ["the promise of 'f' was not checked: ", reason] {
-        assert!(res.warnings[0].contains(part), "{}", res.warnings[0]);
+        assert!(warning.contains(part), "{}", warning);
     }
 }
 
@@ -809,7 +810,7 @@ fn values_of_classical_parameters_are_checked() {
     );
     for (promise, message) in [
         ("given 0, n = 1", "does not say which value 'angle' has"),
-        ("given 0, angle = 1, n = 1.5", "expected Int, found Float"),
+        ("given 0, angle = 1, n = 1.5", "expected int, found float"),
         ("given 0, angle = 1, n = 1, n = 2", "'n' is given twice"),
         ("given 0, angle = 1, n = g(1)", "not a plain number"),
         ("given 0, angle = 1, n = 1 / 0", "Division by zero"),

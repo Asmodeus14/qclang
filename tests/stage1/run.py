@@ -38,7 +38,7 @@ class Compiler:
 
     def run(self, *args):
         try:
-            done = subprocess.run([self.exe, *map(str, args), "--no-color"], capture_output=True, timeout=30)
+            done = subprocess.run([self.exe, *map(str, args), "--color=never"], capture_output=True, timeout=30)
         except subprocess.TimeoutExpired:
             raise Failure("the compiler did not finish within 30 seconds") from None
         return done.returncode, (done.stdout + done.stderr).decode("utf-8", "replace")
@@ -55,7 +55,9 @@ class Compiler:
 
 
 def errors_in(text):
-    return [line.strip()[2:] for line in text.splitlines() if line.strip().startswith("- ")]
+    """Every error as "message (line N)"."""
+    found = re.findall(r"^error\[\w+\]: (.*)\n(?: *--> .*:(\d+):\d+$)?", text, re.M)
+    return [f"{message} (line {line or 'unknown'})" for message, line in found]
 
 
 def compiled(compiler, source):
@@ -96,8 +98,9 @@ def is_rejected(compiler, source):
         raise Failure("was rejected but still wrote a .qasm file")
     errors = errors_in(text)
     for error in errors:
-        at = re.search(r"\bat line (\d+)", error)
-        if reason in error and at and (not marked or int(at[1]) in marked):
+        at = re.search(r"\(line (\d+)\)$", error)
+        # The compiler prints messages without a capital letter.
+        if reason.lower() in error.lower() and at and (not marked or int(at[1]) in marked):
             return
     where = f" at line {marked[0]}" if marked else " with a line number"
     raise Failure(f"expected an error containing '{reason}'{where}, got: {(errors or ['no message'])[0]}")

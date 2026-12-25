@@ -35,6 +35,7 @@ impl TypeRegistry {
         self.struct_defs.insert(struct_def.name.clone(), struct_def);
     }
 
+    /// Replace aliases by what they stand for. The error is the name of an unknown type.
     pub fn resolve_type(&self, ty: &Type) -> Result<Type, String> {
         match ty {
             Type::Named(name) => {
@@ -53,7 +54,7 @@ impl TypeRegistry {
                     return Ok(Type::Named(name.clone()));
                 }
 
-                Err(format!("Unknown type: '{}'", name))
+                Err(name.clone())
             }
 
             Type::Array(inner, size) => {
@@ -110,6 +111,13 @@ impl TypeRegistry {
             Type::Array(inner, _) => self.is_quantum_type(&inner)?,
             _ => false,
         })
+    }
+
+    /// Every name that `resolve_type` knows.
+    pub fn type_names(&self) -> Vec<&str> {
+        let defined = self.type_aliases.keys().chain(self.struct_defs.keys());
+        let names = defined.chain(self.builtin_types.keys());
+        names.map(String::as_str).collect()
     }
 
     pub fn get_struct_def(&self, name: &str) -> Option<&StructDef> {
@@ -191,6 +199,13 @@ impl SymbolTable {
 
         self.current_scope_mut().insert(name, symbol);
         Ok(())
+    }
+
+    /// The names of the symbols that can be used here and are `wanted`.
+    pub fn names(&self, wanted: impl Fn(&Symbol) -> bool) -> Vec<&str> {
+        let symbols = self.scopes.iter().flatten();
+        let names = symbols.filter(|(_, symbol)| wanted(symbol));
+        names.map(|(name, _)| name.as_str()).collect()
     }
 
     pub fn lookup(&self, name: &str) -> Option<&Symbol> {

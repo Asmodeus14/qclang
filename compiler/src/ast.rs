@@ -15,6 +15,30 @@ pub enum Type {
     Named(String),
 }
 
+impl std::fmt::Display for Type {
+    /// As written in a program, e.g. `qreg[2]`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let list = |types: &[Type]| {
+            let types = types.iter().map(Type::to_string);
+            types.collect::<Vec<_>>().join(", ")
+        };
+        match self {
+            Type::Int => f.write_str("int"),
+            Type::Float => f.write_str("float"),
+            Type::Bool => f.write_str("bool"),
+            Type::String => f.write_str("string"),
+            Type::Qubit => f.write_str("qubit"),
+            Type::Cbit => f.write_str("cbit"),
+            Type::Unit => f.write_str("()"),
+            Type::Qreg(size) => write!(f, "qreg[{}]", size),
+            Type::Array(inner, size) => write!(f, "{}[{}]", inner, size),
+            Type::Function(params, result) => write!(f, "fn({}) -> {}", list(params), result),
+            Type::Tuple(types) => write!(f, "({})", list(types)),
+            Type::Named(name) => f.write_str(name),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Gate {
     H,
@@ -151,6 +175,31 @@ pub enum BinaryOp {
     SubAssign,
     MulAssign,
     DivAssign,
+}
+
+impl std::fmt::Display for BinaryOp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            BinaryOp::Add => "+",
+            BinaryOp::Sub => "-",
+            BinaryOp::Mul => "*",
+            BinaryOp::Div => "/",
+            BinaryOp::Eq => "==",
+            BinaryOp::Neq => "!=",
+            BinaryOp::Lt => "<",
+            BinaryOp::Gt => ">",
+            BinaryOp::Le => "<=",
+            BinaryOp::Ge => ">=",
+            BinaryOp::And => "&",
+            BinaryOp::Or => "|",
+            BinaryOp::Xor => "^",
+            BinaryOp::Assign => "=",
+            BinaryOp::AddAssign => "+=",
+            BinaryOp::SubAssign => "-=",
+            BinaryOp::MulAssign => "*=",
+            BinaryOp::DivAssign => "/=",
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

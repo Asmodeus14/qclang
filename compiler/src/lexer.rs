@@ -176,6 +176,7 @@ pub struct LexError {
     pub line: usize,
     pub column: usize,
     pub message: String,
+    pub hint: &'static str,
 }
 
 impl std::fmt::Display for LexError {
@@ -212,22 +213,30 @@ pub fn lex(source: &str) -> (Vec<(Token, usize, usize)>, Vec<LexError>) {
             Ok(token) => tokens.push((token, line, column)),
             Err(_) => {
                 let slice = lexer.slice();
-                let message = if slice.chars().all(|c| c.is_ascii_digit()) {
-                    format!(
+                let (message, hint) = if slice.chars().all(|c| c.is_ascii_digit()) {
+                    let message = format!(
                         "integer literal '{}' is out of range for a 64-bit integer",
                         slice
-                    )
+                    );
+                    (message, "Write it as a float, with a decimal point")
                 } else if slice.starts_with('"') {
-                    "unterminated string literal".to_string()
+                    let message = "unterminated string literal".to_string();
+                    (message, "Close it with `\"` on the same line")
                 } else if slice.starts_with("/*") {
-                    "unterminated block comment".to_string()
+                    let message = "unterminated block comment".to_string();
+                    (message, "Close it with `*/`")
                 } else {
-                    format!("unexpected character '{}'", slice)
+                    let message = format!("unexpected character '{}'", slice);
+                    (
+                        message,
+                        "Remove it. Names use the letters a to z, digits and `_`",
+                    )
                 };
                 errors.push(LexError {
                     line,
                     column,
                     message,
+                    hint,
                 });
             }
         }
