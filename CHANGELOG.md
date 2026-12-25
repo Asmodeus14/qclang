@@ -57,7 +57,7 @@ A stabilization pass: the compiler now either produces a correct circuit or reje
 ### Added
 - **Execution providers** (`qclang run --provider ...`): `local` (built-in simulator, multi-shot counts), `qiskit-sim` (Qiskit ideal simulation), `ibm-fake` (noisy local models of IBM devices) and **`ibm` (real IBM Quantum hardware via Qiskit Runtime)**. New commands `qclang job <id>`, `qclang backends` and `qclang providers`. Results are printed as a histogram and saved to `<file>.counts.json`. The Qiskit-based providers use an embedded Python bridge; see `docs/runtime/ibm-quantum.md`.
 - Source locations in the IR: every op records the `line:column` it was lowered from, and qubits keep their source names, so IR verification errors point at the program (`at line 5:19: Qubit q[1] (q1) is measured more than once (first measured at line 4:42)`).
-- 148 Rust tests: lexer, parser, semantics, affine ownership, lowering, optimizer (including randomized statevector-equivalence tests), golden QASM, invalid programs and CLI.
+- 229 Rust tests: lexer, parser, semantics, affine ownership, lowering, optimizer (including randomized statevector-equivalence tests), golden QASM, invalid programs and CLI.
 - `examples/` with golden outputs, and `script/validate_qasm.py` (Qiskit-based OpenQASM validation).
 - A reorganised `docs/` tree with generated diagrams and captured CLI output.
 - `tests/stage1/`: 16 feature tests compared exactly with hand-written Qiskit circuits, and 6 unsafe programs that must be rejected.
