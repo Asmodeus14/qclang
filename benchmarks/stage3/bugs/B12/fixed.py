@@ -51,7 +51,7 @@ from guppylang.std.quantum import toffoli
 
 
 @guppy
-def apply_and_undo() -> None:
+def apply_twice() -> None:
     q = array(qubit() for _ in range(6))
     for i in range(3):
         h(q[i])
@@ -65,5 +65,5 @@ def apply_and_undo() -> None:
 
 
 def test_is_a_toffoli() -> None:
-    assert apply_and_undo.emulator(6).with_shots(1000).run().register_counts()["c"] == {"000000": 1000}
+    assert apply_twice.emulator(6).with_shots(1000).run().register_counts()["c"] == {"000000": 1000}
 # test:end
