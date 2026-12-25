@@ -1,17 +1,38 @@
 # Compilation pipeline
 
-| # | Phase | Code | Input → output | Diagnostics prefix |
+| # | Phase | Code | Input → output | Shown as |
 |---|---|---|---|---|
-| 1 | Lexing | `lexer::lex` | text → tokens (line, column) | `Lexical error at line L:C:` |
-| 2 | Parsing | `parser::Parser::parse_program` | tokens → `ast::Program` | `Syntax error at line L:C:` |
-| 3 | Semantic analysis | `semantics::SemanticAnalyzer` | AST → typed AST (checked) | `Semantic error at line L:C:` |
-| 4 | Ownership check | `semantics::OwnershipChecker` | AST → checked | `Semantic error at line L:C:` |
-| 5 | Lowering | `qir::builder::QirBuilder` | AST → `QirModule` (main only) | `Lowering error at line L:` |
-| 6 | Verification | `qir::analysis::QirAnalyzer` | IR → checked | `IR verification error:` |
-| 7 | Optimization (`-O`) | `qir::optimizer::QirOptimizer` | IR → IR, then re-verified | `IR verification error after optimization:` |
-| 8 | Emission | `codegen::QASMGenerator` | IR → OpenQASM 3 + stats | (internal errors only) |
+| 1 | Lexing | `lexer::lex` | text → tokens (line, column) | `error[syntax]` |
+| 2 | Parsing | `parser::Parser::parse_program` | tokens → `ast::Program` | `error[syntax]` |
+| 3 | Semantic analysis | `semantics::SemanticAnalyzer` | AST → typed AST (checked) | `error[semantic]` |
+| 4 | Ownership check | `semantics::OwnershipChecker` | AST → checked | `error[ownership]` |
+| 5 | Lowering | `qir::builder::QirBuilder` | AST → `QirModule` (main only) | `error[circuit]` |
+| 6 | Verification | `qir::analysis::QirAnalyzer` | IR → checked | `error[ownership]` |
+| 7 | Promise check | `promise::check_program` | AST → one simulated circuit per promise | `error[promise]` |
+| 8 | Optimization (`-O`) | `qir::optimizer::QirOptimizer` | IR → IR, then re-verified | `error[internal]` |
+| 9 | Emission | `codegen::QASMGenerator` | IR → OpenQASM 3 + stats | `error[internal]` |
 
 Each phase runs only if the previous phases succeeded.
+
+## Diagnostics
+
+Every phase reports problems as a `Diagnostic` (`src/diagnostic.rs`): a phase, a message, the place in the source, a hint, and optionally other places and an expected and actual result. A hint is required, so no error can be written without one. `Diagnostic::render` shows it with its source lines:
+
+```text
+error[ownership]: qubit 'q' used after measurement
+ --> hello.qc:5:7
+  |
+4 |     let r: cbit = measure(q);
+  |                           - measured here
+5 |     X(q);
+  |       ^
+  |
+  = hint: measurement consumes the qubit. Do this before measuring, or use a new qubit
+```
+
+`error[internal]` means that the compiler is wrong, not the program.
+
+`Compiler::build` returns diagnostics. `Compiler::compile_with_stats` returns the same problems as plain text, such as `Semantic error at line 5:7: Qubit 'q' used after measurement (measured at line 4)`.
 
 ## 1. Lexing
 
@@ -23,7 +44,7 @@ Recursive descent with one token of lookahead (plus a speculative type parse for
 
 ## 3. Semantic analysis
 
-Two passes. The first collects aliases, structs and **all** function signatures, so calls may precede definitions. The second checks each function body. See [Type system](../language/type-system.md).
+Two passes. The first collects aliases, structs and **all** function signatures, so calls may precede definitions. The second checks each function body, and the form of its promises: the number of digits, the percentages adding up to 100%, or the functions that `same as` compares. See [Type system](../language/type-system.md).
 
 ## 4. Ownership check
 
@@ -48,11 +69,17 @@ See [Classical control flow](../language/classical-control-flow.md).
 
 Checks block structure (terminators, nothing after a terminator) and linearity on the ordered op stream: allocation before use, no use after measurement, no double measurement, distinct operands, correct arity, and measurement targets that are allocated cbits. The branches of an `if` are checked separately; a qubit measured in either one counts as measured afterwards.
 
-## 7. Optimization
+## 7. Promise check
+
+Checks every `given ... expect ...`, also for functions that `main` never calls. For each promise the builder lowers a circuit that prepares the input and runs only that function. The circuit is verified like `main` and then simulated exactly (`statevector.rs`). For `given any` and `same as`, each input is half of an entangled pair, and the resulting states are compared as density matrices.
+
+This runs before the optimizer, which removes gates on qubits that are never measured. The circuits are thrown away afterwards, so promises do not change the output. A promise that is too large to simulate is a warning. See [Promises](../language/promises.md).
+
+## 8. Optimization
 
 Optional. Two passes are iterated to a fixed point, then the result is verified again. See [Optimization](optimization.md).
 
-## 8. Emission
+## 9. Emission
 
 Translates the single block of `main` to OpenQASM 3 and computes statistics. See [Code generation](code-generation.md).
 

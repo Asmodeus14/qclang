@@ -34,5 +34,5 @@ QCLang currently forbids any use of a measured qubit, including re-preparing it,
 ## Open questions
 
 * **Borrowing.** Should a function that only applies gates take `&qubit` and leave ownership with the caller? (Roadmap LT-1.)
-* **Classical feed-forward.** With `if (m == 1) { X(q); }`, the meaning of a program is a mixture over measurement results. `tests/stage1/exact.py` therefore compares classical-quantum states: for every combination of measured bits, its probability and the quantum state left behind. The Rust statevector tests still cover only programs without such an `if`.
+* **Classical feed-forward.** With `if (m == 1) { X(q); }`, the meaning of a program is a mixture over measurement results. `tests/stage1/exact.py` therefore compares classical-quantum states: for every combination of measured bits, its probability and the quantum state left behind. `compiler/src/statevector.rs` follows the same branches inside the compiler. The simulator for OpenQASM text in `compiler/tests/common/` still covers only programs without such an `if`.
 * **Global phase in optimization.** Rotation merging is exact, but folding `RZ(2π)` to the identity is only correct up to global phase. That is unobservable, but it matters if circuits are later used as controlled sub-circuits.

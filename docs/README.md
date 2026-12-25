@@ -12,6 +12,7 @@ Where a feature is parsed but not compiled, or is only planned, the page says so
 - [Syntax](language/syntax.md): the complete grammar, by example
 - [Type system](language/type-system.md): types, conversions, structs, tuples, aliases
 - [Affine ownership](language/affine-ownership.md): no cloning, measurement consumes, how branches and loops are handled
+- [Promises](language/promises.md): `given ... expect ...`, checked by the compiler on every build
 - [Classical control flow](language/classical-control-flow.md): compile-time evaluation, unrolling, and what is rejected
 - [Quantum operations](language/quantum-operations.md): qubits, registers, gates, measurement
 

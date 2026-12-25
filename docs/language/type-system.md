@@ -17,7 +17,7 @@ QCLang is statically typed. Every `let` names its type, and `compiler/src/semant
 | `(T1, T2, ...)` | tuple | quantum if any element is quantum |
 | `struct S { ... }` | named | quantum if any field is quantum |
 | `type A = T;` | alias | resolved structurally |
-| `()` | unit | return type of procedures |
+| `()` | unit | return type of procedures; `-> ()` can be left out |
 
 A tuple or struct that contains a qubit is itself a quantum value and follows the affine rules.
 

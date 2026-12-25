@@ -116,7 +116,7 @@ Original plan:
 * **Acceptance:** documented; integration test gated on an environment variable.
 
 ### MT-5 Developer experience (Phase F)
-* Rich diagnostics with source excerpts and carets (the `SemanticError::format_with_source` helper exists but is unused); then consider `codespan-reporting`. **S–M**
+* ~~Rich diagnostics with source excerpts and carets~~ **done** (`src/diagnostic.rs`)
 * Syntax highlighting (a TextMate grammar for VS Code). **S**
 * Multi-line REPL. **S**
 

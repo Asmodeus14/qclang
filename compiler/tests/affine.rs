@@ -315,7 +315,7 @@ fn repeated_indexed_measurement_caught_by_ir_verifier() {
     // IR-level diagnostics carry the source location and the source name.
     assert_eq!(
         errors[0],
-        "IR verification error at line 4:51: Qubit q[0] (q0) is measured more than once (first measured at line 3:51)"
+        "IR verification error at line 4:51: Qubit q[0] (q0) is measured more than once (first measured at line 3:51)\n  hint: Measurement consumes a qubit; use the first result again instead"
     );
 }
 
@@ -328,7 +328,7 @@ fn gate_after_indexed_measurement_caught_by_ir_verifier() {
     assert_eq!(
         errors[0],
         format!(
-            "IR verification error at line 2:{}: Qubit q[0] (q0) is used by gate H after it was measured (measured at line 2:{})",
+            "IR verification error at line 2:{}: Qubit q[0] (q0) is used by gate H after it was measured (measured at line 2:{})\n  hint: Measurement consumes the qubit. Do this before measuring, or use a new qubit",
             h_col, m_col
         )
     );

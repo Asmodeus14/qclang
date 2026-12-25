@@ -4,8 +4,8 @@
     cargo build --release --manifest-path compiler/Cargo.toml
     python script/docs/capture_cli.py
 
-Each image is produced by running the release binary with colour forced on
-(CLICOLOR_FORCE=1), capturing stdout+stderr byte-for-byte and converting the
+Each image is produced by running the release binary with `--color=always`,
+capturing stdout+stderr byte-for-byte and converting the
 ANSI SGR colour codes to SVG. Nothing is retyped or edited. Commands run in a
 temporary copy of examples/ so the repository is not modified. Every image is
 stamped with the compiler version, commit and platform it was captured from.
@@ -25,12 +25,12 @@ ASSETS = ROOT / "docs" / "assets"
 EXE = ROOT / "compiler" / "target" / "release" / ("qclang.exe" if os.name == "nt" else "qclang")
 
 CAPTURES = [
-    ("cli-version.svg", ["version"]),
     ("cli-help.svg", ["--help"]),
     ("cli-capabilities.svg", ["capabilities"]),
     ("cli-compile.svg", ["compile", "examples/bell.qc", "--show"]),
-    ("cli-optimize.svg", ["compile", "examples/optimization.qc", "-O", "--show", "--silent"]),
+    ("cli-optimize.svg", ["compile", "examples/optimization.qc", "-O", "--show", "--quiet"]),
     ("cli-semantic-error.svg", ["check", "examples/invalid/type_error.qc"]),
+    ("cli-promise-error.svg", ["check", "promise_missing_correction.qc"]),
     ("cli-affine-error.svg", ["compile", "examples/invalid/use_after_measure.qc", "examples/invalid/no_cloning.qc"]),
     ("cli-test.svg", ["test", "examples/invalid"]),
     ("cli-run-local.svg", ["run", "examples/bell.qc", "--provider", "local", "--shots", "1000"]),
@@ -152,7 +152,8 @@ def main():
 
     work = pathlib.Path(tempfile.mkdtemp())
     shutil.copytree(ROOT / "examples", work / "examples")
-    env = dict(os.environ, CLICOLOR_FORCE="1", COLUMNS="100")
+    shutil.copy(ROOT / "compiler/tests/ui/fail/promise_missing_correction.qc", work)
+    env = dict(os.environ, COLUMNS="100")
     ASSETS.mkdir(parents=True, exist_ok=True)
     captures = list(CAPTURES)
     if os.environ.get("QCLANG_PYTHON"):
@@ -162,7 +163,7 @@ def main():
     for name, args in captures:
         # Merge stderr into stdout at the OS level so lines keep their real order
         # (diagnostics go to stderr, progress and results to stdout).
-        res = subprocess.run([str(EXE), *args], cwd=work, env=env,
+        res = subprocess.run([str(EXE), "--color=always", *args], cwd=work, env=env,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         output = res.stdout.decode("utf-8", "replace")
         command = "qclang " + " ".join(args)

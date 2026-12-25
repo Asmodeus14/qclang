@@ -124,11 +124,11 @@ fn gate_operands_must_be_qubits() {
 fn gate_arity_is_checked() {
     err(
         &main_with("qubit a = |0>; CNOT(a);"),
-        "expects 2 qubit argument(s)",
+        "expects 2 qubit arguments, got",
     );
     err(
         &main_with("qubit a = |0>; qubit b = |0>; H(a, b);"),
-        "expects 1 qubit argument(s)",
+        "expects 1 qubit argument, got",
     );
 }
 
@@ -247,7 +247,7 @@ fn calling_a_function_in_several_places_is_not_recursion() {
 fn call_arguments_are_type_checked() {
     err(
         "fn f(x: int) -> int { return x; } fn main() -> int { let y: int = f(true); return 0; }",
-        "expects Int, got Bool",
+        "expects int, got bool",
     );
     err(
         "fn f(x: int) -> int { return x; } fn main() -> int { let y: int = f(); return 0; }",
@@ -292,7 +292,7 @@ fn structs_and_tuples() {
     );
     err(
         "struct P { x: int, }; fn main() -> int { let p: P = P { x: true }; return 0; }",
-        "expects Int, got Bool",
+        "expects int, got bool",
     );
     err("struct P { x: int, }; fn main() -> int { let p: P = P { x: 1 }; let z: int = p.z; return 0; }", "no field 'z'");
 }

@@ -57,10 +57,18 @@ qclang check hello.qc                  # report errors without writing files
 
 Add `X(q);` after the measurement:
 
-```
-[ERR] Compilation failed: hello.qc
-  - Semantic error at line 5:7: Qubit 'q' used after measurement (measured at line 4)
-  hint: Quantum values are affine: measurement consumes the qubit
+```text
+error[ownership]: qubit 'q' used after measurement
+ --> hello.qc:5:7
+  |
+4 |     let r: cbit = measure(q);
+  |                           - measured here
+5 |     X(q);
+  |       ^
+  |
+  = hint: measurement consumes the qubit. Do this before measuring, or use a new qubit
+
+error: could not compile `hello.qc` due to 1 error
 ```
 
 The exit status is `1`, so scripts and CI can detect the failure.

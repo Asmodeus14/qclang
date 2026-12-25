@@ -4,6 +4,7 @@
 //! * `compiler/tests/golden/*.qc` — focused backend cases. A `.O.qc` suffix
 //!   compiles with `-O`.
 //! * `examples/*.qc` — the documented examples, compiled without `-O`.
+//! * `tests/stage2/*.qc` — textbook programs with promises, compiled without `-O`.
 //!
 //! Regenerate expected files after an intentional output change with
 //! `UPDATE_GOLDEN=1 cargo test --test golden`, then review the diff.
@@ -78,13 +79,18 @@ fn documented_examples() {
 }
 
 #[test]
+fn textbook_programs() {
+    check_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/stage2"));
+}
+
+#[test]
 fn golden_qasm_uses_only_declared_registers_and_stdgates() {
     // Structural validation of every golden file, independent of the compiler.
     const GATES: [&str; 14] = [
         "h", "x", "y", "z", "s", "sdg", "t", "tdg", "rx", "ry", "rz", "cx", "ccx", "swap",
     ];
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    for dir in [root.join("tests/golden"), root.join("../examples")] {
+    for dir in ["tests/golden", "../examples", "../tests/stage2"].map(|d| root.join(d)) {
         for qc in qc_files(&dir) {
             let qasm = normalize(&fs::read_to_string(qc.with_extension("qasm")).unwrap());
             let mut lines = qasm

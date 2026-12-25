@@ -15,7 +15,7 @@ These eight tasks follow the stabilisation pass, in dependency order. Each is sm
 
 ## 1. Spans in the IR (done)
 
-Implemented as `QirBlock::locs` (one `Option<SourceLoc>` per op, kept in sync by `add_op_at`/`retain_ops`/`remove_ops`) and `QirFunction::qubit_names`. The verifier now reports, for example, `IR verification error at line 5:19: Qubit q[1] (q1) is measured more than once (first measured at line 4:42)`. Still open: parser `Span::start/end` count tokens rather than bytes, and lowering errors report only the line.
+Implemented as `QirBlock::locs` (one `Option<SourceLoc>` per op, kept in sync by `add_op_at`/`retain_ops`/`remove_ops`) and `QirFunction::qubit_names`. The verifier and the builder point at the exact expression. Parser `Span::start/end` still count tokens; `src/diagnostic.rs` turns them into text ranges.
 
 Original plan:
 * Add an optional span to every `QirOp` (a parallel `Vec<Span>` in `QirBlock` keeps the op enum small).

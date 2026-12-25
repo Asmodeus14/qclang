@@ -85,7 +85,7 @@ DEFS = (
 
 
 def run(*args, cwd=ROOT):
-    res = subprocess.run([str(EXE), *args, "--no-color"], cwd=cwd, capture_output=True, text=True)
+    res = subprocess.run([str(EXE), *args, "--color=never"], cwd=cwd, capture_output=True, text=True)
     if res.returncode != 0:
         sys.exit(f"qclang {' '.join(args)} failed:\n{res.stderr}")
     return res.stdout
@@ -104,6 +104,7 @@ def pipeline():
         ("Affine ownership check", "no cloning · measurement consumes · distinct operands", "semantics/ownership_checker.rs", TEAL, False),
         ("IR builder", "compile-time evaluation · loop unrolling · lowers fn main", "qir/builder.rs", VIOLET, False),
         ("IR verifier", "qubit linearity on concrete qubit ids", "qir/analysis.rs", VIOLET, False),
+        ("Promise check", "simulates every function that has given ... expect ...", "promise.rs", TEAL, False),
         ("Optimizer  (only with -O)", "inverse-gate cancellation · dead-qubit elimination · re-verified", "qir/optimizer.rs", AMBER, True),
         ("OpenQASM 3 emitter", "stdgates.inc gates · register sizing · statistics", "codegen/qasm.rs", BLUE, False),
         ("OpenQASM 3 program", ".qasm (or .json / IR dump via -f)", "", INK, False),
@@ -152,8 +153,8 @@ def pipeline():
 def ir_lowering():
     src_path = ROOT / "examples" / "bell.qc"
     tmp = pathlib.Path(tempfile.mkdtemp())
-    run("compile", str(src_path), "-f", "both", "-o", str(tmp), "--silent")
-    run("compile", str(src_path), "-f", "qir", "-o", str(tmp), "--silent")
+    run("compile", str(src_path), "-f", "both", "-o", str(tmp), "--quiet")
+    run("compile", str(src_path), "-f", "qir", "-o", str(tmp), "--quiet")
     qasm = (tmp / "bell.qasm").read_text().splitlines()
     ir = (tmp / "bell.qir.txt").read_text().splitlines()
 
@@ -235,7 +236,7 @@ def ir_lowering():
 def circuit():
     src = ROOT / "examples" / "bell.qc"
     tmp = pathlib.Path(tempfile.mkdtemp())
-    run("compile", str(src), "-o", str(tmp), "--silent")
+    run("compile", str(src), "-o", str(tmp), "--quiet")
     qasm = (tmp / "bell.qasm").read_text()
     assert qasm == (ROOT / "examples" / "bell.qasm").read_text().replace("\r\n", "\n"), "examples/bell.qasm is stale"
 

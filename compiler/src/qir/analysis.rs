@@ -7,6 +7,8 @@
 // The two blocks of an `If` are checked separately; a qubit measured in either
 // one counts as measured afterwards.
 use super::*;
+use crate::ast::Span;
+use crate::diagnostic::{Diagnostic, Phase};
 use std::collections::{HashMap, HashSet};
 
 /// What is known at one point of the circuit.
@@ -18,9 +20,10 @@ struct State {
     measured: HashMap<QubitId, Option<SourceLoc>>,
 }
 
+const BUG: &str = "IR verification error";
+
 pub struct QirAnalyzer {
-    errors: Vec<String>,
-    warnings: Vec<String>,
+    errors: Vec<Diagnostic>,
 }
 
 impl Default for QirAnalyzer {
@@ -31,16 +34,12 @@ impl Default for QirAnalyzer {
 
 impl QirAnalyzer {
     pub fn new() -> Self {
-        Self {
-            errors: Vec::new(),
-            warnings: Vec::new(),
-        }
+        Self { errors: Vec::new() }
     }
 
     /// Verify a module. Returns `true` when no errors were found.
     pub fn analyze_module(&mut self, module: &QirModule) -> bool {
         self.errors.clear();
-        self.warnings.clear();
         for func in &module.functions {
             self.analyze_function(func);
         }
@@ -54,12 +53,11 @@ impl QirAnalyzer {
 
     fn check_block_structure(&mut self, func: &QirFunction) {
         if !func.blocks.contains_key(&func.entry_block) {
-            self.errors
-                .push(format!("Function {} has no entry block", func.name));
+            self.bug(format!("Function {} has no entry block", func.name));
         }
         for (block_id, block) in &func.blocks {
             if !block.is_terminated() {
-                self.errors.push(format!(
+                self.bug(format!(
                     "Block {} in function {} doesn't end with a terminator",
                     block_id, func.name
                 ));
@@ -71,7 +69,7 @@ impl QirAnalyzer {
                 )
             }) {
                 if pos + 1 != block.ops.len() {
-                    self.errors.push(format!(
+                    self.bug(format!(
                         "Block {} in function {} has operations after its terminator",
                         block_id, func.name
                     ));
@@ -85,7 +83,7 @@ impl QirAnalyzer {
     /// was measured, and no gate names the same qubit twice.
     fn check_qubit_linearity(&mut self, func: &QirFunction) {
         if func.blocks.len() != 1 {
-            self.errors.push(format!(
+            self.bug(format!(
                 "Function {} has {} blocks; only straight-line circuits are supported by the verifier",
                 func.name,
                 func.blocks.len()
@@ -101,10 +99,6 @@ impl QirAnalyzer {
 
     fn check_block(&mut self, func: &QirFunction, block: &QirBlock, state: &mut State) {
         let name = |q: &QubitId| func.describe_qubit(*q);
-        let at = |loc: Option<SourceLoc>| match loc {
-            Some(l) => format!(" (measured at line {})", l),
-            None => String::new(),
-        };
 
         for (i, op) in block.ops.iter().enumerate() {
             let loc = block.loc(i);
@@ -121,16 +115,28 @@ impl QirAnalyzer {
                 state.cbits.extend(other.cbits);
                 state.measured.extend(other.measured);
             }
-            let mut error = |message: String| {
-                self.errors.push(match loc {
-                    Some(l) => format!("line {}: {}", l, message),
-                    None => message,
-                })
+            let bug = |message: String| {
+                let mut bug = Diagnostic::internal(BUG, message);
+                bug.span = loc.map(Span::from);
+                bug
+            };
+            // What the ownership checker cannot see before loops are unrolled.
+            let misuse = |message: String, hint: &str, cause: Option<(SourceLoc, &str)>| {
+                let place = loc.map(Span::from).unwrap_or_default();
+                let error = Diagnostic::error(Phase::Verifier, &place, message, hint);
+                match cause {
+                    Some((l, label)) => {
+                        let detail = format!(" ({} at line {})", label.replace(" here", ""), l);
+                        error.relate(&l.into(), label, detail)
+                    }
+                    None => error,
+                }
             };
             match op {
                 QirOp::AllocQubit { qubit, .. } => {
                     if !state.qubits.insert(*qubit) {
-                        error(format!("Qubit {} is allocated twice", name(qubit)));
+                        self.errors
+                            .push(bug(format!("Qubit {} is allocated twice", name(qubit))));
                     }
                 }
                 QirOp::AllocCbit { cbit, .. } => {
@@ -143,66 +149,79 @@ impl QirAnalyzer {
                     ..
                 } => {
                     if !state.cbits.contains(cbit) {
-                        error(format!("`if` tests unallocated classical bit {}", cbit));
+                        self.errors.push(bug(format!(
+                            "`if` tests unallocated classical bit {}",
+                            cbit
+                        )));
                     }
                     if then_block.is_terminated() || else_block.is_terminated() {
-                        error("A block of an `if` ends with a terminator".to_string());
+                        self.errors
+                            .push(bug("A block of an `if` ends with a terminator".to_string()));
                     }
                 }
                 QirOp::ApplyGate { gate, args, .. } => {
                     let mut seen = HashSet::new();
                     for arg in args {
                         let QirValue::Qubit(q) = arg else {
-                            error(format!("Gate {:?} has a non-qubit operand {:?}", gate, arg));
+                            self.errors.push(bug(format!(
+                                "Gate {:?} has a non-qubit operand {:?}",
+                                gate, arg
+                            )));
                             continue;
                         };
                         if !state.qubits.contains(q) {
-                            error(format!(
+                            self.errors.push(bug(format!(
                                 "Gate {:?} uses unallocated qubit {}",
                                 gate,
                                 name(q)
-                            ));
+                            )));
                         }
                         if let Some(m) = state.measured.get(q) {
-                            error(format!(
-                                "Qubit {} is used by gate {:?} after it was measured{}",
-                                name(q),
-                                gate,
-                                at(*m)
+                            self.errors.push(misuse(
+                                format!(
+                                    "Qubit {} is used by gate {:?} after it was measured",
+                                    name(q),
+                                    gate
+                                ),
+                                "Measurement consumes the qubit. Do this before measuring, or use a new qubit",
+                                m.map(|m| (m, "measured here")),
                             ));
                         }
                         if !seen.insert(*q) {
-                            error(format!(
-                                "Gate {:?} names qubit {} more than once",
-                                gate,
-                                name(q)
+                            self.errors.push(misuse(
+                                format!("Gate {:?} names qubit {} more than once", gate, name(q)),
+                                "A multi-qubit gate needs distinct qubits",
+                                None,
                             ));
                         }
                     }
                     if args.len() != gate.arity() {
-                        error(format!(
+                        self.errors.push(bug(format!(
                             "Gate {:?} expects {} operand(s), got {}",
                             gate,
                             gate.arity(),
                             args.len()
-                        ));
+                        )));
                     }
                 }
                 QirOp::Measure { qubit, cbit } => {
                     if !state.qubits.contains(qubit) {
-                        error(format!("Measurement of unallocated qubit {}", name(qubit)));
+                        self.errors.push(bug(format!(
+                            "Measurement of unallocated qubit {}",
+                            name(qubit)
+                        )));
                     }
                     if !state.cbits.contains(cbit) {
-                        error(format!(
+                        self.errors.push(bug(format!(
                             "Measurement into unallocated classical bit {}",
                             cbit
-                        ));
+                        )));
                     }
                     if let Some(m) = state.measured.get(qubit) {
-                        error(format!(
-                            "Qubit {} is measured more than once{}",
-                            name(qubit),
-                            at(*m).replace("measured at", "first measured at")
+                        self.errors.push(misuse(
+                            format!("Qubit {} is measured more than once", name(qubit)),
+                            "Measurement consumes a qubit; use the first result again instead",
+                            m.map(|m| (m, "first measured here")),
                         ));
                     } else {
                         state.measured.insert(*qubit, loc);
@@ -212,19 +231,21 @@ impl QirAnalyzer {
                     state.measured.remove(qubit);
                 }
                 QirOp::Return { .. } | QirOp::Comment(_) => {}
-                other => error(format!(
+                other => self.errors.push(bug(format!(
                     "Operation {:?} is not understood by the verifier",
                     other
-                )),
+                ))),
             }
         }
     }
 
-    pub fn get_errors(&self) -> &[String] {
+    /// The errors of the last call to `analyze_module`.
+    pub fn get_errors(&self) -> &[Diagnostic] {
         &self.errors
     }
 
-    pub fn get_warnings(&self) -> &[String] {
-        &self.warnings
+    /// The circuit is not what the builder or the optimizer should have made.
+    fn bug(&mut self, message: String) {
+        self.errors.push(Diagnostic::internal(BUG, message));
     }
 }

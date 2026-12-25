@@ -1,5 +1,6 @@
 // parser.rs - COMPLETE FOR PHASE 1.3
 use crate::ast::*;
+use crate::diagnostic::SourceMap;
 use crate::lexer::is_gate_name;
 use crate::lexer::Token;
 use std::fmt;
@@ -10,7 +11,7 @@ pub struct ParseError {
     pub message: String,
     pub line: usize,
     pub column: usize,
-    pub hint: Option<String>,
+    pub hint: String,
 }
 
 #[derive(Debug)]
@@ -78,7 +79,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                             ),
                             line,
                             col,
-                            Some("Statements must appear inside a function body".to_string()),
+                            "Statements must appear inside a function body",
                         );
                     }
                     self.next_token();
@@ -106,40 +107,27 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
 
         let name = self.expect_ident("function name")?;
 
-        self.expect(&Token::ParenOpen, "opening parenthesis for parameters")?;
+        self.expect(&Token::ParenOpen, "to open parameters")?;
         let params = self.parse_params();
-        self.expect(&Token::ParenClose, "closing parenthesis for parameters")?;
+        self.expect(&Token::ParenClose, "to close parameters")?;
 
-        self.expect(&Token::Arrow, "return type arrow '->'")?;
-        let return_type = match self.parse_type() {
-            Some(ty) => ty,
-            None => {
-                self.add_error(
-                    "Expected return type after '->'".to_string(),
-                    self.position,
-                    0,
-                    Some("Add a return type like 'int', 'qubit', or 'unit'".to_string()),
-                );
-                return None;
-            }
+        // A function without `->` returns nothing.
+        let return_type = if self.consume_if(&Token::Arrow) {
+            self.parse_type()?
+        } else {
+            Type::Unit
         };
 
-        self.expect(&Token::BraceOpen, "opening brace for function body")?;
+        let mut promises = Vec::new();
+        while self.peek_word("given") || self.peek_word("expect") {
+            promises.push(self.parse_promise()?);
+        }
 
-        let body = match self.parse_block_statements() {
-            Some(stmts) => stmts,
-            None => {
-                self.add_error(
-                    "Expected function body".to_string(),
-                    self.position,
-                    0,
-                    Some("Add statements inside the function body".to_string()),
-                );
-                return None;
-            }
-        };
+        self.expect(&Token::BraceOpen, "to open function body")?;
 
-        self.expect(&Token::BraceClose, "closing brace for function body")?;
+        let body = self.parse_block_statements()?;
+
+        self.expect(&Token::BraceClose, "to close function body")?;
 
         let end_pos = self.position;
         let span = Span::new(start_line, start_col, start_pos, end_pos);
@@ -148,9 +136,359 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             name,
             params,
             return_type,
+            promises,
             body,
             span,
         })
+    }
+
+    // --------------------------------------------------------------- promises
+    //
+    // `given`, `expect` and the other words of a promise are only special here.
+    // Everywhere else they are ordinary names.
+
+    /// `[given INPUT [, name = value]*] expect [exactly] WHAT`
+    fn parse_promise(&mut self) -> Option<Promise> {
+        let (line, column) = self.here();
+        let start = self.position;
+        let mut given = None;
+        let mut values = Vec::new();
+        if self.consume_word("given") {
+            given = self.parse_given(&mut values)?;
+            while self.consume_if(&Token::Comma) {
+                let name = self.expect_ident("a parameter in `given`")?;
+                values.push(self.parse_given_value(name)?);
+            }
+        }
+        if !self.consume_word("expect") {
+            return self.promise_error(
+                "Expected `expect` after the input",
+                "Example: given 00 expect 00: 50%, 11: 50%",
+            );
+        }
+        let exactly = self.consume_word("exactly");
+        let expect = self.parse_expect()?;
+        Some(Promise {
+            given,
+            values,
+            expect,
+            exactly,
+            span: Span::new(line, column, start, self.position),
+        })
+    }
+
+    /// The input itself. `None` inside if there is only a `name = value`.
+    fn parse_given(&mut self, values: &mut Vec<(String, Expr, Span)>) -> Option<Option<Given>> {
+        match self.peek_token().cloned() {
+            Some(Token::IntLiteral(_) | Token::QubitLiteral(_)) => {
+                Some(Some(Given::Digits(self.parse_digits()?)))
+            }
+            Some(Token::Ident(name)) if name != "expect" => {
+                self.next_token();
+                if name == "any" && self.peek_token() != Some(&Token::OpAssign) {
+                    return Some(Some(Given::Any));
+                }
+                values.push(self.parse_given_value(name)?);
+                Some(None)
+            }
+            _ => self.promise_error(
+                "Expected an input after `given`",
+                "Use one digit per qubit, as in `given 00`, or `given any` for every input",
+            ),
+        }
+    }
+
+    /// `= value`, after the name of a classical parameter.
+    fn parse_given_value(&mut self, name: String) -> Option<(String, Expr, Span)> {
+        let (line, column) = self.last_pos;
+        let start = self.position;
+        if !self.consume_if(&Token::OpAssign) {
+            return self.promise_error(
+                &format!("Expected '=' and a value after '{}'", name),
+                "Use one digit per qubit, as in `given 00`, `given any` for every input, and `name = value` for other parameters",
+            );
+        }
+        let value = self.parse_additive_expr()?;
+        let span = Span::new(line, column, start, self.position);
+        Some((name, value, span))
+    }
+
+    fn parse_expect(&mut self) -> Option<Expect> {
+        if self.consume_word("same") {
+            if !self.consume_word("as") {
+                return self.promise_error(
+                    "Expected `as` after `same`",
+                    "Write `same as input`, or `same as` and the name of a function",
+                );
+            }
+            let name = self.expect_ident("the function to compare with")?;
+            let (line, column) = self.last_pos;
+            return Some(if name == "input" {
+                Expect::SameAsInput
+            } else {
+                Expect::SameAs(name, Span::new(line, column, self.position, self.position))
+            });
+        }
+        let (line, column) = self.here();
+        match self.peek_token().cloned() {
+            Some(Token::QubitLiteral(ket)) => {
+                self.next_token();
+                if self.peek_token() == Some(&Token::Colon) {
+                    return self.parse_percentages(ket.bits, line, column);
+                }
+                let one = Decimal {
+                    value: 1.0,
+                    places: 0,
+                };
+                self.parse_state(vec![Term {
+                    digits: ket.bits,
+                    re: one,
+                    im: Decimal::default(),
+                    span: Span::new(line, column, self.position, self.position),
+                }])
+            }
+            Some(Token::IntLiteral(_)) => {
+                let text = self.number_text(line, column);
+                let number = self.parse_number()?;
+                if self.peek_token() == Some(&Token::Colon) {
+                    let digits = self.read_digits(&text, line, column)?;
+                    return self.parse_percentages(digits, line, column);
+                }
+                let amplitude = matches!(
+                    self.peek_token(),
+                    Some(Token::QubitLiteral(_) | Token::OpMul)
+                ) || self.peek_word("i");
+                if !amplitude {
+                    return self.promise_error(
+                        &format!("Expected ':' and a percentage after '{}'", text),
+                        &format!("For a certain result write `{}: 100%`", text),
+                    );
+                }
+                let term = self.finish_term(1.0, Some(number), line, column)?;
+                self.parse_state(vec![term])
+            }
+            Some(Token::FloatLiteral(_) | Token::OpSub | Token::ParenOpen) => {
+                self.parse_state(Vec::new())
+            }
+            Some(Token::Ident(name)) if name == "i" => self.parse_state(Vec::new()),
+            _ => self.promise_error(
+                "Expected a result after `expect`",
+                "Use percentages (`00: 50%, 11: 50%`), a state (`|00> + |11>`), or `same as` and a function or `input`",
+            ),
+        }
+    }
+
+    /// `: 50%, 11: 50%`, after the first label.
+    fn parse_percentages(
+        &mut self,
+        mut digits: Vec<u8>,
+        mut line: usize,
+        mut column: usize,
+    ) -> Option<Expect> {
+        let mut list = Vec::new();
+        loop {
+            self.expect(&Token::Colon, "after the result")?;
+            let percent = match self.peek_token() {
+                Some(Token::IntLiteral(_) | Token::FloatLiteral(_)) => self.parse_number()?,
+                _ => {
+                    return self
+                        .promise_error("Expected a percentage after ':'", "Example: 00: 50%")
+                }
+            };
+            if !self.consume_if(&Token::Percent) {
+                return self.promise_error(
+                    "Expected '%' after the number",
+                    "Write how likely the result is as a percentage, as in `50%`",
+                );
+            }
+            list.push(Percentage {
+                digits,
+                percent,
+                span: Span::new(line, column, self.position, self.position),
+            });
+            if !self.consume_if(&Token::Comma) {
+                return Some(Expect::Percent(list));
+            }
+            (line, column) = self.here();
+            digits = self.parse_digits()?;
+        }
+    }
+
+    /// `|00> + 0.5i|01> - |11>`, possibly after a first term.
+    fn parse_state(&mut self, mut terms: Vec<Term>) -> Option<Expect> {
+        loop {
+            let sign = if self.consume_if(&Token::OpSub) {
+                -1.0
+            } else if terms.is_empty() || self.consume_if(&Token::OpAdd) {
+                1.0
+            } else {
+                return Some(Expect::State(terms));
+            };
+            let (line, column) = self.here();
+            terms.push(self.finish_term(sign, None, line, column)?);
+        }
+    }
+
+    /// An amplitude and a ket. The amplitude may have been started already.
+    fn finish_term(
+        &mut self,
+        sign: f64,
+        started: Option<Decimal>,
+        line: usize,
+        column: usize,
+    ) -> Option<Term> {
+        let (mut re, mut im) = (Decimal::default(), Decimal::default());
+        if started.is_none() && self.consume_if(&Token::ParenOpen) {
+            let mut inner = if self.consume_if(&Token::OpSub) {
+                -1.0
+            } else {
+                1.0
+            };
+            loop {
+                self.add_part(inner, None, &mut re, &mut im)?;
+                inner = if self.consume_if(&Token::OpAdd) {
+                    1.0
+                } else if self.consume_if(&Token::OpSub) {
+                    -1.0
+                } else {
+                    break;
+                };
+            }
+            self.expect(&Token::ParenClose, "after the amplitude")?;
+        } else if started.is_none() && matches!(self.peek_token(), Some(Token::QubitLiteral(_))) {
+            re.value = 1.0;
+        } else {
+            self.add_part(1.0, started, &mut re, &mut im)?;
+        }
+        re.value *= sign;
+        im.value *= sign;
+        self.consume_if(&Token::OpMul);
+        match self.peek_token().cloned() {
+            Some(Token::QubitLiteral(ket)) => {
+                self.next_token();
+                Some(Term {
+                    digits: ket.bits,
+                    re,
+                    im,
+                    span: Span::new(line, column, self.position, self.position),
+                })
+            }
+            _ => self.promise_error(
+                "Expected a basis state such as `|01>`",
+                "Example: |00> + |11>, or 0.6|0> + 0.8i|1>",
+            ),
+        }
+    }
+
+    /// `0.5`, `0.5i` or `i`, added to an amplitude.
+    fn add_part(
+        &mut self,
+        sign: f64,
+        number: Option<Decimal>,
+        re: &mut Decimal,
+        im: &mut Decimal,
+    ) -> Option<()> {
+        let number = match number {
+            Some(number) => number,
+            None if self.peek_word("i") => Decimal {
+                value: 1.0,
+                places: 0,
+            },
+            None => match self.peek_token() {
+                Some(Token::IntLiteral(_) | Token::FloatLiteral(_)) => self.parse_number()?,
+                _ => {
+                    return self.promise_error(
+                        "Expected an amplitude or a basis state",
+                        "Example: |00> + |11>, or 0.6|0> + 0.8i|1>",
+                    )
+                }
+            },
+        };
+        let part = if self.consume_word("i") { im } else { re };
+        part.value += sign * number.value;
+        part.places = part.places.max(number.places);
+        Some(())
+    }
+
+    /// A number together with how precisely it was written.
+    fn parse_number(&mut self) -> Option<Decimal> {
+        let (token, line, column) = self.next_token()?;
+        let text = self.number_text(line, column);
+        match token {
+            Token::IntLiteral(_) | Token::FloatLiteral(_) => Some(Decimal {
+                value: text.parse().ok()?,
+                places: text.split_once('.').map_or(0, |(_, places)| places.len()),
+            }),
+            _ => None,
+        }
+    }
+
+    /// Digits for qubits and bits: `010` or `|010>`.
+    fn parse_digits(&mut self) -> Option<Vec<u8>> {
+        let (line, column) = self.here();
+        match self.peek_token().cloned() {
+            Some(Token::QubitLiteral(ket)) => {
+                self.next_token();
+                Some(ket.bits)
+            }
+            Some(Token::IntLiteral(_)) => {
+                self.next_token();
+                let text = self.number_text(line, column);
+                self.read_digits(&text, line, column)
+            }
+            _ => self.promise_error("Expected digits such as `00`", "Use one digit per qubit"),
+        }
+    }
+
+    fn read_digits(&mut self, text: &str, line: usize, column: usize) -> Option<Vec<u8>> {
+        if text.bytes().all(|b| b == b'0' || b == b'1') {
+            return Some(text.bytes().map(|b| b - b'0').collect());
+        }
+        self.add_error(
+            format!("'{}' has digits other than 0 and 1", text),
+            line,
+            column,
+            "Use one digit, 0 or 1, per qubit",
+        );
+        None
+    }
+
+    /// The number at a position, as written: the token `00` is just 0.
+    fn number_text(&self, line: usize, column: usize) -> String {
+        let text = self.source.split('\n').nth(line - 1).unwrap_or("");
+        text.chars()
+            .skip(column - 1)
+            .take_while(|c| c.is_ascii_digit() || *c == '.')
+            .collect()
+    }
+
+    fn here(&mut self) -> (usize, usize) {
+        match self.peek_token_with_pos() {
+            Some((_, line, column)) => (*line, *column),
+            None => self.gap(),
+        }
+    }
+
+    fn peek_word(&mut self, word: &str) -> bool {
+        matches!(self.peek_token(), Some(Token::Ident(name)) if name == word)
+    }
+
+    fn consume_word(&mut self, word: &str) -> bool {
+        let found = self.peek_word(word);
+        if found {
+            self.next_token();
+        }
+        found
+    }
+
+    fn promise_error<T>(&mut self, message: &str, hint: &str) -> Option<T> {
+        let (line, column) = self.here();
+        let found = match self.peek_token().cloned() {
+            Some(token) => format!("found '{}'", self.token_to_string(&token)),
+            None => "but reached end of file".to_string(),
+        };
+        self.add_error(format!("{}, {}", message, found), line, column, hint);
+        None
     }
 
     fn parse_params(&mut self) -> Vec<Param> {
@@ -177,7 +515,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                     Some(name) => name,
                     None => break,
                 };
-                self.expect(&Token::Colon, "colon after parameter name");
+                self.expect(&Token::Colon, "after parameter name");
                 let ty = self.parse_type().unwrap_or(Type::Unit);
                 (name, ty)
             };
@@ -210,19 +548,19 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             Token::KwQubit => Some(Type::Qubit),
             Token::KwCbit => Some(Type::Cbit),
             Token::KwQreg => {
-                self.expect(&Token::BracketOpen, "opening bracket for qreg size")?;
+                self.expect(&Token::BracketOpen, "to open qreg size")?;
                 let size = {
                     let n = self.parse_int_literal()?;
                     n as usize
                 };
-                self.expect(&Token::BracketClose, "closing bracket for qreg size")?;
+                self.expect(&Token::BracketClose, "to close qreg size")?;
                 Some(Type::Qreg(size))
             }
             Token::ParenOpen => {
                 // Check if this is a tuple type or just parentheses
                 if self.peek_token() == Some(&Token::ParenClose) {
                     // Empty tuple: () -> unit type
-                    self.expect(&Token::ParenClose, "closing parenthesis for empty tuple")?;
+                    self.expect(&Token::ParenClose, "to close empty tuple")?;
                     Some(Type::Unit)
                 } else {
                     // Parse first type
@@ -245,11 +583,11 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                             }
                         }
 
-                        self.expect(&Token::ParenClose, "closing parenthesis for tuple type")?;
+                        self.expect(&Token::ParenClose, "to close tuple type")?;
                         Some(Type::Tuple(types))
                     } else {
                         // Just parentheses around a single type
-                        self.expect(&Token::ParenClose, "closing parenthesis")?;
+                        self.expect(&Token::ParenClose, "")?;
                         Some(first_type)
                     }
                 }
@@ -273,7 +611,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                     ),
                     line,
                     col,
-                    Some("Try: int, float, bool, string, qubit, cbit, qreg[...], (type1, type2, ...), or a type alias".to_string()),
+                    "Try: int, float, bool, string, qubit, cbit, qreg[...], (type1, type2, ...), or a type alias",
                 );
                 None
             }
@@ -288,13 +626,13 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         };
 
         // Consume the 'type' keyword
-        self.expect(&Token::KwType, "'type' keyword")?;
+        self.expect(&Token::KwType, "")?;
 
         let name = self.expect_ident("type alias name")?;
-        self.expect(&Token::OpAssign, "'=' in type alias")?;
+        self.expect(&Token::OpAssign, "in type alias")?;
 
         let target = self.parse_type()?;
-        self.expect(&Token::Semicolon, "semicolon after type alias")?;
+        self.expect(&Token::Semicolon, "after type alias")?;
 
         let span = Span::new(start_line, start_col, start_pos, self.position);
         let type_alias = TypeAlias {
@@ -314,10 +652,10 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         };
 
         // Consume the 'struct' keyword
-        self.expect(&Token::KwStruct, "'struct' keyword")?;
+        self.expect(&Token::KwStruct, "")?;
 
         let name = self.expect_ident("struct name")?;
-        self.expect(&Token::BraceOpen, "opening brace for struct definition")?;
+        self.expect(&Token::BraceOpen, "to open struct definition")?;
 
         let mut fields = Vec::new();
 
@@ -329,7 +667,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             let field_start = self.position;
 
             let field_name = self.expect_ident("struct field name")?;
-            self.expect(&Token::Colon, "colon after field name")?;
+            self.expect(&Token::Colon, "after field name")?;
             let field_type = self.parse_type()?;
 
             self.consume_if(&Token::Comma);
@@ -342,8 +680,8 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             });
         }
 
-        self.expect(&Token::BraceClose, "closing brace for struct definition")?;
-        self.expect(&Token::Semicolon, "semicolon after struct definition")?;
+        self.expect(&Token::BraceClose, "to close struct definition")?;
+        self.expect(&Token::Semicolon, "after struct definition")?;
 
         let span = Span::new(start_line, start_col, start_pos, self.position);
         let struct_def = StructDef {
@@ -456,20 +794,17 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             None => return None,
         };
 
-        self.expect(&Token::KwMut, "'mut' keyword")?;
+        self.expect(&Token::KwMut, "")?;
 
         let ty = self.parse_type()?;
 
         match ty {
             Type::Qubit | Type::Qreg(_) => {
                 self.add_error(
-                    format!("Quantum type {:?} cannot be mutable", ty),
+                    format!("Quantum type {} cannot be mutable", ty),
                     line,
                     col,
-                    Some(
-                        "Quantum resources follow affine typing rules and cannot be reassigned"
-                            .to_string(),
-                    ),
+                    "Remove `mut`; gates change the qubit in place",
                 );
                 return None;
             }
@@ -483,7 +818,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                 let n = self.parse_int_literal()?;
                 n as usize
             };
-            self.expect(&Token::BracketClose, "closing bracket for array size")?;
+            self.expect(&Token::BracketClose, "to close array size")?;
 
             match ty {
                 Type::Cbit => (Type::Array(Box::new(Type::Cbit), size), Some(size)),
@@ -493,13 +828,10 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                 Type::String => (Type::Array(Box::new(Type::String), size), Some(size)),
                 _ => {
                     self.add_error(
-                        format!("Arrays of type {:?} are not supported", ty),
+                        format!("Arrays of type {} are not supported", ty),
                         line,
                         col,
-                        Some(
-                            "Only cbit, int, float, bool, and string arrays are supported"
-                                .to_string(),
-                        ),
+                        "Use a register for qubits: `qreg q[2] = |00>;`. Arrays can hold cbit, int, float, bool and string",
                     );
                     return None;
                 }
@@ -509,7 +841,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         };
 
         if !self.consume_if(&Token::OpAssign) {
-            self.expect(&Token::Semicolon, "semicolon after variable declaration")?;
+            self.expect(&Token::Semicolon, "after variable declaration")?;
 
             let default_expr = if let Some(_size) = array_size {
                 let expr_span = Span::new(line, col, self.position, self.position);
@@ -524,10 +856,10 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                     Type::Cbit => Expr::LiteralInt(0, expr_span),
                     Type::Qubit => {
                         self.add_error(
-                            "Qubit must be initialized with |0> or |1>".to_string(),
+                            "Qubit must be initialized with |0> or |1>",
                             line,
                             col,
-                            Some("Use: qubit q = |0>; or qubit q = |1>;".to_string()),
+                            "Use: qubit q = |0>; or qubit q = |1>;",
                         );
                         return None;
                     }
@@ -545,7 +877,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         }
 
         let expr = self.parse_expr()?;
-        self.expect(&Token::Semicolon, "semicolon after variable initialization")?;
+        self.expect(&Token::Semicolon, "after variable initialization")?;
 
         Some(Stmt::Let(
             name,
@@ -567,10 +899,10 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             Some(ty) => ty,
             None => {
                 self.add_error(
-                    "Expected type in variable declaration".to_string(),
+                    "Expected type in variable declaration",
                     start_line,
                     start_col,
-                    Some("Try: int, float, bool, string, qubit, cbit, qreg[...], (type1, type2, ...), or a type alias".to_string()),
+                    "Try: int, float, bool, string, qubit, cbit, qreg[...], (type1, type2, ...), or a type alias",
                 );
                 return None;
             }
@@ -583,7 +915,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                 let n = self.parse_int_literal()?;
                 n as usize
             };
-            self.expect(&Token::BracketClose, "closing bracket for array size")?;
+            self.expect(&Token::BracketClose, "to close array size")?;
 
             match &ty {
                 Type::Cbit => (Type::Array(Box::new(Type::Cbit), size), Some(size)),
@@ -604,7 +936,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                                     format!("Arrays of type '{}' are not supported", alias_name),
                                     start_line,
                                     start_col,
-                                    Some("Only cbit, int, float, bool, and string arrays are supported".to_string()),
+                                    "Use a register for qubits: `qreg q[2] = |00>;`. Arrays can hold cbit, int, float, bool and string",
                                 );
                                 return None;
                             }
@@ -614,23 +946,17 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                             format!("Arrays of type '{}' are not supported", alias_name),
                             start_line,
                             start_col,
-                            Some(
-                                "Only cbit, int, float, bool, and string arrays are supported"
-                                    .to_string(),
-                            ),
+                            "Use a register for qubits: `qreg q[2] = |00>;`. Arrays can hold cbit, int, float, bool and string",
                         );
                         return None;
                     }
                 }
                 _ => {
                     self.add_error(
-                        format!("Arrays of type {:?} are not supported", ty),
+                        format!("Arrays of type {} are not supported", ty),
                         start_line,
                         start_col,
-                        Some(
-                            "Only cbit, int, float, bool, and string arrays are supported"
-                                .to_string(),
-                        ),
+                        "Use a register for qubits: `qreg q[2] = |00>;`. Arrays can hold cbit, int, float, bool and string",
                     );
                     return None;
                 }
@@ -640,7 +966,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         };
 
         if !self.consume_if(&Token::OpAssign) {
-            self.expect(&Token::Semicolon, "semicolon after variable declaration")?;
+            self.expect(&Token::Semicolon, "after variable declaration")?;
 
             let default_expr = if let Some(_size) = array_size {
                 let expr_span = Span::new(start_line, start_col, self.position, self.position);
@@ -655,10 +981,10 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                     Type::Cbit => Expr::LiteralInt(0, expr_span),
                     Type::Qubit => {
                         self.add_error(
-                            "Qubit must be initialized with |0> or |1>".to_string(),
+                            "Qubit must be initialized with |0> or |1>",
                             start_line,
                             start_col,
-                            Some("Use: qubit q = |0>; or qubit q = |1>;".to_string()),
+                            "Use: qubit q = |0>; or qubit q = |1>;",
                         );
                         return None;
                     }
@@ -684,7 +1010,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         }
 
         let expr = self.parse_expr()?;
-        self.expect(&Token::Semicolon, "semicolon after variable initialization")?;
+        self.expect(&Token::Semicolon, "after variable initialization")?;
 
         Some(Stmt::Let(
             name,
@@ -702,27 +1028,27 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             None => return None,
         };
 
-        self.expect(&Token::KwQreg, "'qreg' keyword")?;
+        self.expect(&Token::KwQreg, "")?;
 
         let name = self.expect_ident("qreg name")?;
 
-        self.expect(&Token::BracketOpen, "opening bracket for qreg size")?;
+        self.expect(&Token::BracketOpen, "to open qreg size")?;
         let size = {
             let n = self.parse_int_literal()?;
             n as usize
         };
-        self.expect(&Token::BracketClose, "closing bracket for qreg size")?;
+        self.expect(&Token::BracketClose, "to close qreg size")?;
 
-        self.expect(&Token::OpAssign, "assignment operator '=' for qreg")?;
+        self.expect(&Token::OpAssign, "for qreg")?;
 
         let (bits, bits_line, bits_col) = match self.next_token()? {
             (Token::QubitLiteral(bits), l, c) => (bits, l, c),
             _ => {
                 self.add_error(
-                    "Expected bit string literal for qreg initialization".to_string(),
+                    "Expected bit string literal for qreg initialization",
                     line,
                     col,
-                    Some("Example: |000>".to_string()),
+                    "Example: |000>",
                 );
                 return None;
             }
@@ -737,12 +1063,12 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                 ),
                 bits_line,
                 bits_col,
-                Some(format!("Expected {} bits, got {}", size, bits.bits.len())),
+                format!("Write one digit per qubit: |{}>", "0".repeat(size.min(64))),
             );
             return None;
         }
 
-        self.expect(&Token::Semicolon, "semicolon after qreg declaration")?;
+        self.expect(&Token::Semicolon, "after qreg declaration")?;
 
         let bits_span = Span::new(bits_line, bits_col, self.position, self.position);
         let bit_string = BitString::new(bits.bits.clone(), bits_span);
@@ -766,7 +1092,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             None => return None,
         };
 
-        self.expect(&Token::KwLet, "'let' keyword")?;
+        self.expect(&Token::KwLet, "")?;
 
         let mutable = self.consume_if(&Token::KwMut);
 
@@ -785,17 +1111,17 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                 }
             }
 
-            self.expect(&Token::ParenClose, "closing parenthesis for tuple pattern")?;
-            self.expect(&Token::Colon, "colon after tuple pattern")?;
+            self.expect(&Token::ParenClose, "to close tuple pattern")?;
+            self.expect(&Token::Colon, "after tuple pattern")?;
 
             // For now, assume it's a tuple type matching the pattern
             // This is simplified - you'd need proper type checking
             let ty = self.parse_type().unwrap_or(Type::Unit);
 
-            self.expect(&Token::OpAssign, "assignment operator '='")?;
+            self.expect(&Token::OpAssign, "")?;
             let expr = self.parse_expr()?;
 
-            self.expect(&Token::Semicolon, "semicolon after let statement")?;
+            self.expect(&Token::Semicolon, "after let statement")?;
 
             // Destructuring has no AST representation yet. Report it instead
             // of silently dropping the bindings.
@@ -807,10 +1133,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                 ),
                 line,
                 col,
-                Some(
-                    "Bind the tuple to one variable and use `.0`, `.1`, ... to access its elements"
-                        .to_string(),
-                ),
+                "Bind the tuple to one variable and use `.0`, `.1`, ... to access its elements",
             );
             Some(Stmt::Expr(
                 expr,
@@ -819,28 +1142,28 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         } else {
             // Original single variable parsing
             let name = self.expect_ident("variable name")?;
-            self.expect(&Token::Colon, "colon after variable name")?;
+            self.expect(&Token::Colon, "after variable name")?;
             let ty = self.parse_type().unwrap_or(Type::Unit);
 
             if mutable {
                 match ty {
                     Type::Qubit | Type::Qreg(_) => {
                         self.add_error(
-                        format!("Quantum type {:?} cannot be mutable", ty),
-                        line,
-                        col,
-                        Some("Quantum resources follow affine typing rules and cannot be reassigned".to_string()),
-                    );
+                            format!("Quantum type {} cannot be mutable", ty),
+                            line,
+                            col,
+                            "Remove `mut`; gates change the qubit in place",
+                        );
                         return None;
                     }
                     _ => {}
                 }
             }
 
-            self.expect(&Token::OpAssign, "assignment operator '='")?;
+            self.expect(&Token::OpAssign, "")?;
             let expr = self.parse_expr()?;
 
-            self.expect(&Token::Semicolon, "semicolon after let statement")?;
+            self.expect(&Token::Semicolon, "after let statement")?;
 
             Some(Stmt::Let(
                 name,
@@ -859,15 +1182,15 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             None => return None,
         };
 
-        self.expect(&Token::KwFor, "'for' keyword")?;
+        self.expect(&Token::KwFor, "")?;
 
         let var_name = self.expect_ident("loop variable")?;
-        self.expect(&Token::KwIn, "'in' keyword after loop variable")?;
-        self.expect(&Token::KwRange, "'range' keyword")?;
+        self.expect(&Token::KwIn, "after loop variable")?;
+        self.expect(&Token::KwRange, "")?;
 
-        self.expect(&Token::ParenOpen, "opening parenthesis for range")?;
+        self.expect(&Token::ParenOpen, "to open range")?;
         let start_expr = self.parse_expr()?;
-        self.expect(&Token::Comma, "comma between range arguments")?;
+        self.expect(&Token::Comma, "between range arguments")?;
         let end_expr = self.parse_expr()?;
 
         let step_expr = if self.consume_if(&Token::Comma) {
@@ -876,7 +1199,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             None
         };
 
-        self.expect(&Token::ParenClose, "closing parenthesis for range")?;
+        self.expect(&Token::ParenClose, "to close range")?;
         let body = Box::new(self.parse_stmt()?);
 
         Some(Stmt::ForRange(
@@ -896,15 +1219,15 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             None => return None,
         };
 
-        self.expect(&Token::KwQFor, "'qfor' keyword")?;
+        self.expect(&Token::KwQFor, "")?;
 
         let var_name = self.expect_ident("loop variable")?;
-        self.expect(&Token::KwIn, "'in' keyword after loop variable")?;
-        self.expect(&Token::KwRange, "'range' keyword")?;
+        self.expect(&Token::KwIn, "after loop variable")?;
+        self.expect(&Token::KwRange, "")?;
 
-        self.expect(&Token::ParenOpen, "opening parenthesis for range")?;
+        self.expect(&Token::ParenOpen, "to open range")?;
         let start_expr = self.parse_expr()?;
-        self.expect(&Token::Comma, "comma between range arguments")?;
+        self.expect(&Token::Comma, "between range arguments")?;
         let end_expr = self.parse_expr()?;
 
         let step_expr = if self.consume_if(&Token::Comma) {
@@ -913,7 +1236,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             None
         };
 
-        self.expect(&Token::ParenClose, "closing parenthesis for range")?;
+        self.expect(&Token::ParenClose, "to close range")?;
         let body = Box::new(self.parse_stmt()?);
 
         Some(Stmt::QForRange(
@@ -933,8 +1256,8 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             None => return None,
         };
 
-        self.expect(&Token::KwBreak, "'break' keyword")?;
-        self.expect(&Token::Semicolon, "semicolon after break")?;
+        self.expect(&Token::KwBreak, "")?;
+        self.expect(&Token::Semicolon, "after break")?;
         Some(Stmt::Break(Span::new(
             line,
             col,
@@ -950,8 +1273,8 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             None => return None,
         };
 
-        self.expect(&Token::KwContinue, "'continue' keyword")?;
-        self.expect(&Token::Semicolon, "semicolon after continue")?;
+        self.expect(&Token::KwContinue, "")?;
+        self.expect(&Token::Semicolon, "after continue")?;
         Some(Stmt::Continue(Span::new(
             line,
             col,
@@ -967,13 +1290,13 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             None => return None,
         };
 
-        self.expect(&Token::KwReturn, "'return' keyword")?;
+        self.expect(&Token::KwReturn, "")?;
         let expr = if self.peek_token() != Some(&Token::Semicolon) {
             Some(self.parse_expr()?)
         } else {
             None
         };
-        self.expect(&Token::Semicolon, "semicolon after return")?;
+        self.expect(&Token::Semicolon, "after return")?;
         Some(Stmt::Return(
             expr,
             Span::new(line, col, self.position, self.position),
@@ -987,7 +1310,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             None => return None,
         };
 
-        self.expect(&Token::KwIf, "'if' keyword")?;
+        self.expect(&Token::KwIf, "")?;
 
         let condition = self.parse_condition()?;
 
@@ -1013,7 +1336,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             None => return None,
         };
 
-        self.expect(&Token::KwQIf, "'qif' keyword")?;
+        self.expect(&Token::KwQIf, "")?;
 
         let condition = self.parse_condition()?;
 
@@ -1039,7 +1362,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             None => return None,
         };
 
-        self.expect(&Token::KwWhile, "'while' keyword")?;
+        self.expect(&Token::KwWhile, "")?;
         let condition = self.parse_condition()?;
 
         let body = Box::new(self.parse_stmt()?);
@@ -1068,9 +1391,9 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             None => return None,
         };
 
-        self.expect(&Token::BraceOpen, "opening brace for block")?;
+        self.expect(&Token::BraceOpen, "to open block")?;
         let stmts = self.parse_block_statements()?;
-        self.expect(&Token::BraceClose, "closing brace for block")?;
+        self.expect(&Token::BraceClose, "to close block")?;
         Some(Stmt::Block(
             stmts,
             Span::new(line, col, self.position, self.position),
@@ -1085,7 +1408,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         };
 
         let expr = self.parse_expr()?;
-        self.expect(&Token::Semicolon, "semicolon after expression")?;
+        self.expect(&Token::Semicolon, "after expression")?;
 
         if let Expr::BinaryOp(ref lhs, BinaryOp::Assign, ref rhs, _) = &expr {
             if let Expr::Variable(var_name, _) = &**lhs {
@@ -1404,7 +1727,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                 } else if self.peek_token() == Some(&Token::ParenOpen) {
                     self.next_token();
                     let args = self.nested(|p| p.parse_args())?;
-                    self.expect(&Token::ParenClose, "closing parenthesis for function call")?;
+                    self.expect(&Token::ParenClose, "to close function call")?;
 
                     let span = Span::new(line, col, self.position, self.position);
 
@@ -1418,7 +1741,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                                 format!("measure expects 1 argument, got {}", args.len()),
                                 line,
                                 col,
-                                Some("Usage: measure(qubit)".to_string()),
+                                "Usage: measure(qubit)",
                             );
                             None
                         }
@@ -1430,7 +1753,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                         Expr::Variable(name, Span::new(line, col, self.position, self.position));
                     self.next_token();
                     let index_expr = self.nested(|p| p.parse_expr())?;
-                    self.expect(&Token::BracketClose, "closing bracket for array index")?;
+                    self.expect(&Token::BracketClose, "to close array index")?;
 
                     let span = Span::new(line, col, self.position, self.position);
                     Some(Expr::Index(
@@ -1453,7 +1776,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                     ),
                     line,
                     col,
-                    Some("Expected: number, string, variable, struct literal, or '('".to_string()),
+                    "Expected: number, string, variable, struct literal, or '('",
                 );
                 None
             }
@@ -1479,11 +1802,11 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                 }
             }
 
-            self.expect(&Token::ParenClose, "closing parenthesis for tuple")?;
+            self.expect(&Token::ParenClose, "to close tuple")?;
             let span = Span::new(line, col, self.position, self.position);
             Some(Expr::Tuple(elements, span))
         } else {
-            self.expect(&Token::ParenClose, "closing parenthesis")?;
+            self.expect(&Token::ParenClose, "")?;
             Some(first_expr)
         }
     }
@@ -1516,10 +1839,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                         ),
                         token_line,
                         token_col,
-                        Some(
-                            "Use '.field' for struct fields or '.0', .1, etc. for tuple elements"
-                                .to_string(),
-                        ),
+                        "Use '.field' for struct fields or '.0', .1, etc. for tuple elements",
                     );
                     return None;
                 }
@@ -1533,14 +1853,14 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
     }
 
     fn parse_struct_literal(&mut self, struct_name: &str, line: usize, col: usize) -> Option<Expr> {
-        self.expect(&Token::BraceOpen, "opening brace for struct literal")?;
+        self.expect(&Token::BraceOpen, "to open struct literal")?;
 
         let mut fields = Vec::new();
 
         if self.peek_token() != Some(&Token::BraceClose) {
             loop {
                 let field_name = self.expect_ident("struct field name")?;
-                self.expect(&Token::Colon, "colon after field name")?;
+                self.expect(&Token::Colon, "after field name")?;
 
                 let value = self.parse_expr()?;
                 fields.push((field_name, value));
@@ -1555,7 +1875,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             }
         }
 
-        self.expect(&Token::BraceClose, "closing brace for struct literal")?;
+        self.expect(&Token::BraceClose, "to close struct literal")?;
 
         let span = Span::new(line, col, self.position, self.position);
         Some(Expr::StructLiteral(struct_name.to_string(), fields, span))
@@ -1607,7 +1927,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                         ),
                         span.line,
                         span.column,
-                        Some("Usage: RX(angle, qubit)".to_string()),
+                        "Usage: RX(angle, qubit)",
                     );
                     return None;
                 }
@@ -1624,7 +1944,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                         ),
                         span.line,
                         span.column,
-                        Some("Usage: RY(angle, qubit)".to_string()),
+                        "Usage: RY(angle, qubit)",
                     );
                     return None;
                 }
@@ -1641,7 +1961,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                         ),
                         span.line,
                         span.column,
-                        Some("Usage: RZ(angle, qubit)".to_string()),
+                        "Usage: RZ(angle, qubit)",
                     );
                     return None;
                 }
@@ -1651,7 +1971,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                     format!("Unknown gate: '{}'", gate_name),
                     span.line,
                     span.column,
-                    Some("Valid gates: H, X, Y, Z, CNOT, RX, RY, RZ, T, S, SWAP".to_string()),
+                    "Valid gates: H, X, Y, Z, CNOT, RX, RY, RZ, T, S, SWAP",
                 );
                 return None;
             }
@@ -1683,7 +2003,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                     ),
                     line,
                     col,
-                    Some("Example: 42, 0, 100".to_string()),
+                    "Example: 42, 0, 100",
                 );
                 None
             }
@@ -1711,13 +2031,26 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         }
     }
 
-    fn add_error(&mut self, message: String, line: usize, column: usize, hint: Option<String>) {
+    fn add_error(
+        &mut self,
+        message: impl Into<String>,
+        line: usize,
+        column: usize,
+        hint: impl Into<String>,
+    ) {
         self.errors.push(ParseError {
-            message,
+            message: message.into(),
             line,
             column,
-            hint,
+            hint: hint.into(),
         });
+    }
+
+    /// Right after the last token that was read, where something is missing.
+    fn gap(&self) -> (usize, usize) {
+        let (line, column) = self.last_pos;
+        let column = SourceMap::new(&self.source).column_after(line, column);
+        (line, column)
     }
 
     fn recover_to_next_function(&mut self) {
@@ -1760,37 +2093,48 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         }
     }
 
+    /// `context` says where the token belongs, as in "after expression". It can be empty.
     fn expect(&mut self, expected: &Token, context: &str) -> Option<()> {
+        let context = if context.is_empty() {
+            String::new()
+        } else {
+            format!(" {}", context)
+        };
         let peek_result = self.peek_token_with_pos().cloned();
 
-        if let Some((token, line, col)) = peek_result {
+        if let Some((token, mut line, mut col)) = peek_result {
             if token == *expected {
                 self.next_token();
                 Some(())
             } else {
+                // What is missing belongs to the line before.
+                if line > self.last_pos.0 && self.position > 0 {
+                    (line, col) = self.gap();
+                }
                 self.add_error(
                     format!(
-                        "Expected '{}' {}, found '{}'",
+                        "Expected '{}'{}, found '{}'",
                         self.token_to_string(expected),
                         context,
                         self.token_to_string(&token)
                     ),
                     line,
                     col,
-                    Some(format!("Add '{}' here", self.token_to_string(expected))),
+                    format!("Add '{}' here", self.token_to_string(expected)),
                 );
                 None
             }
         } else {
+            let (line, col) = self.gap();
             self.add_error(
                 format!(
-                    "Expected '{}' {}, but reached end of file",
+                    "Expected '{}'{}, but reached end of file",
                     self.token_to_string(expected),
                     context
                 ),
-                self.last_pos.0,
-                self.last_pos.1,
-                Some(format!("Add '{}' here", self.token_to_string(expected))),
+                line,
+                col,
+                format!("Add '{}' here", self.token_to_string(expected)),
             );
             None
         }
@@ -1809,20 +2153,21 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                         ),
                         line,
                         col,
-                        Some("Example: 'myVariable', 'q', 'result'".to_string()),
+                        "A name starts with a letter and is not a keyword, as in `q` or `result`",
                     );
                     None
                 }
             }
         } else {
+            let (line, col) = self.gap();
             self.add_error(
                 format!(
                     "Expected identifier for {}, but reached end of file",
                     context
                 ),
-                self.last_pos.0,
-                self.last_pos.1,
-                None,
+                line,
+                col,
+                "A name starts with a letter, as in `q` or `result`",
             );
             None
         }
@@ -1931,6 +2276,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             Token::OpOr => "|".to_string(),
             Token::OpXor => "^".to_string(),
             Token::OpNot => "!".to_string(),
+            Token::Percent => "%".to_string(),
             Token::OpIncrement => "++".to_string(),
             Token::OpDecrement => "--".to_string(),
             Token::OpAddAssign => "+=".to_string(),
@@ -1959,9 +2305,6 @@ impl fmt::Display for ParseError {
         } else {
             write!(f, "{}", self.message)?;
         }
-        if let Some(hint) = &self.hint {
-            write!(f, "\n  hint: {}", hint)?;
-        }
-        Ok(())
+        write!(f, "\n  hint: {}", self.hint)
     }
 }

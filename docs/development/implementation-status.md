@@ -42,6 +42,7 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | IR text dump (`-f qir`) | Implemented | `qir/mod.rs::to_text` | `tests/lowering.rs`, `tests/cli.rs` | no parser; format not stable |
 | IR verifier | Implemented | `qir/analysis.rs` | `tests/affine.rs`, `tests/ui` | one block, plus the blocks inside `If` |
 | Source locations in IR (line:column per op, qubit source names) | Implemented | `qir/mod.rs` (`QirBlock::locs`, `QirFunction::qubit_names`) | `tests/lowering.rs`, `tests/affine.rs` | parser `Span::start/end` still count tokens, not bytes; lowering errors report the line only |
+| Promises: percentages, exact states, `same as`, `given any`, `exactly` | Implemented | `promise.rs`, `qir/builder/trial.rs` | `tests/expect.rs`, `tests/stage2.rs`, `tests/cli.rs`, `tests/ui` | up to 20 qubits, 10 input qubits for every input at once; larger ones get a warning; not on `main` |
 | QIR-Alliance (LLVM) QIR import/export | Not implemented | — | — | the `qir/` module is unrelated |
 
 ## Optimizer
@@ -69,13 +70,15 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | Feature | Status | Location | Tests | Known limitations |
 |---|---|---|---|---|
 | Built-in simulator (`--provider local`, `--simulate`) | Implemented | `simulator.rs`, `execution/mod.rs` | `tests/execution.rs`, `tests/cli.rs` | no seed, no noise, dense 2ⁿ |
+| Exact simulation of every measurement result | Implemented | `statevector.rs` | `src/statevector.rs` | used by promises; 2^20 amplitudes over all branches, 2^30 changes in total |
 | Qiskit ideal simulation (`--provider qiskit-sim`) | Implemented | `execution/`, `qiskit_bridge.py` | `tests/execution.rs` (when `QCLANG_PYTHON` set) | needs Python + qiskit + qiskit-qasm3-import |
 | Noisy IBM device models (`--provider ibm-fake`) | Implemented | `execution/`, `qiskit_bridge.py` | `tests/execution.rs` (when `QCLANG_PYTHON` set) | also needs qiskit-ibm-runtime + qiskit-aer |
 | Real IBM Quantum hardware (`--provider ibm`, `job`, `backends`) | Implemented (not yet run against the live service) | `execution/`, `qiskit_bridge.py` | missing-credentials path only | needs an IBM Quantum account; shares the transpile/submit code with `ibm-fake` |
 | Other hardware vendors (IonQ, Braket, Azure) | Planned | — | — | |
 | `runtime` crate | Not implemented | `runtime/` | builds in CI | placeholder; execution lives in `compiler/src/execution/` |
 | CLI: compile, check, run, test, info, capabilities, version, benchmark, repl | Implemented | `bin/qclang.rs` | `tests/cli.rs` | `repl` is single-line |
+| Diagnostics with source lines, carets and hints | Implemented | `diagnostic.rs` | `diagnostic.rs`, `tests/cli.rs` | |
 | CLI: update | Implemented (untested) | `bin/qclang.rs` | — | needs network; not exercised by tests |
-| CI for tests | Implemented | `.github/workflows/ci.yml` | — | runs on every branch and pull request; not yet observed running on GitHub |
+| CI for tests | Implemented | `.github/workflows/ci.yml` | — | runs on every branch and pull request, with separate jobs for the Stage 1 score and the Stage 2 pass mark |
 | Release workflow | Implemented | `.github/workflows/release.yaml` | — | uses archived `actions-rs/toolchain` |
 | LSP, syntax highlighting, package manager | Planned | — | — | |

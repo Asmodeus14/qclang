@@ -6,14 +6,14 @@ QCLang has **no configuration file**. Behaviour is controlled by command-line fl
 
 | Mechanism | Effect |
 |---|---|
-| `--no-color` | Disable colour for this invocation |
-| `CLICOLOR_FORCE=1` | Force colour even when output is not a terminal (highest priority; used by `script/docs/capture_cli.py`) |
-| `NO_COLOR` (any value) | Disable colour unless `CLICOLOR_FORCE` is set |
-| `CLICOLOR=0` | Disable colour |
+| `--color=always` / `--color=never` | Always or never use colour. Beats everything below |
+| `NO_COLOR` (any value that is not empty) | No colour |
+| `CLICOLOR_FORCE=1` | Colour even if the output is not a terminal |
+| `CLICOLOR=0` | No colour |
 
-Without any of these, colour is used only when stdout is a terminal. Precedence is implemented by the `colored` crate.
+Without any of these (`--color=auto`), stdout and stderr are looked at **separately**, and each one is coloured only if it is a terminal. `qclang check x.qc 2> log.txt` never writes colour codes to `log.txt`, even when stdout is a terminal.
 
-Progress bars are drawn only when stderr is a terminal.
+`--no-color` still works and means `--color=never`.
 
 ## Execution providers
 
@@ -24,18 +24,19 @@ Progress bars are drawn only when stderr is a terminal.
 
 ## Output streams
 
-* **stdout:** informational lines, generated code (`--show`), statistics, test tables.
-* **stderr:** errors (`[ERR]`), warnings (`[WARN]`), and the failure summary.
+* **stdout:** results, which are generated code (`--show`), syntax trees, statistics, counts and test tables.
+* **stderr:** everything else, which is progress, warnings and errors.
 
-This means `qclang compile x.qc --show --silent > out.txt` captures only the code listing.
+`qclang compile x.qc --show > out.qasm` writes exactly the generated program. With `--quiet`, a successful `check` or `compile` prints nothing at all.
 
 ## Exit status
 
 | Code | Meaning |
 |---|---|
 | 0 | Success (warnings do not affect the status) |
-| 1 | At least one input failed to read, compile, check, write, simulate or test; or `update` failed |
-| 2 | Command-line usage error (unknown flag or subcommand) |
+| 1 | At least one input failed to read, compile, check, write, run or test, a promise was broken, or another operation failed. The reason is on stderr |
+| 2 | Wrong usage, such as an unknown flag or subcommand |
+| 101 | The compiler crashed. Please report it |
 
 ## Files written
 

@@ -1,0 +1,603 @@
+//! Errors and warnings, and how they are shown.
+//!
+//! ```text
+//! error[ownership]: qubit 'q' used after measurement
+//!  --> bell.qc:5:7
+//!   |
+//! 4 |     cbit c = measure(q);
+//!   |                      - measured here
+//! 5 |     H(q);
+//!   |       ^
+//!   |
+//!   = hint: ...
+//! ```
+//!
+//! Every phase reports a [`Diagnostic`]. [`Diagnostic::render`] shows it with the source line, and
+//! `Display` gives the same facts as plain text without the source.
+
+use crate::ast::Span;
+use crate::lexer::Token;
+use anstyle::{AnsiColor, Style};
+use logos::Logos;
+use std::fmt::{self, Write};
+use std::ops::Range;
+use unicode_width::UnicodeWidthChar;
+
+pub const ERROR: Style = AnsiColor::Red.on_default().bold();
+pub const WARNING: Style = AnsiColor::Yellow.on_default().bold();
+pub const GOOD: Style = AnsiColor::Green.on_default().bold();
+pub const BOLD: Style = Style::new().bold();
+/// Line numbers and everything else that frames the source.
+const FRAME: Style = AnsiColor::Cyan.on_default().bold();
+
+const ISSUES: &str = "https://github.com/Asmodeus14/qclang/issues";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Severity {
+    Error,
+    Warning,
+}
+
+/// The phase that found a problem.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    Lexer,
+    Parser,
+    Analyzer,
+    Ownership,
+    Lowering,
+    /// The ownership rules, checked again on the unrolled circuit.
+    Verifier,
+    Promise,
+    /// A bug in the compiler; the text says where.
+    Internal(&'static str),
+}
+
+impl Phase {
+    /// The word in brackets: `error[ownership]`.
+    pub fn tag(self) -> &'static str {
+        match self {
+            Phase::Lexer | Phase::Parser => "syntax",
+            Phase::Analyzer => "semantic",
+            Phase::Ownership | Phase::Verifier => "ownership",
+            Phase::Lowering => "circuit",
+            Phase::Promise => "promise",
+            Phase::Internal(_) => "internal",
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Phase::Lexer => "Lexical error",
+            Phase::Parser => "Syntax error",
+            Phase::Analyzer | Phase::Ownership => "Semantic error",
+            Phase::Lowering => "Lowering error",
+            Phase::Verifier => "IR verification error",
+            Phase::Promise => "Promise error",
+            Phase::Internal(name) => name,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Diagnostic {
+    pub severity: Severity,
+    pub phase: Phase,
+    pub message: String,
+    /// What `related` says, for the plain text.
+    pub detail: String,
+    /// The place to underline. Only a bug in the compiler has none.
+    pub span: Option<Span>,
+    /// Other places that matter, such as the measurement that consumed a qubit.
+    pub related: Vec<(Span, String)>,
+    /// Named facts such as `expected` and `actual`, in the order in which they are shown.
+    pub notes: Vec<(&'static str, String)>,
+    pub hint: Option<String>,
+}
+
+impl Diagnostic {
+    pub fn error(
+        phase: Phase,
+        span: &Span,
+        message: impl Into<String>,
+        hint: impl Into<String>,
+    ) -> Self {
+        Self {
+            severity: Severity::Error,
+            phase,
+            message: message.into(),
+            detail: String::new(),
+            span: Some(span.clone()),
+            related: Vec::new(),
+            notes: Vec::new(),
+            hint: Some(hint.into()),
+        }
+    }
+
+    pub fn warning(
+        phase: Phase,
+        span: &Span,
+        message: impl Into<String>,
+        hint: impl Into<String>,
+    ) -> Self {
+        Self {
+            severity: Severity::Warning,
+            ..Self::error(phase, span, message, hint)
+        }
+    }
+
+    /// Something that must not happen, whatever the program looks like.
+    pub fn internal(phase: &'static str, message: impl Into<String>) -> Self {
+        let hint = format!(
+            "This is a bug in the compiler. Please report it with the source file: {ISSUES}"
+        );
+        Self {
+            span: None,
+            ..Self::error(Phase::Internal(phase), &Span::default(), message, hint)
+        }
+    }
+
+    /// Also point at `span`. `detail` says the same in the plain text.
+    pub fn relate(mut self, span: &Span, label: &str, detail: impl Into<String>) -> Self {
+        self.related.push((span.clone(), label.to_string()));
+        self.detail += &detail.into();
+        self
+    }
+
+    /// Show the problem with its source lines, in colour. Print it through `anstream`, which
+    /// removes the colours where they are not wanted.
+    pub fn render(&self, source: &str, file: &str) -> String {
+        let (word, color) = match self.severity {
+            Severity::Error => ("error", ERROR),
+            Severity::Warning => ("warning", WARNING),
+        };
+        let tag = self.phase.tag();
+        let message = tidy(&self.message);
+        let mut out = format!("{color}{word}[{tag}]{color:#}{BOLD}: {message}{BOLD:#}\n");
+
+        let mut gutter = 0;
+        if let Some(span) = &self.span {
+            let map = SourceMap::new(source);
+            let place = map.mark(span);
+            let mut marks = vec![(place.clone(), None)];
+            for (span, label) in &self.related {
+                marks.push((map.mark(span), Some(label)));
+            }
+            // The caret goes directly under its line.
+            marks.sort_by_key(|(mark, label)| (mark.line, label.is_some(), mark.column));
+            gutter = marks.last().map_or(0, |(m, _)| m.line.to_string().len());
+
+            let bar = format!("{:gutter$} {FRAME}|{FRAME:#}", "");
+            out += &format!(
+                "{:gutter$}{FRAME}-->{FRAME:#} {}:{}:{}\n{bar}\n",
+                "",
+                clean(file),
+                place.line,
+                place.column
+            );
+            let mut shown = None;
+            for (mark, label) in marks {
+                if shown != Some(mark.line) {
+                    if shown.is_some_and(|line| line + 1 < mark.line) {
+                        out += &format!("{FRAME}...{FRAME:#}\n");
+                    }
+                    let text = clean(map.line(mark.line));
+                    let space = if text.is_empty() { "" } else { " " };
+                    out += &format!("{FRAME}{:>gutter$} |{FRAME:#}{space}{text}\n", mark.line);
+                    shown = Some(mark.line);
+                }
+                let (indent, width) = map.cells(&mark);
+                let (sign, style) = match label {
+                    None => ("^", color),
+                    Some(_) => ("-", FRAME),
+                };
+                let label = label.map(|l| format!(" {l}")).unwrap_or_default();
+                let line = sign.repeat(width);
+                out += &format!("{bar} {:indent$}{style}{line}{label}{style:#}\n", "");
+            }
+            if !self.notes.is_empty() || self.hint.is_some() {
+                out += &format!("{bar}\n");
+            }
+        }
+
+        let hint = self.hint.iter().map(|hint| ("hint", tidy(hint)));
+        let notes = self.notes.iter().map(|(name, text)| (*name, clean(text)));
+        let notes: Vec<_> = notes.chain(hint).collect();
+        let width = notes.iter().map(|(name, _)| name.len()).max().unwrap_or(0) + 1;
+        for (name, text) in notes {
+            let style = match name {
+                "expected" => GOOD,
+                "actual" => ERROR,
+                _ => BOLD,
+            };
+            let name = format!("{name}:");
+            out += &format!(
+                "{:gutter$} {FRAME}={FRAME:#} {style}{name:width$}{style:#} {text}\n",
+                ""
+            );
+        }
+        out
+    }
+}
+
+impl fmt::Display for Diagnostic {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match (&self.span, self.severity) {
+            (Some(span), Severity::Error) => {
+                let name = self.phase.name();
+                write!(f, "{} at line {}:{}: ", name, span.line, span.column)?;
+            }
+            (Some(span), Severity::Warning) => write!(f, "line {}:{}: ", span.line, span.column)?,
+            (None, _) => write!(f, "{}: ", self.phase.name())?,
+        }
+        write!(f, "{}{}", self.message, self.detail)?;
+        for (name, text) in &self.notes {
+            write!(f, "\n  {:<9} {}", format!("{}:", name), text)?;
+        }
+        match &self.hint {
+            Some(hint) => write!(f, "\n  hint: {}", hint),
+            None => Ok(()),
+        }
+    }
+}
+
+/// A sentence as it follows `error:`, without a capital letter. Names keep theirs.
+fn tidy(text: &str) -> String {
+    let mut text = clean(text);
+    let word = text.split(' ').next().unwrap_or("");
+    let is_name = word.chars().skip(1).any(char::is_uppercase);
+    let is_letter = word.len() == 1 && word != "A";
+    if !is_name && !is_letter {
+        if let Some(first) = text.get_mut(..1) {
+            first.make_ascii_lowercase();
+        }
+    }
+    text
+}
+
+/// Source text can hold characters that a terminal would obey instead of showing them.
+fn clean(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '\t' => out += TAB,
+            c if is_hidden(c) => out.push(char::REPLACEMENT_CHARACTER),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+const TAB: &str = "    ";
+
+/// Control characters, and those that change the direction of the text.
+fn is_hidden(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+/// How many columns of a terminal `clean` fills with `text`.
+fn cells(text: &str) -> usize {
+    let cell = |c| match c {
+        '\t' => TAB.len(),
+        c if is_hidden(c) => 1,
+        c => c.width().unwrap_or(0),
+    };
+    text.chars().map(cell).sum()
+}
+
+/// A part of one line. Lines and columns count from 1, in characters.
+#[derive(Clone)]
+struct Mark {
+    line: usize,
+    column: usize,
+    /// In bytes, from the start of the source.
+    range: Range<usize>,
+}
+
+/// Finds the text that a [`Span`] covers.
+pub(crate) struct SourceMap<'a> {
+    source: &'a str,
+    /// Where each line starts.
+    lines: Vec<usize>,
+    /// The tokens, numbered as the parser counts them.
+    tokens: Vec<Range<usize>>,
+    /// Text that is no token.
+    errors: Vec<Range<usize>>,
+}
+
+impl<'a> SourceMap<'a> {
+    pub(crate) fn new(source: &'a str) -> Self {
+        let (mut tokens, mut errors) = (Vec::new(), Vec::new());
+        for (token, range) in Token::lexer(source).spanned() {
+            match token {
+                Ok(_) => tokens.push(range),
+                Err(_) => errors.push(range),
+            }
+        }
+        let breaks = source.match_indices('\n').map(|(i, _)| i + 1);
+        Self {
+            source,
+            lines: std::iter::once(0).chain(breaks).collect(),
+            tokens,
+            errors,
+        }
+    }
+
+    fn line_range(&self, line: usize) -> Range<usize> {
+        let end = self.source.len();
+        let start = self.lines.get(line.max(1) - 1).copied().unwrap_or(end);
+        let next = self.lines.get(line.max(1)).map_or(end, |next| next - 1);
+        let text = &self.source[start..next.max(start)];
+        start..start + text.trim_end_matches('\r').len()
+    }
+
+    fn line(&self, line: usize) -> &'a str {
+        &self.source[self.line_range(line)]
+    }
+
+    fn offset(&self, line: usize, column: usize) -> usize {
+        let range = self.line_range(line);
+        let mut chars = self.source[range.clone()].char_indices();
+        let found = chars.nth(column.max(1) - 1);
+        found.map_or(range.end, |(i, _)| range.start + i)
+    }
+
+    fn token_at(&self, offset: usize) -> Option<&Range<usize>> {
+        let mut all = self.tokens.iter().chain(&self.errors);
+        all.find(|range| range.contains(&offset))
+    }
+
+    /// What to underline: everything in the span, up to the end of its first line.
+    fn mark(&self, span: &Span) -> Mark {
+        let line = self.line_range(span.line);
+        let start = self.offset(span.line, span.column);
+        let first = self.token_at(start).map_or(start, |token| token.end);
+        let inside = self.tokens.iter().take(span.end).rev();
+        let last = inside
+            .take_while(|token| token.start > start)
+            .filter(|token| token.start < line.end)
+            // The end of a statement, or the start of a body.
+            .find(|token| !matches!(&self.source[(*token).clone()], ";" | "{"));
+        Mark {
+            line: span.line.max(1),
+            column: span.column.max(1),
+            range: start..last.map_or(first, |token| token.end).min(line.end),
+        }
+    }
+
+    /// The columns of a terminal before a mark, and those that it covers.
+    fn cells(&self, mark: &Mark) -> (usize, usize) {
+        let line = self.line_range(mark.line);
+        // The end of a line can be marked too, for something that is missing there.
+        let width = cells(&self.source[mark.range.clone()]).max(1);
+        (cells(&self.source[line.start..mark.range.start]), width)
+    }
+
+    /// The column after the token at a position.
+    pub(crate) fn column_after(&self, line: usize, column: usize) -> usize {
+        let token = self.token_at(self.offset(line, column));
+        let text = token.map_or("", |token| &self.source[token.clone()]);
+        column + text.chars().count()
+    }
+}
+
+/// The candidate that `name` was probably meant to be.
+pub fn closest<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
+    let limit = (name.chars().count() / 3).max(1);
+    let near = candidates.into_iter().filter(|c| *c != name);
+    let near = near.map(|c| (edits(&name.to_lowercase(), &c.to_lowercase()), c));
+    // By name too, because the candidates can come in any order.
+    let (distance, best) = near.min()?;
+    (distance <= limit && best.len() > distance).then_some(best)
+}
+
+/// How many letters have to be changed, added, removed or swapped with the next one to turn `a`
+/// into `b`.
+fn edits(a: &str, b: &str) -> usize {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    // `table[i][j]` is the answer for the first `i` letters of `a` and `j` letters of `b`.
+    let mut table = vec![vec![0; b.len() + 1]; a.len() + 1];
+    for i in 0..=a.len() {
+        for j in 0..=b.len() {
+            table[i][j] = if i == 0 || j == 0 {
+                i + j
+            } else {
+                let change = table[i - 1][j - 1] + usize::from(a[i - 1] != b[j - 1]);
+                let mut best = change.min(table[i - 1][j] + 1).min(table[i][j - 1] + 1);
+                if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                    best = best.min(table[i - 2][j - 2] + 1);
+                }
+                best
+            };
+        }
+    }
+    table[a.len()][b.len()]
+}
+
+/// `1 error`, `2 errors`.
+pub fn plural(n: usize, what: &str) -> String {
+    format!("{} {}{}", n, what, if n == 1 { "" } else { "s" })
+}
+
+/// `text` as a list: `a, b and 3 more`.
+pub fn some_of(names: &[&str]) -> String {
+    let mut out = names[..names.len().min(6)].join(", ");
+    if names.len() > 6 {
+        let _ = write!(out, " and {} more", names.len() - 6);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn plain(diagnostic: &Diagnostic, source: &str) -> String {
+        anstream::adapter::strip_str(&diagnostic.render(source, "x.qc")).to_string()
+    }
+
+    fn at(line: usize, column: usize, end: usize) -> Diagnostic {
+        let span = Span::new(line, column, 0, end);
+        Diagnostic::error(Phase::Ownership, &span, "Some reason", "Do this")
+    }
+
+    #[test]
+    fn a_problem_is_shown_with_its_line() {
+        assert_eq!(
+            plain(&at(2, 5, 0), "fn f() {\n    H(q);\n}\n"),
+            "error[ownership]: some reason
+ --> x.qc:2:5
+  |
+2 |     H(q);
+  |     ^
+  |
+  = hint: do this
+"
+        );
+    }
+
+    #[test]
+    fn sentences_start_small_but_names_do_not_change() {
+        for (text, expected) in [
+            ("Some reason", "some reason"),
+            ("A gate", "a gate"),
+            ("An `if`", "an `if`"),
+            ("OpenQASM 3 cannot do this", "OpenQASM 3 cannot do this"),
+            ("RX needs an angle", "RX needs an angle"),
+            ("H needs a qubit", "H needs a qubit"),
+            ("'X' is unknown", "'X' is unknown"),
+            ("\u{c4}rger", "\u{c4}rger"),
+            ("", ""),
+        ] {
+            assert_eq!(tidy(text), expected);
+        }
+    }
+
+    #[test]
+    fn the_caret_is_directly_under_its_line() {
+        let first = Span::new(1, 6, 0, 0);
+        let d = at(1, 9, 0).relate(&first, "first used here", "");
+        let text = plain(&d, "CNOT(q, q);");
+        let expected = "1 | CNOT(q, q);\n  |         ^\n  |      - first used here\n";
+        assert!(text.contains(expected), "{}", text);
+    }
+
+    #[test]
+    fn a_span_is_underlined_up_to_the_end_of_its_first_line() {
+        // Tokens: H ( q [ 1 ] ) ; X
+        let source = "H(q[1]); X";
+        let marked = |end| {
+            let text = plain(&at(1, 1, end), source);
+            text.lines().nth(4).unwrap().matches('^').count()
+        };
+        assert_eq!(marked(0), 1);
+        assert_eq!(marked(6), "H(q[1]".len());
+        // Without the semicolon.
+        assert_eq!(marked(8), "H(q[1])".len());
+        let text = plain(&at(1, 1, 99), "if (c == 1) {\n    X(q);\n}");
+        assert!(text.contains("\n  | ^^^^^^^^^^^\n"), "{}", text);
+    }
+
+    #[test]
+    fn other_places_are_shown_in_order() {
+        let first = Span::new(1, 9, 0, 0);
+        let d = at(12, 3, 0).relate(&first, "measured here", " (measured at line 1)");
+        let source = "measure(q);\n".to_string() + &"\n".repeat(10) + "H(q);";
+        assert_eq!(
+            plain(&d, &source),
+            "error[ownership]: some reason
+  --> x.qc:12:3
+   |
+ 1 | measure(q);
+   |         - measured here
+...
+12 | H(q);
+   |   ^
+   |
+   = hint: do this
+"
+        );
+        assert_eq!(
+            d.to_string(),
+            "Semantic error at line 12:3: Some reason (measured at line 1)\n  hint: Do this"
+        );
+    }
+
+    #[test]
+    fn two_places_on_one_line_get_their_own_underlines() {
+        let d = at(1, 14, 0).relate(&Span::new(1, 9, 0, 0), "measured here", "");
+        let text = plain(&d, "measure(q); H(q);");
+        assert!(
+            text.contains("  |              ^\n  |         - measured here\n"),
+            "{}",
+            text
+        );
+    }
+
+    #[test]
+    fn the_underline_fits_tabs_and_wide_letters() {
+        let text = plain(&at(1, 4, 0), "\té量H(q);");
+        // 4 for the tab, 1 and 2 for the letters.
+        assert!(
+            text.contains("1 |     é量H(q);\n  |        ^\n"),
+            "{}",
+            text
+        );
+    }
+
+    #[test]
+    fn characters_that_control_a_terminal_are_not_printed() {
+        let mut d = at(1, 5, 0);
+        d.message = "bad \u{1b}[31m".to_string();
+        d.notes.push(("actual", "\u{1b}]0;title\u{7}".to_string()));
+        let text = d.render("/*\u{1b}[2J\u{202e}*/", "x\u{1b}.qc");
+        assert!(!anstream::adapter::strip_str(&text)
+            .to_string()
+            .contains('\u{1b}'));
+        for part in ["bad \u{fffd}[31m", "\u{fffd}[2J\u{fffd}*/", "x\u{fffd}.qc"] {
+            assert!(text.contains(part), "{:?}", text);
+        }
+    }
+
+    #[test]
+    fn positions_outside_the_source_do_no_harm() {
+        for source in ["", "\n", "\r\n", "x", "é\r\ny"] {
+            for (line, column) in [(0, 0), (1, 1), (1, 9), (2, 1), (9, 9)] {
+                for end in [0, 1, 99] {
+                    assert!(plain(&at(line, column, end), source).contains('^'));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn facts_are_lined_up() {
+        let mut d = at(1, 1, 0);
+        d.notes = vec![
+            ("expected", "|1>".to_string()),
+            ("actual", "|0>".to_string()),
+        ];
+        let text = plain(&d, "x");
+        assert!(
+            text.ends_with("  = expected: |1>\n  = actual:   |0>\n  = hint:     do this\n"),
+            "{}",
+            text
+        );
+        assert!(d
+            .to_string()
+            .ends_with("\n  expected: |1>\n  actual:   |0>\n  hint: Do this"));
+    }
+
+    #[test]
+    fn a_similar_name_is_suggested() {
+        let names = ["theta", "qubits", "H", "result"];
+        assert_eq!(closest("thetta", names), Some("theta"));
+        assert_eq!(closest("Result", names), Some("result"));
+        assert_eq!(closest("qubit", names), Some("qubits"));
+        // Swapped letters are one mistake.
+        assert_eq!(closest("thtea", names), Some("theta"));
+        assert_eq!(closest("alpha", ["theta"]), None);
+        // One letter can be anything.
+        assert_eq!(closest("q", names), None);
+    }
+}

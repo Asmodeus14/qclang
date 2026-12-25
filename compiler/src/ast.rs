@@ -15,6 +15,30 @@ pub enum Type {
     Named(String),
 }
 
+impl std::fmt::Display for Type {
+    /// As written in a program, e.g. `qreg[2]`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let list = |types: &[Type]| {
+            let types = types.iter().map(Type::to_string);
+            types.collect::<Vec<_>>().join(", ")
+        };
+        match self {
+            Type::Int => f.write_str("int"),
+            Type::Float => f.write_str("float"),
+            Type::Bool => f.write_str("bool"),
+            Type::String => f.write_str("string"),
+            Type::Qubit => f.write_str("qubit"),
+            Type::Cbit => f.write_str("cbit"),
+            Type::Unit => f.write_str("()"),
+            Type::Qreg(size) => write!(f, "qreg[{}]", size),
+            Type::Array(inner, size) => write!(f, "{}[{}]", inner, size),
+            Type::Function(params, result) => write!(f, "fn({}) -> {}", list(params), result),
+            Type::Tuple(types) => write!(f, "({})", list(types)),
+            Type::Named(name) => f.write_str(name),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Gate {
     H,
@@ -153,6 +177,31 @@ pub enum BinaryOp {
     DivAssign,
 }
 
+impl std::fmt::Display for BinaryOp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            BinaryOp::Add => "+",
+            BinaryOp::Sub => "-",
+            BinaryOp::Mul => "*",
+            BinaryOp::Div => "/",
+            BinaryOp::Eq => "==",
+            BinaryOp::Neq => "!=",
+            BinaryOp::Lt => "<",
+            BinaryOp::Gt => ">",
+            BinaryOp::Le => "<=",
+            BinaryOp::Ge => ">=",
+            BinaryOp::And => "&",
+            BinaryOp::Or => "|",
+            BinaryOp::Xor => "^",
+            BinaryOp::Assign => "=",
+            BinaryOp::AddAssign => "+=",
+            BinaryOp::SubAssign => "-=",
+            BinaryOp::MulAssign => "*=",
+            BinaryOp::DivAssign => "/=",
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum UnaryOp {
     Neg,
@@ -213,8 +262,79 @@ pub struct Function {
     pub name: String,
     pub params: Vec<Param>,
     pub return_type: Type,
+    /// `given ... expect ...`, between the header and the body.
+    pub promises: Vec<Promise>,
     pub body: Vec<Stmt>,
     pub span: Span,
+}
+
+/// What a function promises to do. Checked by [`crate::promise`] on every build.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Promise {
+    /// `None` if the promise does not say which input it is about.
+    pub given: Option<Given>,
+    /// Values of classical parameters: `given 0, angle = 0.5`.
+    pub values: Vec<(String, Expr, Span)>,
+    pub expect: Expect,
+    /// `expect exactly`: the global phase has to be right too.
+    pub exactly: bool,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Given {
+    /// Every input, including superpositions and entangled ones.
+    Any,
+    /// One digit for each qubit and classical bit of the parameters.
+    Digits(Vec<u8>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Expect {
+    /// `00: 50%, 11: 50%`
+    Percent(Vec<Percentage>),
+    /// `|00> + |11>`
+    State(Vec<Term>),
+    /// `same as other_fn`
+    SameAs(String, Span),
+    /// `same as input`
+    SameAsInput,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Percentage {
+    pub digits: Vec<u8>,
+    pub percent: Decimal,
+    pub span: Span,
+}
+
+/// An amplitude and its basis state: `(0.5 + 0.5i)|01>`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Term {
+    pub digits: Vec<u8>,
+    pub re: Decimal,
+    pub im: Decimal,
+    pub span: Span,
+}
+
+/// A number as written in the source.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Decimal {
+    pub value: f64,
+    /// Digits after the decimal point.
+    pub places: usize,
+}
+
+impl Decimal {
+    /// How far the real value can be from the written one: half of the last
+    /// decimal place. Whole numbers are exact.
+    pub fn rounding(&self) -> f64 {
+        if self.places == 0 {
+            0.0
+        } else {
+            0.5 * 10f64.powi(-(self.places as i32))
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
