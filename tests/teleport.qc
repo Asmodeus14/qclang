@@ -1,43 +1,39 @@
 // tests/teleport.qc
-// Implements the Quantum Teleportation Protocol.
+// Quantum teleportation: moves the state of `msg` to `bob` with an entangled
+// pair and two classical bits.
 
-fn teleport(msg: qubit, alice: qubit, bob: qubit) -> () {
-    // 1. Bell Measurement
+// Takes all three qubits. `msg` and `alice` are measured, so only `bob`, which
+// now holds the message, is given back.
+fn teleport(msg: qubit, alice: qubit, bob: qubit) -> qubit {
+    // 1. Bell measurement
     CNOT(msg, alice);
     H(msg);
-    
     let m1: cbit = measure(msg);
     let m2: cbit = measure(alice);
-    
-    // 2. Classical Feed-Forward
-    // Bob applies gates based on Alice's measurement results
-    if (m2 == 1) { 
-        X(bob); 
-    }
-    if (m1 == 1) { 
-        Z(bob); 
-    }
 
-    // FIX: Explicit return required by QIR Builder
-    return;
+    // 2. Classical feed-forward: correct `bob` with the two results
+    if (m2 == 1) {
+        X(bob);
+    }
+    if (m1 == 1) {
+        Z(bob);
+    }
+    return bob;
 }
 
 fn main() -> int {
-    // Setup 3 qubits
     qubit msg = |1>;   // The state to teleport
     qubit alice = |0>; // Alice's half of the pair
     qubit bob = |0>;   // Bob's half of the pair
 
-    // Create entanglement between Alice and Bob first
+    // Entangle Alice and Bob
     H(alice);
     CNOT(alice, bob);
 
-    // Run protocol
-    teleport(msg, alice, bob);
+    let received: qubit = teleport(msg, alice, bob);
 
-    // Verify: Bob should now be |1>
-    let result: cbit = measure(bob);
-    
+    // Bob's qubit is now |1>, whatever Alice measured
+    let result: cbit = measure(received);
     if (result == 1) {
         return 1; // Success
     }

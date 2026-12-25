@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="174" viewBox="0 0 760 174" role="img" aria-label="qclang qclang check examples/invalid/type_error.qc">
+<title>qclang check examples/invalid/type_error.qc</title>
+<rect width="760" height="174" rx="10" fill="#1e2229"/>
+<path d="M0,10 a10,10 0 0 1 10,-10 h740 a10,10 0 0 1 10,10 v18 h-760 z" fill="#2b313a"/>
+<circle cx="18" cy="14" r="5" fill="#ff5f57"/><circle cx="36" cy="14" r="5" fill="#febc2e"/><circle cx="54" cy="14" r="5" fill="#28c840"/>
+<text x="74" y="18" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="12" fill="#9aa4b2">qclang check examples/invalid/type_error.qc</text>
+<text x="16" y="44" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#8fd18f" font-weight="bold">$ </tspan><tspan fill="#d7dde5" font-weight="bold">qclang check examples/invalid/type_error.qc</tspan></text>
+<text x="16" y="62" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#ef6b73" font-weight="bold">[ERR]</tspan><tspan fill="#d7dde5"> examples/invalid/type_error.qc</tspan></text>
+<text x="16" y="80" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  - Semantic error at line 8:5: Gate H expects qubit operands, found Int</tspan></text>
+<text x="16" y="98" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  - Semantic error at line 9:5: Type mismatch: variable declared as Bool but expression has type Int</tspan></text>
+<text x="16" y="116" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  hint: Variable type and expression type must be compatible</tspan></text>
+<text x="16" y="160" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="10.5" fill="#7f8794">exit status 1 · Captured from qclang 0.2.2 (commit 1aabeba) on Windows 11 by script/docs/capture_cli.py</text>
+</svg>

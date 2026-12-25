@@ -1,2 +1,14 @@
 # Rust build outputs
-/compiler/target/*rs
+target/
+/compiler/target/
+/runtime/target/
+/runtime/Cargo.lock
+dist/
+
+# Local artifacts produced by `qclang compile -f json|qir` and `qclang test --report`
+*.qir.txt
+*.counts.json
+test_report.json
+
+# Python
+__pycache__/

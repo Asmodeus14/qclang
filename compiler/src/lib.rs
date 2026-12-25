@@ -1,71 +1,86 @@
-// compiler/src/lib.rs - PHASE 2.1 INTEGRATION
-pub mod lexer;
+//! QCLang compiler library.
+//!
+//! Pipeline (see `docs/compiler/compilation-pipeline.md`):
+//!
+//! ```text
+//! source -> lexer -> parser -> semantic analysis -> ownership (affine) check
+//!        -> QIR builder (constant evaluation + unrolling) -> QIR verifier
+//!        -> [optimizer, if enabled -> QIR verifier] -> OpenQASM 3 emitter
+//! ```
+//!
+//! "QIR" in this crate is QCLang's own internal IR; it is not the QIR
+//! Alliance / LLVM-based Quantum Intermediate Representation.
 pub mod ast;
-pub mod parser;
-pub mod ir;
-pub mod qir;
 pub mod codegen;
-pub mod semantics;
 pub mod error;
-pub mod simulator; // <--- Added: Simulator Module
+pub mod execution;
+pub mod highlight;
+pub mod lexer;
+pub mod parser;
+pub mod program;
+pub mod qir;
+pub mod semantics;
+pub mod simulator;
+pub mod statevector;
 
-use lexer::tokenize;
+use ast::Program;
+use codegen::QASMGenerator;
 use parser::Parser;
+use qir::analysis::QirAnalyzer;
 use qir::builder::QirBuilder;
 use qir::optimizer::QirOptimizer;
-use qir::analysis::QirAnalyzer;
-use semantics::SemanticAnalyzer;
-use codegen::QASMGenerator;
 use qir::QirModule;
+use semantics::{OwnershipChecker, SemanticAnalyzer};
 use std::time::SystemTime;
 
-pub const VERSION: &str = "0.6.0";
+/// Compiler version (the crate version from `Cargo.toml`).
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-// Dynamic build info (requires chrono in Cargo.toml)
 pub fn build_timestamp() -> String {
     let now = SystemTime::now();
     let dt = chrono::DateTime::<chrono::Utc>::from(now);
     dt.format("%Y-%m-%d %H:%M:%S").to_string()
 }
 
-// Fetches hash from build.rs
+/// Short git commit hash captured by `build.rs` ("unknown" outside a checkout).
 pub fn git_commit_hash() -> String {
     env!("GIT_HASH").to_string()
 }
 
-// --- Return Structures ---
-
-#[derive(Debug, Clone, Copy)]
+/// Statistics about the generated OpenQASM program.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct CompileStats {
+    /// Qubits declared in `qubit[..] q`.
     pub qubits: usize,
+    /// Classical bits declared in `bit[..] c`.
     pub cbits: usize,
+    /// Gate instructions emitted (excluding measurements).
     pub gates: usize,
     pub measurements: usize,
+    /// Longest chain of instructions sharing a qubit or classical bit.
+    pub depth: usize,
 }
 
 impl CompileStats {
     pub fn new() -> Self {
-        Self { qubits: 0, cbits: 0, gates: 0, measurements: 0 }
+        Self::default()
     }
-    
+
     pub fn total_operations(&self) -> usize {
         self.gates + self.measurements
     }
 }
 
-impl Default for CompileStats {
-    fn default() -> Self { Self::new() }
-}
-
 /// The result of a successful compilation.
-/// Contains the QASM code, statistics, and the IR for simulation.
+#[derive(Debug, Clone)]
 pub struct CompilationResult {
     pub qasm: String,
     pub stats: CompileStats,
-    pub ir: QirModule, // <--- Exposed for Simulator
+    /// The verified (and, if requested, optimized) IR.
+    pub ir: QirModule,
+    /// Non-fatal diagnostics.
+    pub warnings: Vec<String>,
 }
-
-// --- Compiler Implementation ---
 
 pub struct Compiler;
 
@@ -73,101 +88,155 @@ impl Compiler {
     pub fn new() -> Self {
         Self
     }
-    
+
     pub fn version() -> &'static str {
         VERSION
     }
-    
+
+    /// Human-readable list of what this build actually implements.
     pub fn capabilities() -> Vec<&'static str> {
         vec![
-            "Phase 2.1: Quantum Runtime",
-            "• Statevector Simulation (Local)",
-            "• Execution of QIR modules",
-            "Phase 1.5: QIR Optimizations",
-            "• Dead Qubit Elimination",
-            "• Gate Cancellation",
-            "• QIR-to-QASM Generation",
-            "• Type-safe intermediate representation",
-            "• QIR analysis and verification",
-            "Phase 1.4: Semantic Analyzer",
-            "• Quantum ownership rules",
-            "• Type Registry & Symbol Table",
-            "Standard gates: H, X, Y, Z, CNOT",
-            "Quantum control flow: qif, qfor",
+            "Frontend",
+            "• Lexer, recursive-descent parser, type checking (int, float, bool, string, qubit, qreg, cbit, arrays, tuples, structs, type aliases)",
+            "• Affine ownership checking: no cloning, no use after measurement, distinct gate operands",
+            "Lowering (QCLang internal IR)",
+            "• Compile-time evaluation of classical code; for/qfor/while unrolling; constant if",
+            "• User function calls, pasted in at each call (no recursion)",
+            "• if/else on a measurement result (one bit at a time)",
+            "• IR verifier (qubit linearity on the unrolled circuit)",
+            "Optimizations (-O)",
+            "• Adjacent inverse-gate cancellation (state-preserving)",
+            "• Dead-qubit elimination (preserves measured-bit distribution)",
+            "Backend",
+            "• OpenQASM 3 (stdgates.inc): h x y z s t rx ry rz cx swap, measure, if/else",
+            "Execution (`qclang run --provider ...`)",
+            "• local: built-in statevector simulator (no dependencies)",
+            "• qiskit-sim: ideal Qiskit simulation; ibm-fake: noisy local models of IBM devices",
+            "• ibm: real IBM Quantum hardware via Qiskit Runtime (needs Python, qiskit-ibm-runtime and an IBM Quantum account)",
+            "Not supported yet",
+            "• qif, loops controlled by a measurement, QIR-Alliance QIR, non-IBM hardware",
         ]
     }
-    
-    // UPDATED: Returns CompilationResult instead of tuple
-    pub fn compile_with_stats(source: &str, optimize: bool) -> Result<CompilationResult, Vec<String>> {
-        // 1. LEXING
-        let tokens = tokenize(source);
-        
-        // 2. PARSING
+
+    /// Lex and parse QCLang source.
+    ///
+    /// On failure, returns every diagnostic of the first failing phase.
+    pub fn parse(source: &str) -> Result<Program, Vec<String>> {
+        let (tokens, lex_errors) = lexer::lex(source);
+        if !lex_errors.is_empty() {
+            return Err(lex_errors
+                .iter()
+                .map(|e| format!("Lexical error at line {}", e))
+                .collect());
+        }
+
         let mut parser = Parser::new(tokens.into_iter(), source.to_string());
         let program = parser.parse_program();
-        
         if !parser.errors.is_empty() {
-            return Err(parser.errors.iter().map(|e| e.to_string()).collect());
+            return Err(parser
+                .errors
+                .iter()
+                .map(|e| format!("Syntax error at line {}", e))
+                .collect());
         }
-        
-        // 3. SEMANTIC ANALYSIS
+        Ok(program)
+    }
+
+    /// Compile QCLang source to OpenQASM 3.
+    ///
+    /// On failure, returns every diagnostic of the first failing phase.
+    pub fn compile_with_stats(
+        source: &str,
+        optimize: bool,
+    ) -> Result<CompilationResult, Vec<String>> {
+        // 1-2. LEXING AND PARSING
+        let program = Self::parse(source)?;
+
+        // 3. SEMANTIC ANALYSIS (types, scopes)
         let mut semantic_analyzer = SemanticAnalyzer::new();
-        match semantic_analyzer.analyze_program(&program) {
-            Ok(_) => {
-                for warning in semantic_analyzer.get_warnings() {
-                    eprintln!("Warning: {}", warning);
-                }
-            }
-            Err(errors) => {
-                return Err(errors.iter().map(|e| e.to_string()).collect());
-            }
+        if let Err(errors) = semantic_analyzer.analyze_program(&program) {
+            return Err(errors.iter().map(|e| e.to_string()).collect());
         }
-        
-        // 4. QIR GENERATION
+        let mut warnings: Vec<String> = semantic_analyzer.get_warnings().to_vec();
+
+        // 4. AFFINE OWNERSHIP CHECK
+        let mut ownership = OwnershipChecker::new(source);
+        ownership.set_type_registry(semantic_analyzer.get_type_registry().clone());
+        if let Err(errors) = ownership.check_program(&program) {
+            return Err(errors.iter().map(|e| e.to_string()).collect());
+        }
+
+        // 5. QIR GENERATION
         let mut qir_builder = QirBuilder::new();
-        let mut qir_module = qir_builder.build_from_program(&program);
-        
-        // 5. QIR OPTIMIZATION
+        let mut qir_module = qir_builder.build_from_program(&program)?;
+        warnings.extend(qir_builder.warnings().iter().cloned());
+
+        // 6. QIR VERIFICATION
+        let mut verifier = QirAnalyzer::new();
+        if !verifier.analyze_module(&qir_module) {
+            return Err(verifier
+                .get_errors()
+                .iter()
+                .map(|e| verification_error("IR verification error", e))
+                .collect());
+        }
+
+        // 7. OPTIMIZATION (re-verified afterwards)
         if optimize {
-            let optimizer = QirOptimizer::new(true);
-            optimizer.optimize_module(&mut qir_module);
+            QirOptimizer::new(true).optimize_module(&mut qir_module);
+            if !verifier.analyze_module(&qir_module) {
+                return Err(verifier
+                    .get_errors()
+                    .iter()
+                    .map(|e| verification_error("IR verification error after optimization", e))
+                    .collect());
+            }
         }
-        
-        // 6. QIR ANALYSIS (Safety Check)
-        let mut analyzer = QirAnalyzer::new();
-        if !analyzer.analyze_module(&qir_module) {
-            return Err(analyzer.get_errors().iter().map(|s| s.clone()).collect());
-        }
-        
-        // 7. CODE GENERATION (OpenQASM)
+
+        // 8. CODE GENERATION (OpenQASM 3)
         let mut qasm_generator = QASMGenerator::new();
-        let qasm_code = qasm_generator.generate(&qir_module);
-        
-        // 8. STATS GATHERING
+        let qasm = qasm_generator.generate(&qir_module)?;
+
         let stats = CompileStats {
             qubits: qasm_generator.qubit_count(),
             cbits: qasm_generator.cbit_count(),
             gates: qasm_generator.gate_count(),
             measurements: qasm_generator.measurement_count(),
+            depth: qasm_generator.depth(),
         };
-        
+
         Ok(CompilationResult {
-            qasm: qasm_code,
+            qasm,
             stats,
-            ir: qir_module, // Pass the IR out for the simulator
+            ir: qir_module,
+            warnings,
         })
     }
-    
-    // Helper for simple QASM string output
+
+    /// Compile with optimizations enabled and return only the OpenQASM text.
     pub fn compile(source: &str) -> Result<String, Vec<String>> {
         Self::compile_with_stats(source, true).map(|res| res.qasm)
     }
-    
-    // Helper for tests/diagnostics
+
     pub fn compile_with_diagnostics(source: &str) -> (Result<String, Vec<String>>, CompileStats) {
         match Self::compile_with_stats(source, true) {
             Ok(res) => (Ok(res.qasm), res.stats),
             Err(e) => (Err(e), CompileStats::default()),
         }
+    }
+}
+
+/// Format a verifier message, which may start with a `line L:C:` location.
+fn verification_error(prefix: &str, message: &str) -> String {
+    if message.starts_with("line ") {
+        format!("{} at {}", prefix, message)
+    } else {
+        format!("{}: {}", prefix, message)
+    }
+}
+
+impl Default for Compiler {
+    fn default() -> Self {
+        Self::new()
     }
 }

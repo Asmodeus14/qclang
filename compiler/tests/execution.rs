@@ -1,0 +1,267 @@
+//! Execution providers.
+//!
+//! The `local` provider is always tested. Qiskit-backed providers
+//! (`qiskit-sim`, `ibm-fake`) are tested only when `QCLANG_PYTHON` points at
+//! an interpreter with the packages installed; otherwise those tests print a
+//! note and pass. The `ibm` provider (real hardware) is never exercised by
+//! the test suite.
+mod common;
+use common::main_with;
+use qclang_compiler::execution::{self, Provider, RunRequest};
+use qclang_compiler::Compiler;
+use std::process::Command;
+
+fn request(provider: Provider, shots: usize) -> RunRequest {
+    RunRequest {
+        provider,
+        backend: None,
+        shots,
+        optimization_level: 1,
+        wait: true,
+        timeout_secs: 0,
+    }
+}
+
+fn run(src: &str, provider: Provider, shots: usize) -> execution::ExecutionResult {
+    let res = Compiler::compile_with_stats(src, false).expect("compiles");
+    execution::execute(&res.qasm, &res.ir, &request(provider, shots)).expect("executes")
+}
+
+/// X on q[0] only; c[0] <- q[0], c[1] <- q[1]. Expected outcome "01" (c[1] c[0]).
+fn order_program() -> String {
+    main_with(
+        "qreg q[2] = |00>; X(q[0]); mut cbit c[2]; c[0] = measure(q[0]); c[1] = measure(q[1]);",
+    )
+}
+
+fn bell_program() -> String {
+    main_with("qubit a = |0>; qubit b = |0>; H(a); CNOT(a, b); let x: cbit = measure(a); let y: cbit = measure(b);")
+}
+
+/// Is a Qiskit environment configured for these tests?
+fn qiskit_available(packages: &[&str]) -> bool {
+    if std::env::var_os("QCLANG_PYTHON").is_none() {
+        eprintln!("note: QCLANG_PYTHON not set; skipping Qiskit-backed execution test");
+        return false;
+    }
+    match execution::doctor() {
+        Ok(report) => {
+            let ok = packages.iter().all(|p| report[*p].is_string());
+            if !ok {
+                eprintln!("note: missing {:?} in QCLANG_PYTHON; skipping", packages);
+            }
+            ok
+        }
+        Err(e) => {
+            eprintln!("note: Qiskit bridge unavailable ({}); skipping", e);
+            false
+        }
+    }
+}
+
+#[test]
+fn local_provider_counts_use_qiskit_bit_order() {
+    let r = run(&order_program(), Provider::Local, 50);
+    assert_eq!(r.status, "DONE");
+    assert_eq!(
+        r.counts.unwrap().into_iter().collect::<Vec<_>>(),
+        vec![("01".to_string(), 50)]
+    );
+}
+
+#[test]
+fn local_provider_bell_statistics() {
+    let r = run(&bell_program(), Provider::Local, 2000);
+    let counts = r.counts.unwrap();
+    assert!(
+        counts.keys().all(|k| k == "00" || k == "11"),
+        "{:?}",
+        counts
+    );
+    let p00 = *counts.get("00").unwrap_or(&0) as f64 / 2000.0;
+    assert!((0.4..0.6).contains(&p00), "p(00) = {}", p00);
+}
+
+#[test]
+fn local_provider_honours_initial_state_and_rotations() {
+    // |1> then RY(pi): back to |0> with certainty.
+    let r = run(
+        &main_with("qubit a = |1>; RY(3.141592653589793, a); let m: cbit = measure(a);"),
+        Provider::Local,
+        100,
+    );
+    assert_eq!(r.counts.unwrap().get("0"), Some(&100));
+}
+
+/// `a` is 1, so only the marked gates run: `b` ends as 1 and `d` as 0. The
+/// qubit in the branch that does not run must not shift the later ones.
+fn measured_if_program() -> String {
+    main_with(
+        "qubit a = |1>; qubit b = |0>;
+         let r: cbit = measure(a);
+         if (r == 0) { qubit t = |1>; X(b); let u: cbit = measure(t); } else { X(b); }
+         qubit d = |1>;
+         if (r == 1) { X(d); }
+         let s: cbit = measure(b);
+         let t: cbit = measure(d);",
+    )
+}
+
+#[test]
+fn local_provider_runs_only_the_branch_that_applies() {
+    let r = run(&measured_if_program(), Provider::Local, 50);
+    assert_eq!(r.counts.unwrap().get("0101"), Some(&50));
+}
+
+#[test]
+fn teleport_sample_moves_any_state() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/teleport.qc");
+    let source = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+    // The program itself sends |1>. Bit 2 (the leftmost) is the received qubit.
+    let received = |src: &str, bit: char| {
+        let counts = run(src, Provider::Local, 200).counts.unwrap();
+        // The two results of the Bell measurement are random.
+        assert_eq!(counts.len(), 4, "{:?}", counts);
+        assert!(counts.keys().all(|k| k.starts_with(bit)), "{:?}", counts);
+    };
+    received(&source, '1');
+
+    // Prepare a state from |0>, send it, undo the preparation: always 0.
+    for (prepare, undo) in [
+        ("", ""),
+        ("H(msg);", "H(received);"),
+        (
+            "RY(1.1, msg); RZ(0.7, msg);",
+            "RZ(-0.7, received); RY(-1.1, received);",
+        ),
+    ] {
+        let message = "qubit msg = |1>;";
+        let result = "let result: cbit";
+        assert!(source.contains(message) && source.contains(result));
+        let src = source
+            .replace(message, &format!("qubit msg = |0>; {}", prepare))
+            .replace(result, &format!("{} {}", undo, result));
+        received(&src, '0');
+    }
+}
+
+#[test]
+fn program_without_measurements_cannot_be_sampled() {
+    let res = Compiler::compile_with_stats(&main_with("qubit a = |0>; H(a);"), false).unwrap();
+    let err = execution::execute(&res.qasm, &res.ir, &request(Provider::Local, 10)).unwrap_err();
+    assert!(err.contains("no measurements"));
+}
+
+#[test]
+fn zero_shots_rejected() {
+    let res = Compiler::compile_with_stats(&bell_program(), false).unwrap();
+    assert!(execution::execute(&res.qasm, &res.ir, &request(Provider::Local, 0)).is_err());
+}
+
+#[test]
+fn missing_python_is_reported() {
+    // Run the CLI with an interpreter that does not exist.
+    let dir = std::env::temp_dir().join("qclang_exec_missing_python");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("bell.qc");
+    std::fs::write(&file, bell_program()).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_qclang"))
+        .args([
+            "run",
+            file.to_str().unwrap(),
+            "--provider",
+            "qiskit-sim",
+            "--no-color",
+        ])
+        .env("QCLANG_PYTHON", "definitely-not-a-python-interpreter")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("cannot start Python"));
+}
+
+#[test]
+fn cli_run_with_local_provider_writes_counts() {
+    let dir = std::env::temp_dir().join("qclang_exec_cli_local");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("order.qc");
+    std::fs::write(&file, order_program()).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_qclang"))
+        .args([
+            "run",
+            file.to_str().unwrap(),
+            "--provider",
+            "local",
+            "--shots",
+            "20",
+            "--no-color",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("order.counts.json")).unwrap())
+            .unwrap();
+    assert_eq!(json["counts"]["01"], 20);
+}
+
+#[test]
+fn cli_rejects_unknown_provider() {
+    let out = Command::new(env!("CARGO_BIN_EXE_qclang"))
+        .args(["run", "x.qc", "--provider", "aws"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+}
+
+#[test]
+fn qiskit_sim_matches_local_provider() {
+    if !qiskit_available(&["qiskit", "qiskit_qasm3_import"]) {
+        return;
+    }
+    let r = run(&order_program(), Provider::QiskitSim, 100);
+    assert_eq!(r.status, "DONE");
+    assert_eq!(r.counts.unwrap().get("01"), Some(&100));
+    let r = run(&bell_program(), Provider::QiskitSim, 1000);
+    assert!(r.counts.unwrap().keys().all(|k| k == "00" || k == "11"));
+
+    // Qiskit's ideal sampler has no `if`; say what to use instead.
+    let res = Compiler::compile_with_stats(&measured_if_program(), false).unwrap();
+    let request = request(Provider::QiskitSim, 10);
+    let err = execution::execute(&res.qasm, &res.ir, &request).unwrap_err();
+    assert!(err.contains("--provider local"), "{}", err);
+}
+
+#[test]
+fn ibm_fake_device_runs_transpiled_circuit() {
+    if !qiskit_available(&[
+        "qiskit",
+        "qiskit_qasm3_import",
+        "qiskit_ibm_runtime",
+        "qiskit_aer",
+    ]) {
+        return;
+    }
+    let r = run(&bell_program(), Provider::IbmFake, 1000);
+    assert_eq!(r.status, "DONE");
+    assert!(r.job_id.is_some());
+    // The device circuit uses IBM native gates, not h/cx.
+    let ops = r.raw["transpiled"]["ops"].as_object().unwrap();
+    assert!(
+        !ops.contains_key("h") && !ops.contains_key("cx"),
+        "{:?}",
+        ops
+    );
+    // Noisy, but dominated by the correlated outcomes.
+    let counts = r.counts.unwrap();
+    let correlated = counts.get("00").unwrap_or(&0) + counts.get("11").unwrap_or(&0);
+    assert!(correlated as f64 / 1000.0 > 0.8, "{:?}", counts);
+
+    let r = run(&measured_if_program(), Provider::IbmFake, 1000);
+    let right = *r.counts.unwrap().get("0101").unwrap_or(&0);
+    assert!(right > 700, "{} of 1000", right);
+}

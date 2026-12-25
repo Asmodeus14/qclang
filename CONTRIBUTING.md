@@ -1,40 +1,48 @@
 # Contributing to QCLang
 
-First off, thank you for considering contributing to QCLang! It's people like you that make building a new quantum language fun and possible.
+Thank you for considering a contribution! QCLang aims to be a *technically credible* quantum language, so correctness and honest documentation matter more than feature count.
 
-## How Can I Contribute?
+## Reporting bugs
 
-### Reporting Bugs
-This section guides you through submitting a bug report for QCLang. Following these guidelines helps maintainers and the community understand your report, reproduce the behavior, and find related reports.
+- Use a clear, descriptive title.
+- Include the smallest `.qc` program that shows the problem, the exact `qclang` command, the output you got, and what you expected.
+- Say which version you used (`qclang --version`) and your OS.
 
-- **Use a clear and descriptive title** for the issue to identify the problem.
-- **Describe the exact steps which reproduce the problem** in as much detail as possible.
-- **Provide specific examples** to demonstrate the steps. Include the `.qc` code snippet that caused the error.
+A **silent miscompilation**, where a program is accepted and produces a circuit that does not do what the source says, is the most serious class of bug. Please label it as such.
 
-### Pull Requests
-1. Fork the repo and create your branch from `main`.
-2. If you've added code that should be tested, add tests.
-3. Ensure the test suite passes (`cargo test`).
-4. Make sure your code follows the existing style (run `cargo fmt`).
-5. Issue that pull request!
+## Development setup
 
-## Development Setup
+The compiler crate lives in `compiler/`; there is no workspace at the repository root.
 
-1. **Clone the repo**: `git clone https://github.com/Asmodeus14/qclang.git`
-2. **Build**: `cargo build`
-3. **Run Tests**: `cargo test`
-4. **For compiler** : `qclang/script/local`
+```bash
+git clone https://github.com/Asmodeus14/qclang.git
+cd qclang/compiler
+cargo build
+cargo test
+```
 
-## Styleguides
+## Before opening a pull request
 
-### Git Commit Messages
-- Use the present tense ("Add feature" not "Added feature")
-- Use the imperative mood ("Move cursor to..." not "Moves cursor to...")
-- Limit the first line to 72 characters or less
+Branch from `master` and run the same checks as CI:
 
-### Rust Style
-- We use standard `rustfmt` configurations.
-- Please run `cargo clippy` before submitting to catch common issues.
+```bash
+cd compiler
+cargo fmt --check
+cargo clippy --all-targets --all-features -- -D warnings
+cargo test
+```
+
+- Every bug fix needs a regression test. Every language feature needs both a valid and an invalid example (see [docs/development/testing.md](docs/development/testing.md)).
+- If you change generated QASM intentionally, regenerate goldens with `UPDATE_GOLDEN=1 cargo test --test golden` and review the diff.
+- Never weaken a type or ownership check to make a program compile.
+- Update the documentation and [implementation status](docs/development/implementation-status.md) when behaviour changes.
+
+More detail on workflow and conventions: [docs/development/contributing.md](docs/development/contributing.md).
+
+## Style
+
+- Git commit messages: present tense, imperative mood ("Add feature"), first line ≤ 72 characters.
+- Rust: standard `rustfmt`; no `#[allow(...)]` to silence clippy without a justification in a comment.
 
 ---
 

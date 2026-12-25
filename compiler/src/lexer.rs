@@ -1,8 +1,12 @@
 // lexer.rs - COMPLETE FOR PHASE 1.3
-use logos::Logos;
 use crate::ast::{BitString, Span};
+use logos::Logos;
 
 #[derive(Logos, Debug, PartialEq, Clone)]
+// Comments and white space
+#[logos(skip r"//[^\n]*")]
+#[logos(skip r"/\*[^*]*\*+(?:[^/*][^*]*\*+)*/")]
+#[logos(skip r"[ \t\n\r\f]+")]
 pub enum Token {
     // Keywords
     #[token("int")]
@@ -19,7 +23,7 @@ pub enum Token {
     KwQreg,
     #[token("cbit")]
     KwCbit,
-    
+
     // Control flow keywords
     #[token("if")]
     KwIf,
@@ -35,7 +39,7 @@ pub enum Token {
     KwContinue,
     #[token("return")]
     KwReturn,
-    
+
     // Function and variable keywords
     #[token("fn")]
     KwFn,
@@ -57,7 +61,7 @@ pub enum Token {
     // Range keyword
     #[token("range")]
     KwRange,
-    
+
     // Type system keywords
     #[token("type")]
     KwType,
@@ -65,6 +69,12 @@ pub enum Token {
     KwStruct,
     #[token("tuple")]
     KwTuple,
+
+    // Boolean literals
+    #[token("true")]
+    KwTrue,
+    #[token("false")]
+    KwFalse,
 
     // Literals
     #[regex(r"[0-9]+", |lex| lex.slice().parse().ok())]
@@ -155,50 +165,101 @@ pub enum Token {
     Arrow,
     #[token(".")]
     Dot,
-
-    // Skip token
-    #[regex(r"//[^\n]*", logos::skip)]
-    #[regex(r"/\*[^*]*\*+(?:[^/*][^*]*\*+)*/", logos::skip)]
-    #[regex(r"[ \t\n\r\f]+", logos::skip)]
-    __Skip,
 }
 
-pub fn tokenize(source: &str) -> Vec<(Token, usize, usize)> {
+/// A lexical error: an input slice that matches no token.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LexError {
+    pub line: usize,
+    pub column: usize,
+    pub message: String,
+}
+
+impl std::fmt::Display for LexError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}:{}: {}", self.line, self.column, self.message)
+    }
+}
+
+/// Tokenize `source`, returning tokens with 1-based (line, column) positions
+/// and every lexical error encountered. Lexing continues after an error so
+/// that all problems are reported at once.
+pub fn lex(source: &str) -> (Vec<(Token, usize, usize)>, Vec<LexError>) {
     let mut tokens = Vec::new();
+    let mut errors = Vec::new();
     let mut lexer = Token::lexer(source);
-    
+
+    // Incremental line tracking: (byte offset scanned so far, line, offset of line start)
+    let mut scanned = 0;
+    let mut line = 1;
+    let mut line_start = 0;
+
     while let Some(result) = lexer.next() {
-        match result {
-            Ok(token) => {
-                if token != Token::__Skip {
-                    let span = lexer.span();
-                    let token_start = span.start;
-                    
-                    let lines_up_to_token: Vec<&str> = source[..token_start].lines().collect();
-                    let current_line = lines_up_to_token.len();
-                    
-                    let current_line_start = source[..token_start].rfind('\n').map(|pos| pos + 1).unwrap_or(0);
-                    let current_column = token_start - current_line_start + 1;
-                    
-                    tokens.push((token, current_line, current_column));
-                }
+        let span = lexer.span();
+        for (i, b) in source.as_bytes()[scanned..span.start].iter().enumerate() {
+            if *b == b'\n' {
+                line += 1;
+                line_start = scanned + i + 1;
             }
+        }
+        scanned = span.start;
+        let column = source[line_start..span.start].chars().count() + 1;
+
+        match result {
+            Ok(token) => tokens.push((token, line, column)),
             Err(_) => {
-                let span = lexer.span();
                 let slice = lexer.slice();
-                
-                let lines_up_to_error: Vec<&str> = source[..span.start].lines().collect();
-                let error_line = lines_up_to_error.len();
-                let line_start = source[..span.start].rfind('\n').map(|pos| pos + 1).unwrap_or(0);
-                let error_column = span.start - line_start + 1;
-                
-                eprintln!("Lexer error at line {} column {}: unexpected character '{}'", 
-                         error_line, error_column, slice);
+                let message = if slice.chars().all(|c| c.is_ascii_digit()) {
+                    format!(
+                        "integer literal '{}' is out of range for a 64-bit integer",
+                        slice
+                    )
+                } else if slice.starts_with('"') {
+                    "unterminated string literal".to_string()
+                } else if slice.starts_with("/*") {
+                    "unterminated block comment".to_string()
+                } else {
+                    format!("unexpected character '{}'", slice)
+                };
+                errors.push(LexError {
+                    line,
+                    column,
+                    message,
+                });
             }
         }
     }
-    
-    tokens
+
+    (tokens, errors)
+}
+
+/// Tokenize `source`, discarding lexical errors.
+///
+/// Prefer [`lex`], which also reports errors; this wrapper is kept for API
+/// compatibility.
+pub fn tokenize(source: &str) -> Vec<(Token, usize, usize)> {
+    lex(source).0
+}
+
+/// True if `word` is a reserved word of the language rather than an identifier.
+///
+/// Asked of the **lexer itself** rather than answered from a second list. `logos` already decides
+/// this for every token it produces: a word it classifies as anything other than [`Token::Ident`] is
+/// by definition reserved. So a keyword added to the token enum is highlighted from the moment it
+/// exists, and a list that drifts out of step with the grammar cannot happen — which is the usual
+/// failure of hand-maintained editor keyword tables.
+pub fn is_keyword(word: &str) -> bool {
+    if word.is_empty() || !word.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return false;
+    }
+    let mut lex = Token::lexer(word);
+    let first = lex.next();
+    // One token, and not an identifier or a literal.
+    lex.next().is_none()
+        && matches!(first, Some(Ok(ref t)) if !matches!(
+            t,
+            Token::Ident(_) | Token::IntLiteral(_) | Token::FloatLiteral(_) | Token::StringLiteral(_)
+        ))
 }
 
 pub fn is_gate_name(name: &str) -> bool {

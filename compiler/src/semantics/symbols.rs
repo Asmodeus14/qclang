@@ -1,6 +1,6 @@
 // src/semantics/symbols.rs - FULLY CORRECTED
+use crate::ast::{Param, StructDef, Type};
 use std::collections::HashMap;
-use crate::ast::{Type, StructDef, Param};
 
 #[derive(Debug, Clone)]
 pub struct TypeRegistry {
@@ -19,22 +19,22 @@ impl TypeRegistry {
         builtin_types.insert("qubit".to_string(), Type::Qubit);
         builtin_types.insert("cbit".to_string(), Type::Cbit);
         builtin_types.insert("unit".to_string(), Type::Unit);
-        
+
         Self {
             type_aliases: HashMap::new(),
             struct_defs: HashMap::new(),
             builtin_types,
         }
     }
-    
+
     pub fn add_type_alias(&mut self, name: String, target: Type) {
         self.type_aliases.insert(name, target);
     }
-    
+
     pub fn add_struct_def(&mut self, struct_def: StructDef) {
         self.struct_defs.insert(struct_def.name.clone(), struct_def);
     }
-    
+
     pub fn resolve_type(&self, ty: &Type) -> Result<Type, String> {
         match ty {
             Type::Named(name) => {
@@ -42,25 +42,25 @@ impl TypeRegistry {
                 if let Some(builtin) = self.builtin_types.get(name) {
                     return Ok(builtin.clone());
                 }
-                
+
                 // Check type aliases
                 if let Some(aliased) = self.type_aliases.get(name) {
                     return self.resolve_type(aliased);
                 }
-                
+
                 // Check struct definitions
                 if self.struct_defs.contains_key(name) {
                     return Ok(Type::Named(name.clone()));
                 }
-                
+
                 Err(format!("Unknown type: '{}'", name))
             }
-            
+
             Type::Array(inner, size) => {
                 let resolved_inner = self.resolve_type(inner)?;
                 Ok(Type::Array(Box::new(resolved_inner), *size))
             }
-            
+
             Type::Tuple(types) => {
                 let mut resolved_types = Vec::new();
                 for t in types {
@@ -68,7 +68,7 @@ impl TypeRegistry {
                 }
                 Ok(Type::Tuple(resolved_types))
             }
-            
+
             Type::Function(params, return_type) => {
                 let mut resolved_params = Vec::new();
                 for param_ty in params {
@@ -77,13 +77,13 @@ impl TypeRegistry {
                 let resolved_return = self.resolve_type(return_type)?;
                 Ok(Type::Function(resolved_params, Box::new(resolved_return)))
             }
-            
+
             Type::Qreg(size) => Ok(Type::Qreg(*size)),
-            
+
             _ => Ok(ty.clone()),
         }
     }
-    
+
     pub fn is_quantum_type(&self, ty: &Type) -> Result<bool, String> {
         let resolved = self.resolve_type(ty)?;
         Ok(match resolved {
@@ -111,9 +111,15 @@ impl TypeRegistry {
             _ => false,
         })
     }
-    
+
     pub fn get_struct_def(&self, name: &str) -> Option<&StructDef> {
         self.struct_defs.get(name)
+    }
+}
+
+impl Default for TypeRegistry {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -152,25 +158,25 @@ impl SymbolTable {
             scopes: vec![HashMap::new()],
         }
     }
-    
+
     pub fn push_scope(&mut self) {
         self.scopes.push(HashMap::new());
     }
-    
+
     pub fn pop_scope(&mut self) {
         if self.scopes.len() > 1 {
             self.scopes.pop();
         }
     }
-    
+
     pub fn current_scope(&self) -> &HashMap<String, Symbol> {
         self.scopes.last().unwrap()
     }
-    
+
     pub fn current_scope_mut(&mut self) -> &mut HashMap<String, Symbol> {
         self.scopes.last_mut().unwrap()
     }
-    
+
     pub fn insert(&mut self, symbol: Symbol) -> Result<(), String> {
         let name = match &symbol {
             Symbol::Variable { name, .. } => name.clone(),
@@ -178,15 +184,15 @@ impl SymbolTable {
             Symbol::TypeAlias { name, .. } => name.clone(),
             Symbol::Struct { name, .. } => name.clone(),
         };
-        
+
         if self.current_scope().contains_key(&name) {
             return Err(format!("Symbol '{}' already defined in this scope", name));
         }
-        
+
         self.current_scope_mut().insert(name, symbol);
         Ok(())
     }
-    
+
     pub fn lookup(&self, name: &str) -> Option<&Symbol> {
         for scope in self.scopes.iter().rev() {
             if let Some(symbol) = scope.get(name) {
@@ -195,23 +201,35 @@ impl SymbolTable {
         }
         None
     }
-    
+
     pub fn lookup_variable(&self, name: &str) -> Option<(&Type, bool, bool)> {
-        if let Some(Symbol::Variable { ty, mutable, defined, .. }) = self.lookup(name) {
+        if let Some(Symbol::Variable {
+            ty,
+            mutable,
+            defined,
+            ..
+        }) = self.lookup(name)
+        {
             Some((ty, *mutable, *defined))
         } else {
             None
         }
     }
-    
+
     pub fn lookup_function(&self, name: &str) -> Option<(Vec<Param>, Type, bool)> {
-        if let Some(Symbol::Function { params, return_type, defined, .. }) = self.lookup(name) {
+        if let Some(Symbol::Function {
+            params,
+            return_type,
+            defined,
+            ..
+        }) = self.lookup(name)
+        {
             Some((params.clone(), return_type.clone(), *defined))
         } else {
             None
         }
     }
-    
+
     pub fn mark_variable_defined(&mut self, name: &str) -> Result<(), String> {
         for scope in self.scopes.iter_mut().rev() {
             if let Some(Symbol::Variable { defined, .. }) = scope.get_mut(name) {
@@ -221,7 +239,7 @@ impl SymbolTable {
         }
         Err(format!("Variable '{}' not found", name))
     }
-    
+
     pub fn mark_function_defined(&mut self, name: &str) -> Result<(), String> {
         for scope in self.scopes.iter_mut().rev() {
             if let Some(Symbol::Function { defined, .. }) = scope.get_mut(name) {
@@ -231,8 +249,14 @@ impl SymbolTable {
         }
         Err(format!("Function '{}' not found", name))
     }
-    
+
     pub fn contains(&self, name: &str) -> bool {
         self.current_scope().contains_key(name)
+    }
+}
+
+impl Default for SymbolTable {
+    fn default() -> Self {
+        Self::new()
     }
 }

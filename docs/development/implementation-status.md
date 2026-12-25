@@ -1,0 +1,81 @@
+# Implementation status
+
+Audited 2026-11-12 against QCLang 0.2.2 (working tree after the stabilization pass). A feature is marked **Implemented** only if it is lowered correctly end-to-end *and* covered by tests.
+
+Legend: **Implemented** · **Partially implemented** · **Experimental** · **Planned** · **Not implemented**
+
+## Front end
+
+| Feature | Status | Location | Tests | Known limitations |
+|---|---|---|---|---|
+| Lexer with accurate positions and error reporting | Implemented | `lexer.rs` | `tests/lexer.rs` | ASCII identifiers only; no string escapes; `t.0.1` lexes `0.1` as a float |
+| Parser with recovery | Implemented | `parser.rs` | `tests/parser.rs` | indexing only on names; no postfix after a struct literal |
+| `^`, `++`, `--` operators | Not implemented | `lexer.rs` | — | lexed, rejected by the parser |
+| Tuple destructuring | Not implemented | `parser.rs` | `tests/parser.rs` | reported as unsupported |
+| Primitive types, arrays, tuples, structs, aliases | Implemented | `semantics/` | `tests/semantics.rs` | no generics; arrays only of classical types |
+| Type checking (conditions, calls, returns, gates) | Implemented | `semantics/analyzer.rs` | `tests/semantics.rs`, `tests/ui` | |
+| Definite-return analysis | Implemented | `analyzer.rs` | `tests/semantics.rs` | conservative (ignores loops) |
+| Affine: no cloning (moves) | Implemented | `semantics/ownership_checker.rs`, `qir/builder.rs` | `tests/affine.rs` | moves through computed indices are checked by the builder, after unrolling |
+| Affine: measurement consumes | Implemented | ownership checker + `qir/analysis.rs` | `tests/affine.rs` | |
+| Affine: distinct gate operands | Implemented | ownership checker + builder + verifier | `tests/affine.rs` | |
+| Affine: branch join | Implemented | ownership checker, builder, verifier | `tests/affine.rs` | a branch that returns does not count afterwards; does not evaluate constant conditions |
+| Affine: loops | Implemented | ownership checker + verifier | `tests/affine.rs` | rejects consuming outer values even in 1-iteration loops |
+| Ownership across calls (passing and returning qubits) | Implemented | ownership checker, builder | `tests/affine.rs`, `tests/stage1/` | no borrowing: an element passed as `q[i]` cannot be put back into its register |
+
+## Lowering and IR
+
+| Feature | Status | Location | Tests | Known limitations |
+|---|---|---|---|---|
+| Compile-time evaluation of int/float/bool | Implemented | `qir/builder.rs` | `tests/lowering.rs` | overflow and ÷0 are errors |
+| `for` / `qfor` unrolling with step | Implemented | builder | `tests/lowering.rs` | 100,000-iteration budget; `qfor` = `for` |
+| `while` with compile-time condition | Implemented | builder | `tests/lowering.rs` | |
+| `break` / `continue` / early `return` | Implemented | builder | `tests/lowering.rs` | |
+| Constant `if` | Implemented | builder | `tests/lowering.rs` | |
+| Measurement-dependent classical code | Partially implemented | builder | `tests/lowering.rs` | accepted with a warning only if quantum-free; not represented in QASM |
+| Classical feed-forward (`if (c == 1) { X(q); }`, `else`) | Implemented | `lower_measured_if` in the builder, `QirOp::If` | `tests/lowering.rs`, `tests/affine.rs`, `tests/golden/measured_if.qc`, `tests/stage1/` | tests one bit against 0 or 1 (nest `if`s for more); no measurement-controlled loops with gates |
+| `qif` / `qelse` | Not implemented | parsed in `parser.rs` | `tests/ui/fail/qif.qc` | rejected |
+| User function calls (inlining) | Implemented | `inline_call` in the builder; recursion check in `semantics/analyzer.rs` | `tests/lowering.rs`, `tests/semantics.rs`, `tests/stage1/` | no recursion; 100,000 calls, 64 deep |
+| Local structs/tuples holding qubits | Implemented | builder | `tests/lowering.rs` | |
+| Register broadcast for 1-qubit gates | Implemented | builder | `tests/lowering.rs` | |
+| Measurement into cbit array slots | Implemented | builder | `tests/lowering.rs` | requires `mut` |
+| Internal IR with explicit qubit/cbit ids | Implemented | `qir/` | `tests/lowering.rs` | single block, with `If` for measured conditions; other classical/control-flow ops defined but unused |
+| IR text dump (`-f qir`) | Implemented | `qir/mod.rs::to_text` | `tests/lowering.rs`, `tests/cli.rs` | no parser; format not stable |
+| IR verifier | Implemented | `qir/analysis.rs` | `tests/affine.rs`, `tests/ui` | one block, plus the blocks inside `If` |
+| Source locations in IR (line:column per op, qubit source names) | Implemented | `qir/mod.rs` (`QirBlock::locs`, `QirFunction::qubit_names`) | `tests/lowering.rs`, `tests/affine.rs` | parser `Span::start/end` still count tokens, not bytes; lowering errors report the line only |
+| QIR-Alliance (LLVM) QIR import/export | Not implemented | — | — | the `qir/` module is unrelated |
+
+## Optimizer
+
+| Feature | Status | Location | Tests | Known limitations |
+|---|---|---|---|---|
+| Adjacent inverse-gate cancellation | Implemented | `qir/optimizer.rs` | `tests/optimizer.rs` (randomized equivalence) | no commutation |
+| Dead-qubit elimination | Implemented | `qir/optimizer.rs` | `tests/optimizer.rs` | preserves measured distribution only; skipped without measurements |
+| Constant folding | Implemented (in the builder) | `qir/builder.rs` | `tests/lowering.rs` | |
+| Rotation merging, commutation, gate fusion, routing | Planned | — | — | |
+
+## Backend
+
+| Feature | Status | Location | Tests | Known limitations |
+|---|---|---|---|---|
+| OpenQASM 3 emission | Implemented | `codegen/qasm.rs` | `tests/golden.rs`, Qiskit script | single `q`/`c` registers; user names not preserved |
+| Gates `h x y z s t rx ry rz cx swap` | Implemented | codegen | `tests/golden.rs` | `sdg tdg ccx cswap u3` supported by the emitter but not producible from source |
+| Statistics and depth | Implemented | codegen | `tests/lowering.rs`, `tests/cli.rs` | |
+| Comparison with Qiskit | Implemented | `tests/stage1/` | itself | runs in CI; `script/validate_qasm.py` is a separate manual check |
+| OpenQASM 3 `if`, loops, `def`, `barrier`, `reset`, custom `gate` | Not implemented | — | — | |
+| OpenQASM 2 | Not supported | — | — | replaced by OpenQASM 3 |
+
+## Runtime and tools
+
+| Feature | Status | Location | Tests | Known limitations |
+|---|---|---|---|---|
+| Built-in simulator (`--provider local`, `--simulate`) | Implemented | `simulator.rs`, `execution/mod.rs` | `tests/execution.rs`, `tests/cli.rs` | no seed, no noise, dense 2ⁿ |
+| Qiskit ideal simulation (`--provider qiskit-sim`) | Implemented | `execution/`, `qiskit_bridge.py` | `tests/execution.rs` (when `QCLANG_PYTHON` set) | needs Python + qiskit + qiskit-qasm3-import |
+| Noisy IBM device models (`--provider ibm-fake`) | Implemented | `execution/`, `qiskit_bridge.py` | `tests/execution.rs` (when `QCLANG_PYTHON` set) | also needs qiskit-ibm-runtime + qiskit-aer |
+| Real IBM Quantum hardware (`--provider ibm`, `job`, `backends`) | Implemented (not yet run against the live service) | `execution/`, `qiskit_bridge.py` | missing-credentials path only | needs an IBM Quantum account; shares the transpile/submit code with `ibm-fake` |
+| Other hardware vendors (IonQ, Braket, Azure) | Planned | — | — | |
+| `runtime` crate | Not implemented | `runtime/` | builds in CI | placeholder; execution lives in `compiler/src/execution/` |
+| CLI: compile, check, run, test, info, capabilities, version, benchmark, repl | Implemented | `bin/qclang.rs` | `tests/cli.rs` | `repl` is single-line |
+| CLI: update | Implemented (untested) | `bin/qclang.rs` | — | needs network; not exercised by tests |
+| CI for tests | Implemented | `.github/workflows/ci.yml` | — | runs on every branch and pull request; not yet observed running on GitHub |
+| Release workflow | Implemented | `.github/workflows/release.yaml` | — | uses archived `actions-rs/toolchain` |
+| LSP, syntax highlighting, package manager | Planned | — | — | |

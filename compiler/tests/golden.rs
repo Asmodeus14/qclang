@@ -1,0 +1,151 @@
+//! Golden tests: every `.qc` program must compile to exactly its checked-in
+//! `.qasm` file.
+//!
+//! * `compiler/tests/golden/*.qc` — focused backend cases. A `.O.qc` suffix
+//!   compiles with `-O`.
+//! * `examples/*.qc` — the documented examples, compiled without `-O`.
+//!
+//! Regenerate expected files after an intentional output change with
+//! `UPDATE_GOLDEN=1 cargo test --test golden`, then review the diff.
+use qclang_compiler::Compiler;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+fn qc_files(dir: &Path) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = fs::read_dir(dir)
+        .unwrap_or_else(|e| panic!("cannot read {}: {}", dir.display(), e))
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "qc"))
+        .collect();
+    files.sort();
+    files
+}
+
+fn normalize(s: &str) -> String {
+    s.replace("\r\n", "\n")
+}
+
+fn check_dir(dir: &Path) -> usize {
+    let update = std::env::var_os("UPDATE_GOLDEN").is_some();
+    let files = qc_files(dir);
+    assert!(!files.is_empty(), "no .qc files in {}", dir.display());
+    let mut failures = Vec::new();
+
+    for path in &files {
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        let optimize = name.ends_with(".O.qc");
+        let source = fs::read_to_string(path).unwrap();
+        let qasm = match Compiler::compile_with_stats(&source, optimize) {
+            Ok(res) => res.qasm,
+            Err(e) => {
+                failures.push(format!("{}: failed to compile: {:?}", name, e));
+                continue;
+            }
+        };
+        let golden = path.with_extension("qasm");
+        if update {
+            fs::write(&golden, &qasm).unwrap();
+            continue;
+        }
+        match fs::read_to_string(&golden) {
+            Ok(expected) if normalize(&expected) == qasm => {}
+            Ok(expected) => failures.push(format!(
+                "{}: output differs from {}\n--- expected\n{}\n--- actual\n{}",
+                name,
+                golden.display(),
+                expected,
+                qasm
+            )),
+            Err(_) => failures.push(format!(
+                "{}: missing {} (run with UPDATE_GOLDEN=1)",
+                name,
+                golden.display()
+            )),
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+    files.len()
+}
+
+#[test]
+fn backend_golden_cases() {
+    check_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden"));
+}
+
+#[test]
+fn documented_examples() {
+    check_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples"));
+}
+
+#[test]
+fn golden_qasm_uses_only_declared_registers_and_stdgates() {
+    // Structural validation of every golden file, independent of the compiler.
+    const GATES: [&str; 14] = [
+        "h", "x", "y", "z", "s", "sdg", "t", "tdg", "rx", "ry", "rz", "cx", "ccx", "swap",
+    ];
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for dir in [root.join("tests/golden"), root.join("../examples")] {
+        for qc in qc_files(&dir) {
+            let qasm = normalize(&fs::read_to_string(qc.with_extension("qasm")).unwrap());
+            let mut lines = qasm
+                .lines()
+                .filter(|l| !l.starts_with("//") && !l.is_empty());
+            assert_eq!(lines.next(), Some("OPENQASM 3.0;"));
+            assert_eq!(lines.next(), Some("include \"stdgates.inc\";"));
+            let (mut nq, mut nc) = (0usize, 0usize);
+            for line in lines {
+                let line = line.trim().trim_end_matches(';');
+                if let Some(n) = line.strip_prefix("qubit[") {
+                    nq = n.trim_end_matches("] q").parse().unwrap();
+                    continue;
+                }
+                if let Some(n) = line.strip_prefix("bit[") {
+                    nc = n.trim_end_matches("] c").parse().unwrap();
+                    continue;
+                }
+                let idx = |s: &str| -> usize {
+                    s.trim()
+                        .trim_start_matches("q[")
+                        .trim_start_matches("c[")
+                        .trim_end_matches(']')
+                        .parse()
+                        .unwrap()
+                };
+                if line == "}" || line == "} else {" {
+                    continue;
+                }
+                if let Some(condition) = line.strip_prefix("if (") {
+                    let (bit, value) = condition.split_once(" == ").unwrap();
+                    assert!(idx(bit) < nc, "{}: {}", qc.display(), line);
+                    // The only comparison of a bit that Qiskit can read.
+                    assert!(value == "true) {" || value == "false) {", "{}", line);
+                    continue;
+                }
+                if let Some((c, q)) = line.split_once(" = measure ") {
+                    assert!(idx(q) < nq && idx(c) < nc, "{}: {}", qc.display(), line);
+                    continue;
+                }
+                let (head, args) = line.split_once(' ').unwrap();
+                let name = head.split('(').next().unwrap();
+                assert!(
+                    GATES.contains(&name),
+                    "{}: unknown gate in {}",
+                    qc.display(),
+                    line
+                );
+                let qs: Vec<usize> = args.split(',').map(idx).collect();
+                assert!(qs.iter().all(|q| *q < nq), "{}: {}", qc.display(), line);
+                let mut dedup = qs.clone();
+                dedup.sort();
+                dedup.dedup();
+                assert_eq!(
+                    dedup.len(),
+                    qs.len(),
+                    "{}: repeated operand in {}",
+                    qc.display(),
+                    line
+                );
+            }
+        }
+    }
+}

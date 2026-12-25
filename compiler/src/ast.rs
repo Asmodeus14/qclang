@@ -40,14 +40,16 @@ impl BitString {
     pub fn new(bits: Vec<u8>, span: Span) -> Self {
         BitString { bits, span }
     }
-    
-    pub fn to_string(&self) -> String {
-        let mut s = String::from("|");
+}
+
+impl std::fmt::Display for BitString {
+    /// Ket notation, e.g. `|010>`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("|")?;
         for bit in &self.bits {
-            s.push(if *bit == 0 { '0' } else { '1' });
+            f.write_str(if *bit == 0 { "0" } else { "1" })?;
         }
-        s.push('>');
-        s
+        f.write_str(">")
     }
 }
 
@@ -61,9 +63,14 @@ pub struct Span {
 
 impl Span {
     pub fn new(line: usize, column: usize, start: usize, end: usize) -> Self {
-        Self { line, column, start, end }
+        Self {
+            line,
+            column,
+            start,
+            end,
+        }
     }
-    
+
     pub fn merge(&self, other: &Span) -> Span {
         Span {
             line: self.line,
@@ -108,17 +115,17 @@ pub enum Expr {
     LiteralBool(bool, Span),
     LiteralString(String, Span),
     LiteralQubit(BitString, Span),
-    
+
     Variable(String, Span),
     BinaryOp(Box<Expr>, BinaryOp, Box<Expr>, Span),
     UnaryOp(UnaryOp, Box<Expr>, Span),
     Call(String, Vec<Expr>, Span),
     Index(Box<Expr>, Box<Expr>, Span),
     MemberAccess(Box<Expr>, String, Span),
-    
+
     Measure(Box<Expr>, Span),
     GateApply(Box<Gate>, Vec<Expr>, Span),
-    
+
     Tuple(Vec<Expr>, Span),
     StructLiteral(String, Vec<(String, Expr)>, Span),
 }
@@ -126,9 +133,19 @@ pub enum Expr {
 // ADD Hash and Eq derives to BinaryOp
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum BinaryOp {
-    Add, Sub, Mul, Div,
-    Eq, Neq, Lt, Gt, Le, Ge,
-    And, Or, Xor,
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Eq,
+    Neq,
+    Lt,
+    Gt,
+    Le,
+    Ge,
+    And,
+    Or,
+    Xor,
     Assign,
     AddAssign,
     SubAssign,
@@ -138,10 +155,14 @@ pub enum BinaryOp {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum UnaryOp {
-    Neg, Not,
-    PreIncrement, PostIncrement,
-    PreDecrement, PostDecrement,
-    Increment, Decrement,
+    Neg,
+    Not,
+    PreIncrement,
+    PostIncrement,
+    PreDecrement,
+    PostDecrement,
+    Increment,
+    Decrement,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -152,15 +173,29 @@ pub enum Stmt {
     Block(Vec<Stmt>, Span),
     If(Expr, Box<Stmt>, Option<Box<Stmt>>, Span),
     While(Expr, Box<Stmt>, Span),
-    ForRange(String, Box<Expr>, Box<Expr>, Option<Box<Expr>>, Box<Stmt>, Span),
+    ForRange(
+        String,
+        Box<Expr>,
+        Box<Expr>,
+        Option<Box<Expr>>,
+        Box<Stmt>,
+        Span,
+    ),
     Return(Option<Expr>, Span),
-    
+
     Break(Span),
     Continue(Span),
-    
+
     QIf(Box<Expr>, Box<Stmt>, Option<Box<Stmt>>, Span),
-    QForRange(String, Box<Expr>, Box<Expr>, Option<Box<Expr>>, Box<Stmt>, Span),
-    
+    QForRange(
+        String,
+        Box<Expr>,
+        Box<Expr>,
+        Option<Box<Expr>>,
+        Box<Stmt>,
+        Span,
+    ),
+
     TypeAlias(TypeAlias, Span),
     StructDef(StructDef, Span),
 }
@@ -236,8 +271,15 @@ impl Stmt {
 impl Gate {
     pub fn arity(&self) -> usize {
         match self {
-            Gate::H | Gate::X | Gate::Y | Gate::Z | Gate::RX(_) | 
-            Gate::RY(_) | Gate::RZ(_) | Gate::T | Gate::S => 1,
+            Gate::H
+            | Gate::X
+            | Gate::Y
+            | Gate::Z
+            | Gate::RX(_)
+            | Gate::RY(_)
+            | Gate::RZ(_)
+            | Gate::T
+            | Gate::S => 1,
             Gate::CNOT | Gate::SWAP => 2,
         }
     }

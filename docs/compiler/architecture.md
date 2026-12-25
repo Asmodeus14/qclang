@@ -1,0 +1,64 @@
+# Compiler architecture
+
+![Compilation pipeline](../assets/compiler-pipeline.svg)
+
+## Repository layout
+
+```
+compiler/                     crate `qclang_compiler` (library + `qclang` binary)
+  build.rs                    embeds the git commit hash (GIT_HASH)
+  src/lib.rs                  Compiler::compile_with_stats: the pipeline driver
+  src/lexer.rs                logos tokenizer, `lex()` returns tokens + errors
+  src/parser.rs               recursive-descent parser with error recovery
+  src/ast.rs                  AST types
+  src/semantics/
+    analyzer.rs               types, scopes, returns, call/gate checking
+    ownership_checker.rs      affine ownership rules on the AST
+    symbols.rs                SymbolTable, TypeRegistry
+    errors.rs                 SemanticError (line:column + hint)
+  src/qir/                    QCLang internal IR (not QIR-Alliance QIR)
+    types.rs, operations.rs   ids, values, QirOp, QirGate
+    mod.rs                    QirModule/QirFunction/QirBlock, text printer
+    builder.rs                AST -> IR: compile-time evaluation, unrolling
+    analysis.rs               IR verifier (structure + qubit linearity)
+    optimizer.rs              gate cancellation, dead-qubit elimination
+  src/codegen/qasm.rs         IR -> OpenQASM 3, statistics, depth
+  src/simulator.rs            dense statevector simulator (the `local` provider)
+  src/execution/              execution providers: local, qiskit-sim, ibm-fake, ibm
+    qiskit_bridge.py          embedded Python bridge to Qiskit / IBM Quantum
+  src/error.rs                CompilerError (currently unused by the pipeline)
+  src/bin/qclang.rs           CLI (clap)
+  tests/                      integration tests (see development/testing.md)
+runtime/                      placeholder crate, no functionality
+examples/                     documented examples + golden .qasm files
+tests/                        original sample programs (`qclang test tests`)
+script/                       docs generators, QASM validator, legacy build script
+```
+
+## Design in one paragraph
+
+QCLang is a *front-end-heavy* compiler. The type system (including affine ownership) is checked on the AST, where diagnostics can point at source. The IR builder then **interprets** all classical code in `main` at compile time and records only quantum operations, producing a single block of explicit qubit/cbit allocations, gates, measurements and `if`s on a measured bit. Because that block is concrete, the verifier can check linearity exactly, the optimizer can reason with simple local rules, and the emitter is a near-direct translation to OpenQASM 3. Any other run-time control of quantum operations, such as a loop that ends when a measurement gives 1, is rejected rather than approximated.
+
+## Driver
+
+`Compiler::compile_with_stats(source, optimize) -> Result<CompilationResult, Vec<String>>`
+
+* Stops at the first phase that reports errors and returns all of that phase's diagnostics.
+* `CompilationResult` holds `qasm`, `stats` (qubits, cbits, gates, measurements, depth), the final `ir`, and `warnings`.
+* The library itself prints nothing. The CLI prints diagnostics and warnings.
+
+## Key invariants
+
+| After | Invariant |
+|---|---|
+| Lexing | Every byte of the source is a token, whitespace/comment, or a reported error |
+| Semantic analysis | Every expression has a type; every name resolves |
+| Ownership check | No *statically resolvable* affine violation |
+| IR builder | One block per function; every gate operand is a `QirValue::Qubit`; no classical ops remain |
+| IR verifier | Every qubit is allocated before use, never used after measurement, never repeated within a gate |
+| Optimizer | Verifier invariants still hold (re-checked); see [Optimization](optimization.md) for the semantic guarantees |
+| Emitter | Output uses only `stdgates.inc` gates and declared, in-range registers |
+
+## Dependencies
+
+`logos` (lexer), `clap` (CLI), `colored` and `indicatif` (terminal output), `serde`/`serde_json` (`-f json`), `chrono` (build timestamp), `self_update` (`qclang update`), `num-complex` and `rand` (simulator). `lazy_static` and `regex` are declared in `Cargo.toml` but currently unused.

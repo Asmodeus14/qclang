@@ -13,6 +13,25 @@ pub struct BlockId(pub usize);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TempId(pub usize);
 
+/// A position in the QCLang source (1-based line and column).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SourceLoc {
+    pub line: usize,
+    pub column: usize,
+}
+
+impl SourceLoc {
+    pub fn new(line: usize, column: usize) -> Self {
+        Self { line, column }
+    }
+}
+
+impl fmt::Display for SourceLoc {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}:{}", self.line, self.column)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum QirValue {
     Qubit(QubitId),
@@ -65,7 +84,7 @@ impl QubitId {
     pub fn new(id: usize) -> Self {
         Self(id)
     }
-    
+
     pub fn id(&self) -> usize {
         self.0
     }
@@ -75,7 +94,7 @@ impl CbitId {
     pub fn new(id: usize) -> Self {
         Self(id)
     }
-    
+
     pub fn id(&self) -> usize {
         self.0
     }
@@ -85,7 +104,7 @@ impl BlockId {
     pub fn new(id: usize) -> Self {
         Self(id)
     }
-    
+
     pub fn id(&self) -> usize {
         self.0
     }
@@ -95,7 +114,7 @@ impl TempId {
     pub fn new(id: usize) -> Self {
         Self(id)
     }
-    
+
     pub fn id(&self) -> usize {
         self.0
     }
@@ -135,18 +154,17 @@ impl QirType {
             _ => false,
         }
     }
-    
+
     pub fn is_classical(&self) -> bool {
         match self {
-            QirType::Cbit | QirType::Int | QirType::Float | 
-            QirType::Bool | QirType::String => true,
+            QirType::Cbit | QirType::Int | QirType::Float | QirType::Bool | QirType::String => true,
             QirType::Tuple(types) => types.iter().all(|t| t.is_classical()),
             QirType::Array(elem_type, _) => elem_type.is_classical(),
             QirType::Struct(_, field_types) => field_types.iter().all(|t| t.is_classical()),
             _ => false,
         }
     }
-    
+
     pub fn size(&self) -> usize {
         match self {
             QirType::Qubit => 1,
