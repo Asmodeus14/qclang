@@ -1,0 +1,2 @@
+Checked buggy.qc
+    Finished 1 file in 0.00s

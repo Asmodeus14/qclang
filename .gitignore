@@ -12,3 +12,6 @@ test_report.json
 
 # Python
 __pycache__/
+
+# Made by benchmarks/stage3/reproduce.py
+/benchmarks/stage3/.reproduce/

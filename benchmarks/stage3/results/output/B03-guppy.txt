@@ -1,0 +1,9 @@
+def test_solutions_become_rare() -> None:
+        counts = main.emulator(8).with_shots(10000).run().register_counts()["c"]
+        for i in range(16):
+            expected = 61 if i in (5, 12, 13, 14, 15) else 881
+>           assert abs(counts[f"{i:04b}"] - expected) < 150
+E           assert 371 < 150
+E            +  where 371 = abs((510 - 881))
+
+buggy.py:82: AssertionError

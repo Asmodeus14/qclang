@@ -1,0 +1,11 @@
+def test_bits_always_differ() -> None:
+        counts = main.emulator(2).with_shots(1000).run().register_counts()["c"]
+>       assert set(counts) == {"01", "10"}
+E       AssertionError: assert {'00', '01', '10', '11'} == {'01', '10'}
+E         
+E         Extra items in the left set:
+E         '11'
+E         '00'
+E         Use -v to get more diff
+
+buggy.py:25: AssertionError

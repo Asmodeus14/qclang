@@ -1,0 +1,155 @@
+error[ownership]: qubit q[3] (q3) is used by gate CNOT after it was measured
+  --> buggy.qc:20:9
+   |
+11 |         c[i] = measure(q[i]);   // bug: this collapses the state
+   |                ------------- measured here
+...
+20 |         CNOT(q[i], q[i + 1]);
+   |         ^^^^^^^^^^^^^^^^^^^^
+   |
+   = hint: measurement consumes the qubit. Do this before measuring, or use a new qubit
+
+error[ownership]: qubit q[4] (q4) is used by gate CNOT after it was measured
+  --> buggy.qc:20:9
+   |
+11 |         c[i] = measure(q[i]);   // bug: this collapses the state
+   |                ------------- measured here
+...
+20 |         CNOT(q[i], q[i + 1]);
+   |         ^^^^^^^^^^^^^^^^^^^^
+   |
+   = hint: measurement consumes the qubit. Do this before measuring, or use a new qubit
+
+error[ownership]: qubit q[2] (q2) is used by gate CNOT after it was measured
+  --> buggy.qc:20:9
+   |
+11 |         c[i] = measure(q[i]);   // bug: this collapses the state
+   |                ------------- measured here
+...
+20 |         CNOT(q[i], q[i + 1]);
+   |         ^^^^^^^^^^^^^^^^^^^^
+   |
+   = hint: measurement consumes the qubit. Do this before measuring, or use a new qubit
+
+error[ownership]: qubit q[3] (q3) is used by gate CNOT after it was measured
+  --> buggy.qc:20:9
+   |
+11 |         c[i] = measure(q[i]);   // bug: this collapses the state
+   |                ------------- measured here
+...
+20 |         CNOT(q[i], q[i + 1]);
+   |         ^^^^^^^^^^^^^^^^^^^^
+   |
+   = hint: measurement consumes the qubit. Do this before measuring, or use a new qubit
+
+error[ownership]: qubit q[1] (q1) is used by gate CNOT after it was measured
+  --> buggy.qc:20:9
+   |
+11 |         c[i] = measure(q[i]);   // bug: this collapses the state
+   |                ------------- measured here
+...
+20 |         CNOT(q[i], q[i + 1]);
+   |         ^^^^^^^^^^^^^^^^^^^^
+   |
+   = hint: measurement consumes the qubit. Do this before measuring, or use a new qubit
+
+error[ownership]: qubit q[2] (q2) is used by gate CNOT after it was measured
+  --> buggy.qc:20:9
+   |
+11 |         c[i] = measure(q[i]);   // bug: this collapses the state
+   |                ------------- measured here
+...
+20 |         CNOT(q[i], q[i + 1]);
+   |         ^^^^^^^^^^^^^^^^^^^^
+   |
+   = hint: measurement consumes the qubit. Do this before measuring, or use a new qubit
+
+error[ownership]: qubit q[0] (q0) is used by gate CNOT after it was measured
+  --> buggy.qc:20:9
+   |
+11 |         c[i] = measure(q[i]);   // bug: this collapses the state
+   |                ------------- measured here
+...
+20 |         CNOT(q[i], q[i + 1]);
+   |         ^^^^^^^^^^^^^^^^^^^^
+   |
+   = hint: measurement consumes the qubit. Do this before measuring, or use a new qubit
+
+error[ownership]: qubit q[1] (q1) is used by gate CNOT after it was measured
+  --> buggy.qc:20:9
+   |
+11 |         c[i] = measure(q[i]);   // bug: this collapses the state
+   |                ------------- measured here
+...
+20 |         CNOT(q[i], q[i + 1]);
+   |         ^^^^^^^^^^^^^^^^^^^^
+   |
+   = hint: measurement consumes the qubit. Do this before measuring, or use a new qubit
+
+error[ownership]: qubit q[0] (q0) is used by gate H after it was measured
+  --> buggy.qc:22:5
+   |
+11 |         c[i] = measure(q[i]);   // bug: this collapses the state
+   |                ------------- measured here
+...
+22 |     H(q[0]);
+   |     ^^^^^^^
+   |
+   = hint: measurement consumes the qubit. Do this before measuring, or use a new qubit
+
+error[ownership]: qubit q[0] (q0) is measured more than once
+  --> buggy.qc:25:16
+   |
+11 |         c[i] = measure(q[i]);   // bug: this collapses the state
+   |                ------------- first measured here
+...
+25 |         c[i] = measure(q[i]);
+   |                ^^^^^^^^^^^^^
+   |
+   = hint: measurement consumes a qubit; use the first result again instead
+
+error[ownership]: qubit q[1] (q1) is measured more than once
+  --> buggy.qc:25:16
+   |
+11 |         c[i] = measure(q[i]);   // bug: this collapses the state
+   |                ------------- first measured here
+...
+25 |         c[i] = measure(q[i]);
+   |                ^^^^^^^^^^^^^
+   |
+   = hint: measurement consumes a qubit; use the first result again instead
+
+error[ownership]: qubit q[2] (q2) is measured more than once
+  --> buggy.qc:25:16
+   |
+11 |         c[i] = measure(q[i]);   // bug: this collapses the state
+   |                ------------- first measured here
+...
+25 |         c[i] = measure(q[i]);
+   |                ^^^^^^^^^^^^^
+   |
+   = hint: measurement consumes a qubit; use the first result again instead
+
+error[ownership]: qubit q[3] (q3) is measured more than once
+  --> buggy.qc:25:16
+   |
+11 |         c[i] = measure(q[i]);   // bug: this collapses the state
+   |                ------------- first measured here
+...
+25 |         c[i] = measure(q[i]);
+   |                ^^^^^^^^^^^^^
+   |
+   = hint: measurement consumes a qubit; use the first result again instead
+
+error[ownership]: qubit q[4] (q4) is measured more than once
+  --> buggy.qc:25:16
+   |
+11 |         c[i] = measure(q[i]);   // bug: this collapses the state
+   |                ------------- first measured here
+...
+25 |         c[i] = measure(q[i]);
+   |                ^^^^^^^^^^^^^
+   |
+   = hint: measurement consumes a qubit; use the first result again instead
+
+error: could not compile `buggy.qc` due to 14 errors

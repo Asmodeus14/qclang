@@ -1,0 +1,11 @@
+def test_any_message_arrives() -> None:
+>       assert send_half.emulator(4).with_shots(100).run().register_counts()["c"] == {"00": 100}
+E       AssertionError: assert Counter({'10': 54, '00': 46}) == {'00': 100}
+E         
+E         Differing items:
+E         {'00': 46} != {'00': 100}
+E         Left contains 1 more item:
+E         {'10': 54}
+E         Use -v to get more diff
+
+buggy.py:44: AssertionError

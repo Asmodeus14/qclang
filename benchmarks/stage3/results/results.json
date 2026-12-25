@@ -1,0 +1,1202 @@
+{
+ "versions": {
+  "qclang": "qclang 0.2.2",
+  "guppylang": "1.3.0",
+  "selene-sim": "0.3.8",
+  "pytest": "9.2.0",
+  "qdk": "1.35.0"
+ },
+ "repeat": 10,
+ "bugs": {
+  "B01": {
+   "qclang": {
+    "caught": "missed",
+    "test_lines": 0,
+    "fixed": {
+     "stage": null,
+     "message": "Checked fixed.qc\n    Finished 1 file in 0.00s",
+     "tests": {}
+    },
+    "buggy": {
+     "stage": null,
+     "message": "Checked buggy.qc\n    Finished 1 file in 0.00s",
+     "tests": {}
+    }
+   },
+   "guppy": {
+    "caught": "compile time, no test",
+    "test_lines": 0,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {}
+    },
+    "buggy": {
+     "stage": "compile",
+     "message": "Error: Drop violation (at buggy.py:9:4)\n  | \n7 | @guppy\n8 | def apply_hadamard() -> None:\n9 |     q = qubit()\n  |     ^ Variable `q` with non-droppable type `qubit` is leaked\n\nHelp: Make sure that `q` is consumed or returned to avoid the leak\n\nGuppy compilation failed due to 1 previous error",
+     "tests": {}
+    }
+   },
+   "qsharp": {
+    "caught": "run time, no test",
+    "test_lines": 0,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {}
+    },
+    "buggy": {
+     "stage": "run",
+     "message": "Error: Qubit0 released while not in |0⟩ state\nCall stack:\n    at QIR.Runtime.__quantum__rt__qubit_release in qsharp-library-source:core/qir.qs:13:5\n    at ApplyHadamard in line_0:4:5\n    at Main in line_0:10:5\nQdk.Qsc.Eval.ReleasedQubitNotZero\n\n  x runtime error\n  `-> Qubit0 released while not in |0⟩ state\n   ,-[line_0:4:5]\n 3 | operation ApplyHadamard() : Unit {\n 4 |     use q = Qubit();\n   :     ^^^^^^^^|^^^^^^^\n   :             `-- Qubit0\n 5 |     H(q);\n   `----\n  help: qubits should be returned to the |0⟩ state before being released to\n        satisfy the assumption that allocated qubits start in the |0⟩ state",
+     "tests": {}
+    }
+   }
+  },
+  "B02": {
+   "qclang": {
+    "caught": "compile time, no test",
+    "test_lines": 0,
+    "fixed": {
+     "stage": null,
+     "message": "Checked fixed.qc\n    Finished 1 file in 0.00s",
+     "tests": {}
+    },
+    "buggy": {
+     "stage": "compile",
+     "message": "error[ownership]: use of moved quantum value 'remainder'\n  --> buggy.qc:30:45\n   |\n30 |     let left: qreg[2] = subtract(remainder, remainder, control);   // bug: same register twice\n   |                                             ^^^^^^^^^\n   |                                  --------- moved here\n   |\n   = hint: quantum values cannot be copied (no-cloning); use the new binding instead\n\nerror: could not compile `buggy.qc` due to 1 error",
+     "tests": {}
+    }
+   },
+   "guppy": {
+    "caught": "compile time, no test",
+    "test_lines": 0,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {}
+    },
+    "buggy": {
+     "stage": "compile",
+     "message": "Error: Copy violation (at buggy.py:24:24)\n   | \n22 |     x(divisor[1])\n23 |     x(control)\n24 |     subtract(remainder, remainder, control)  # bug: same register twice\n   |                         ^^^^^^^^^ Variable `remainder` with non-copyable type `array[qubit,\n   |                                   2]` cannot be borrowed ...\n\nNote:\n   | \n23 |     x(control)\n24 |     subtract(remainder, remainder, control)  # bug: same register twice\n   |              --------- Variable `remainder` already borrowed here\n\nGuppy compilation failed due to 1 previous error",
+     "tests": {}
+    }
+   },
+   "qsharp": {
+    "caught": "run time, no test",
+    "test_lines": 0,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {}
+    },
+    "buggy": {
+     "stage": "run",
+     "message": "Error: qubits in invocation are not unique\nCall stack:\n    at QIR.Intrinsic.__quantum__qis__ccx__body in qsharp-library-source:QIR/Intrinsic.qs:8:1\n    at Std.Intrinsic.CCNOT in qsharp-library-source:Std/Intrinsic.qs:76:9\n    at Subtract in line_0:6:9\n    at Main in line_0:16:5\nQdk.Qsc.Eval.QubitUniqueness\n\n  x runtime error\n  `-> qubits in invocation are not unique\n    ,-[qsharp-library-source:Std/Intrinsic.qs:76:34]\n 75 |     body ... {\n 76 |         __quantum__qis__ccx__body(control1, control2, target);\n    :                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n 77 |     }\n    `----",
+     "tests": {}
+    }
+   }
+  },
+  "B03": {
+   "qclang": {
+    "caught": "compile time, promise",
+    "test_lines": 3,
+    "fixed": {
+     "stage": null,
+     "message": "Checked fixed.qc\n    Finished 1 file in 0.01s, 1 promise kept",
+     "tests": {}
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "error[promise]: 'search' does not do what it promises\n  --> buggy.qc:58:5\n   |\n58 |     expect 0000: 8.81%, 0001: 8.81%, 0010: 8.81%, 0011: 8.81%, 0100: 8.81%, 0101: 0.61%,\n   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   |\n   = expected: 0000: 8.81%, 0001: 8.81%, 0010: 8.81%, 0011: 8.81%, 0100: 8.81%, 0101: 0.61%, 0110: 8.81%, 0111: 8.81%, and 8 more\n   = actual:   0000: 5.0781%, 0001: 5.0781%, 0010: 3.5156%, 0011: 3.5156%, 0100: 9.3750%, 0101: 9.3750%, 0110: 3.5156%, 0111: 3.5156%, and 8 more\n   = hint:     look for a missing, extra or swapped gate in the function, or correct the promise\n\nerror: could not compile `buggy.qc` due to 1 error",
+     "tests": {}
+    }
+   },
+   "guppy": {
+    "caught": "run time, test",
+    "test_lines": 5,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {
+      "test_solutions_become_rare": [
+       10,
+       10
+      ]
+     }
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "def test_solutions_become_rare() -> None:\n        counts = main.emulator(8).with_shots(10000).run().register_counts()[\"c\"]\n        for i in range(16):\n            expected = 61 if i in (5, 12, 13, 14, 15) else 881\n>           assert abs(counts[f\"{i:04b}\"] - expected) < 150\nE           assert 371 < 150\nE            +  where 371 = abs((510 - 881))\n\nbuggy.py:82: AssertionError",
+     "tests": {
+      "test_solutions_become_rare": [
+       0,
+       10
+      ]
+     }
+    }
+   },
+   "qsharp": {
+    "caught": "run time, test",
+    "test_lines": 8,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {
+      "SolutionsBecomeRare": [
+       10,
+       10
+      ]
+     }
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "Error: program failed: wrong probabilities\nCall stack:\n    at Std.Diagnostics.Fact in qsharp-library-source:Std/Diagnostics.qs:171:9\n    at SolutionsBecomeRare in line_0:62:5\nQdk.Qsc.Eval.UserFail\n\n  x runtime error\n  `-> program failed: wrong probabilities\n     ,-[qsharp-library-source:Std/Diagnostics.qs:171:9]\n 170 |     if (not actual) {\n 171 |         fail message;\n     :         ^^^^^^|^^^^^\n     :               `-- explicit fail\n 172 |     }\n     `----",
+     "tests": {
+      "SolutionsBecomeRare": [
+       0,
+       10
+      ]
+     }
+    }
+   }
+  },
+  "B04": {
+   "qclang": {
+    "caught": "compile time, no test",
+    "test_lines": 0,
+    "fixed": {
+     "stage": null,
+     "message": "Checked fixed.qc\n    Finished 1 file in 0.00s",
+     "tests": {}
+    },
+    "buggy": {
+     "stage": "compile",
+     "message": "error[ownership]: qubit 'msg' used after measurement\n  --> buggy.qc:10:10\n   |\n 5 |     let sent: cbit = measure(msg);   // bug: to compare it with the result later\n   |                              --- measured here\n...\n10 |     CNOT(msg, alice);\n   |          ^^^\n   |\n   = hint: measurement consumes the qubit. Do this before measuring, or use a new qubit\n\nerror[ownership]: qubit 'msg' used after measurement\n  --> buggy.qc:11:7\n   |\n 5 |     let sent: cbit = measure(msg);   // bug: to compare it with the result later\n   |                              --- measured here\n...\n11 |     H(msg);\n   |       ^^^\n   |\n   = hint: measurement consumes the qubit. Do this before measuring, or use a new qubit\n\nerror[ownership]: qubit 'msg' is measured twice\n  --> buggy.qc:12:28\n   |\n 5 |     let sent: cbit = measure(msg);   // bug: to compare it with the result later\n   |                              --- first measured here\n...\n12 |     let m1: cbit = measure(msg);\n   |                            ^^^\n   |\n   = hint: measurement consumes a qubit; use the first result again instead\n\nerror: could not compile `buggy.qc` due to 3 errors",
+     "tests": {}
+    }
+   },
+   "guppy": {
+    "caught": "compile time, no test",
+    "test_lines": 0,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {}
+    },
+    "buggy": {
+     "stage": "compile",
+     "message": "Error: Copy violation (at buggy.py:14:7)\n   | \n12 |     h(alice)\n13 |     cx(alice, bob)\n14 |     cx(msg, alice)\n   |        ^^^ Variable `msg` with non-copyable type `qubit` cannot be\n   |            borrowed ...\n\nNote:\n   | \n 9 | def teleport(msg: qubit @ owned, bob: qubit) -> None:\n10 |     sent = measure(msg)  # bug: to compare it with the result later\n   |                    --- Variable `msg` already consumed here\n\nGuppy compilation failed due to 1 previous error",
+     "tests": {}
+    }
+   },
+   "qsharp": {
+    "caught": "run time, test",
+    "test_lines": 12,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {
+      "AnyMessageArrives": [
+       10,
+       10
+      ]
+     }
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "Error: program failed: the message changed\nCall stack:\n    at Std.Diagnostics.Fact in qsharp-library-source:Std/Diagnostics.qs:171:9\n    at AnyMessageArrives in line_0:38:9\nQdk.Qsc.Eval.UserFail\n\n  x runtime error\n  `-> program failed: the message changed\n     ,-[qsharp-library-source:Std/Diagnostics.qs:171:9]\n 170 |     if (not actual) {\n 171 |         fail message;\n     :         ^^^^^^|^^^^^\n     :               `-- explicit fail\n 172 |     }\n     `----",
+     "tests": {
+      "AnyMessageArrives": [
+       0,
+       10
+      ]
+     }
+    }
+   }
+  },
+  "B05": {
+   "qclang": {
+    "caught": "compile time, promise",
+    "test_lines": 1,
+    "fixed": {
+     "stage": null,
+     "message": "Checked fixed.qc\n    Finished 1 file in 0.00s, 1 promise kept",
+     "tests": {}
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "error[promise]: 'teleport' does not do what it promises\n --> buggy.qc:5:5\n  |\n5 |     given any expect same as input\n  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  |\n  = given:    |0> + |1>\n  = expected: |0> + |1>\n  = actual:   |0> (50%) or |1> (50%)\n  = hint:     the percentages are right, but the qubits end in a random mix of states. Look for a missing correction after a measurement, or for a helper qubit that is still entangled with them\n\nerror: could not compile `buggy.qc` due to 1 error",
+     "tests": {}
+    }
+   },
+   "guppy": {
+    "caught": "run time, test",
+    "test_lines": 11,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {
+      "test_any_message_arrives": [
+       10,
+       10
+      ]
+     }
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "def test_any_message_arrives() -> None:\n>       assert send_half.emulator(4).with_shots(100).run().register_counts()[\"c\"] == {\"00\": 100}\nE       AssertionError: assert Counter({'10': 54, '00': 46}) == {'00': 100}\nE         \nE         Differing items:\nE         {'00': 46} != {'00': 100}\nE         Left contains 1 more item:\nE         {'10': 54}\nE         Use -v to get more diff\n\nbuggy.py:44: AssertionError",
+     "tests": {
+      "test_any_message_arrives": [
+       0,
+       10
+      ]
+     }
+    }
+   },
+   "qsharp": {
+    "caught": "run time, test",
+    "test_lines": 12,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {
+      "AnyMessageArrives": [
+       10,
+       10
+      ]
+     }
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "Error: program failed: the message changed\nCall stack:\n    at Std.Diagnostics.Fact in qsharp-library-source:Std/Diagnostics.qs:171:9\n    at AnyMessageArrives in line_0:39:9\nQdk.Qsc.Eval.UserFail\n\n  x runtime error\n  `-> program failed: the message changed\n     ,-[qsharp-library-source:Std/Diagnostics.qs:171:9]\n 170 |     if (not actual) {\n 171 |         fail message;\n     :         ^^^^^^|^^^^^\n     :               `-- explicit fail\n 172 |     }\n     `----",
+     "tests": {
+      "AnyMessageArrives": [
+       0,
+       10
+      ]
+     }
+    }
+   }
+  },
+  "B06": {
+   "qclang": {
+    "caught": "compile time, promise",
+    "test_lines": 1,
+    "fixed": {
+     "stage": null,
+     "message": "Checked fixed.qc\n    Finished 1 file in 0.00s, 1 promise kept",
+     "tests": {}
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "error[promise]: 'make_pair' does not do what it promises\n --> buggy.qc:5:5\n  |\n5 |     given 00 expect 01: 50%, 10: 50%\n  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  |\n  = given:    00\n  = expected: 01: 50%, 10: 50%\n  = actual:   00: 25%, 01: 25%, 10: 25%, 11: 25%\n  = hint:     look for a missing, extra or swapped gate in the function, or correct the promise\n\nerror: could not compile `buggy.qc` due to 1 error",
+     "tests": {}
+    }
+   },
+   "guppy": {
+    "caught": "run time, test",
+    "test_lines": 4,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {
+      "test_bits_always_differ": [
+       10,
+       10
+      ]
+     }
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "def test_bits_always_differ() -> None:\n        counts = main.emulator(2).with_shots(1000).run().register_counts()[\"c\"]\n>       assert set(counts) == {\"01\", \"10\"}\nE       AssertionError: assert {'00', '01', '10', '11'} == {'01', '10'}\nE         \nE         Extra items in the left set:\nE         '11'\nE         '00'\nE         Use -v to get more diff\n\nbuggy.py:25: AssertionError",
+     "tests": {
+      "test_bits_always_differ": [
+       0,
+       10
+      ]
+     }
+    }
+   },
+   "qsharp": {
+    "caught": "run time, test",
+    "test_lines": 8,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {
+      "BitsAlwaysDiffer": [
+       10,
+       10
+      ]
+     }
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "Error: program failed: not |01> + |10>\nCall stack:\n    at Std.Diagnostics.Fact in qsharp-library-source:Std/Diagnostics.qs:171:9\n    at BitsAlwaysDiffer in line_0:23:5\nQdk.Qsc.Eval.UserFail\n\n  x runtime error\n  `-> program failed: not |01> + |10>\n     ,-[qsharp-library-source:Std/Diagnostics.qs:171:9]\n 170 |     if (not actual) {\n 171 |         fail message;\n     :         ^^^^^^|^^^^^\n     :               `-- explicit fail\n 172 |     }\n     `----",
+     "tests": {
+      "BitsAlwaysDiffer": [
+       0,
+       10
+      ]
+     }
+    }
+   }
+  },
+  "B07": {
+   "qclang": {
+    "caught": "compile time, promise",
+    "test_lines": 1,
+    "fixed": {
+     "stage": null,
+     "message": "Checked fixed.qc\n    Finished 1 file in 0.00s, 1 promise kept",
+     "tests": {}
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "error[promise]: 'make_ghz' does not do what it promises\n --> buggy.qc:5:5\n  |\n5 |     given 000 expect 000: 50%, 111: 50%\n  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  |\n  = given:    000\n  = expected: 000: 50%, 111: 50%\n  = actual:   000: 50%, 110: 50%\n  = hint:     look for a missing, extra or swapped gate in the function, or correct the promise\n\nerror: could not compile `buggy.qc` due to 1 error",
+     "tests": {}
+    }
+   },
+   "guppy": {
+    "caught": "run time, test",
+    "test_lines": 4,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {
+      "test_all_bits_agree": [
+       10,
+       10
+      ]
+     }
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "def test_all_bits_agree() -> None:\n        counts = main.emulator(3).with_shots(1000).run().register_counts()[\"c\"]\n>       assert set(counts) == {\"000\", \"111\"}\nE       AssertionError: assert {'000', '110'} == {'000', '111'}\nE         \nE         Extra items in the left set:\nE         '110'\nE         Extra items in the right set:\nE         '111'\nE         Use -v to get more diff\n\nbuggy.py:26: AssertionError",
+     "tests": {
+      "test_all_bits_agree": [
+       0,
+       10
+      ]
+     }
+    }
+   },
+   "qsharp": {
+    "caught": "run time, test",
+    "test_lines": 8,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {
+      "AllBitsAgree": [
+       10,
+       10
+      ]
+     }
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "Error: program failed: not a GHZ state\nCall stack:\n    at Std.Diagnostics.Fact in qsharp-library-source:Std/Diagnostics.qs:171:9\n    at AllBitsAgree in line_0:24:5\nQdk.Qsc.Eval.UserFail\n\n  x runtime error\n  `-> program failed: not a GHZ state\n     ,-[qsharp-library-source:Std/Diagnostics.qs:171:9]\n 170 |     if (not actual) {\n 171 |         fail message;\n     :         ^^^^^^|^^^^^\n     :               `-- explicit fail\n 172 |     }\n     `----",
+     "tests": {
+      "AllBitsAgree": [
+       0,
+       10
+      ]
+     }
+    }
+   }
+  },
+  "B08": {
+   "qclang": {
+    "caught": "compile time, promise",
+    "test_lines": 1,
+    "fixed": {
+     "stage": null,
+     "message": "Checked fixed.qc\n    Finished 1 file in 0.00s, 1 promise kept",
+     "tests": {}
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "error[promise]: 'turn' does not do what it promises\n --> buggy.qc:5:5\n  |\n5 |     given 0 expect 1: 100%\n  |     ^^^^^^^^^^^^^^^^^^^^^^\n  |\n  = given:    0\n  = expected: 1: 100%\n  = actual:   0: 50%, 1: 50%\n  = hint:     look for a missing, extra or swapped gate in the function, or correct the promise\n\nerror: could not compile `buggy.qc` due to 1 error",
+     "tests": {}
+    }
+   },
+   "guppy": {
+    "caught": "run time, test",
+    "test_lines": 2,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {
+      "test_always_one": [
+       10,
+       10
+      ]
+     }
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "def test_always_one() -> None:\n>       assert main.emulator(1).with_shots(100).run().register_counts()[\"c\"] == {\"1\": 100}\nE       AssertionError: assert Counter({'0': 52, '1': 48}) == {'1': 100}\nE         \nE         Differing items:\nE         {'1': 48} != {'1': 100}\nE         Left contains 1 more item:\nE         {'0': 52}\nE         Use -v to get more diff\n\nbuggy.py:24: AssertionError",
+     "tests": {
+      "test_always_one": [
+       0,
+       10
+      ]
+     }
+    }
+   },
+   "qsharp": {
+    "caught": "run time, test",
+    "test_lines": 7,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {
+      "AlwaysOne": [
+       10,
+       10
+      ]
+     }
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "Error: program failed: measured Zero\nCall stack:\n    at Std.Diagnostics.Fact in qsharp-library-source:Std/Diagnostics.qs:171:9\n    at AlwaysOne in line_0:22:9\nQdk.Qsc.Eval.UserFail\n\n  x runtime error\n  `-> program failed: measured Zero\n     ,-[qsharp-library-source:Std/Diagnostics.qs:171:9]\n 170 |     if (not actual) {\n 171 |         fail message;\n     :         ^^^^^^|^^^^^\n     :               `-- explicit fail\n 172 |     }\n     `----",
+     "tests": {
+      "AlwaysOne": [
+       0,
+       10
+      ]
+     }
+    }
+   }
+  },
+  "B09": {
+   "qclang": {
+    "caught": "compile time, promise",
+    "test_lines": 6,
+    "fixed": {
+     "stage": null,
+     "message": "Checked fixed.qc\n    Finished 1 file in 0.00s, 1 promise kept",
+     "tests": {}
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "error[promise]: 'rotate' does not do what it promises\n  --> buggy.qc:14:5\n   |\n14 |     expect same as wanted\n   |     ^^^^^^^^^^^^^^^^^^^^^\n   |\n   = given:    |000> + |001>\n   = expected: |000> + |001>\n   = actual:   0.7071|000> + (0.2706 - 0.6533i)|001>\n   = hint:     the percentages are right, but not the phases between the terms\n\nerror: could not compile `buggy.qc` due to 1 error",
+     "tests": {}
+    }
+   },
+   "guppy": {
+    "caught": "run time, test",
+    "test_lines": 13,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {
+      "test_rotates_as_wanted": [
+       10,
+       10
+      ]
+     }
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "def test_rotates_as_wanted() -> None:\n>       assert rotate_back.emulator(3).with_shots(1000).run().register_counts()[\"c\"] == {\"000\": 1000}\nE       AssertionError: assert Counter({'000...14, '111': 6}) == {'000': 1000}\nE         \nE         Differing items:\nE         {'000': 631} != {'000': 1000}\nE         Left contains 7 more items:\nE         {'001': 20, '010': 80, '011': 14, '100': 94, '101': 49, '110': 106, '111': 6}\nE         Use -v to get more diff\n\nbuggy.py:39: AssertionError",
+     "tests": {
+      "test_rotates_as_wanted": [
+       0,
+       10
+      ]
+     }
+    }
+   },
+   "qsharp": {
+    "caught": "run time, test",
+    "test_lines": 9,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {
+      "RotatesAsWanted": [
+       10,
+       10
+      ]
+     }
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "Error: program failed: wrong rotations\nCall stack:\n    at Std.Diagnostics.Fact in qsharp-library-source:Std/Diagnostics.qs:171:9\n    at RotatesAsWanted in line_0:28:5\nQdk.Qsc.Eval.UserFail\n\n  x runtime error\n  `-> program failed: wrong rotations\n     ,-[qsharp-library-source:Std/Diagnostics.qs:171:9]\n 170 |     if (not actual) {\n 171 |         fail message;\n     :         ^^^^^^|^^^^^\n     :               `-- explicit fail\n 172 |     }\n     `----",
+     "tests": {
+      "RotatesAsWanted": [
+       0,
+       10
+      ]
+     }
+    }
+   }
+  },
+  "B10": {
+   "qclang": {
+    "caught": "compile time, promise",
+    "test_lines": 1,
+    "fixed": {
+     "stage": null,
+     "message": "Checked fixed.qc\n    Finished 1 file in 0.00s, 1 promise kept",
+     "tests": {}
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "error[promise]: 'make_bell' does not do what it promises\n --> buggy.qc:5:5\n  |\n5 |     given 00 expect |01> + |10>\n  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  |\n  = given:    00\n  = expected: |01> + |10>\n  = actual:   |00> - |11>\n  = hint:     look for a missing, extra or swapped gate in the function, or correct the promise\n\nerror: could not compile `buggy.qc` due to 1 error",
+     "tests": {}
+    }
+   },
+   "guppy": {
+    "caught": "run time, test",
+    "test_lines": 9,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {
+      "test_makes_the_bell_state": [
+       10,
+       10
+      ]
+     }
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "def test_makes_the_bell_state() -> None:\n>       assert make_and_undo.emulator(2).with_shots(100).run().register_counts()[\"c\"] == {\"01\": 100}\nE       AssertionError: assert Counter({'10': 100}) == {'01': 100}\nE         \nE         Left contains 1 more item:\nE         {'10': 100}\nE         Right contains 1 more item:\nE         {'01': 100}\nE         Use -v to get more diff\n\nbuggy.py:33: AssertionError",
+     "tests": {
+      "test_makes_the_bell_state": [
+       0,
+       10
+      ]
+     }
+    }
+   },
+   "qsharp": {
+    "caught": "run time, test",
+    "test_lines": 8,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {
+      "MakesTheBellState": [
+       10,
+       10
+      ]
+     }
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "Error: program failed: not |01> + |10>\nCall stack:\n    at Std.Diagnostics.Fact in qsharp-library-source:Std/Diagnostics.qs:171:9\n    at MakesTheBellState in line_0:23:5\nQdk.Qsc.Eval.UserFail\n\n  x runtime error\n  `-> program failed: not |01> + |10>\n     ,-[qsharp-library-source:Std/Diagnostics.qs:171:9]\n 170 |     if (not actual) {\n 171 |         fail message;\n     :         ^^^^^^|^^^^^\n     :               `-- explicit fail\n 172 |     }\n     `----",
+     "tests": {
+      "MakesTheBellState": [
+       0,
+       10
+      ]
+     }
+    }
+   }
+  },
+  "B11": {
+   "qclang": {
+    "caught": "compile time, promise",
+    "test_lines": 1,
+    "fixed": {
+     "stage": null,
+     "message": "Checked fixed.qc\n    Finished 1 file in 0.01s, 1 promise kept",
+     "tests": {}
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "error[promise]: 'search' does not do what it promises\n  --> buggy.qc:80:5\n   |\n80 |     expect 1000: 25%, 0100: 25%, 0010: 25%, 0001: 25%\n   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   |\n   = expected: 1000: 25%, 0100: 25%, 0010: 25%, 0001: 25%\n   = actual:   0000: 11.5234%, 0001: 6.8359%, 0010: 6.8359%, 0011: 3.7109%, 0100: 6.8359%, 0101: 3.7109%, 0110: 3.7109%, 0111: 6.8359%, and 8 more\n   = hint:     look for a missing, extra or swapped gate in the function, or correct the promise\n\nerror: could not compile `buggy.qc` due to 1 error",
+     "tests": {}
+    }
+   },
+   "guppy": {
+    "caught": "run time, test",
+    "test_lines": 4,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {
+      "test_finds_the_four_answers": [
+       10,
+       10
+      ]
+     }
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "def test_finds_the_four_answers() -> None:\n        counts = main.emulator(13).with_shots(1000).run().register_counts()[\"c\"]\n>       assert set(counts) == {\"1000\", \"0100\", \"0010\", \"0001\"}\nE       AssertionError: assert {'0000', '000..., '0101', ...} == {'0001', '001...0100', '1000'}\nE         \nE         Extra items in the left set:\nE         '0111'\nE         '1001'\nE         '1110'\nE         '0011'\nE         '0110'...\nE         \nE         ...Full output truncated, use '-vv' to show\n\nbuggy.py:96: AssertionError",
+     "tests": {
+      "test_finds_the_four_answers": [
+       0,
+       10
+      ]
+     }
+    }
+   },
+   "qsharp": {
+    "caught": "run time, no test",
+    "test_lines": 0,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {}
+    },
+    "buggy": {
+     "stage": "run",
+     "message": "Error: Qubit9 released while not in |0⟩ state\nCall stack:\n    at QIR.Runtime.__quantum__rt__qubit_release in qsharp-library-source:core/qir.qs:13:5\n    at QIR.Runtime.ReleaseQubitArray in qsharp-library-source:core/qir.qs:41:13\n    at Oracle in line_0:25:32\n    at Main in line_0:52:5\nQdk.Qsc.Eval.ReleasedQubitNotZero\n\n  x runtime error\n  `-> Qubit9 released while not in |0⟩ state\n    ,-[qsharp-library-source:core/qir.qs:41:42]\n 40 |         for q in qs {\n 41 |             __quantum__rt__qubit_release(q);\n    :                                          |\n    :                                          `-- Qubit9\n 42 |         }\n    `----\n  help: qubits should be returned to the |0⟩ state before being released to\n        satisfy the assumption that allocated qubits start in the |0⟩ state",
+     "tests": {}
+    }
+   }
+  },
+  "B12": {
+   "qclang": {
+    "caught": "compile time, promise",
+    "test_lines": 8,
+    "fixed": {
+     "stage": null,
+     "message": "Checked fixed.qc\n    Finished 1 file in 0.00s, 8 promises kept",
+     "tests": {}
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "error[promise]: 'my_toffoli' does not do what it promises\n  --> buggy.qc:20:5\n   |\n20 |     given 011 expect exactly |111>\n   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   |\n   = given:    011\n   = expected: |111>\n   = actual:   -i|111>\n   = hint:     only the global phase is different. That matters inside a controlled gate; leave out `exactly` if the function is never used in one\n\nerror[promise]: 'my_toffoli' does not do what it promises\n  --> buggy.qc:24:5\n   |\n24 |     given 111 expect exactly |011>\n   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   |\n   = given:    111\n   = expected: |011>\n   = actual:   -i|011>\n   = hint:     only the global phase is different. That matters inside a controlled gate; leave out `exactly` if the function is never used in one\n\nerror: could not compile `buggy.qc` due to 2 errors",
+     "tests": {}
+    }
+   },
+   "guppy": {
+    "caught": "run time, test",
+    "test_lines": 15,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {
+      "test_is_a_toffoli": [
+       10,
+       10
+      ]
+     }
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "def test_is_a_toffoli() -> None:\n>       assert apply_twice.emulator(6).with_shots(1000).run().register_counts()[\"c\"] == {\"000000\": 1000}\nE       AssertionError: assert Counter({'000...011000': 114}) == {'000000': 1000}\nE         \nE         Differing items:\nE         {'000000': 647} != {'000000': 1000}\nE         Left contains 3 more items:\nE         {'001000': 115, '010000': 124, '011000': 114}\nE         Use -v to get more diff\n\nbuggy.py:57: AssertionError",
+     "tests": {
+      "test_is_a_toffoli": [
+       0,
+       10
+      ]
+     }
+    }
+   },
+   "qsharp": {
+    "caught": "run time, test",
+    "test_lines": 6,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {
+      "IsAToffoli": [
+       10,
+       10
+      ]
+     }
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "Error: program failed: not a Toffoli\nCall stack:\n    at Std.Diagnostics.Fact in qsharp-library-source:Std/Diagnostics.qs:171:9\n    at IsAToffoli in line_0:31:5\nQdk.Qsc.Eval.UserFail\n\n  x runtime error\n  `-> program failed: not a Toffoli\n     ,-[qsharp-library-source:Std/Diagnostics.qs:171:9]\n 170 |     if (not actual) {\n 171 |         fail message;\n     :         ^^^^^^|^^^^^\n     :               `-- explicit fail\n 172 |     }\n     `----",
+     "tests": {
+      "IsAToffoli": [
+       0,
+       10
+      ]
+     }
+    }
+   }
+  },
+  "B13": {
+   "qclang": {
+    "caught": "compile time, promise",
+    "test_lines": 10,
+    "fixed": {
+     "stage": null,
+     "message": "Checked fixed.qc\n    Finished 1 file in 0.00s, 1 promise kept",
+     "tests": {}
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "error[promise]: 'undo_qft_of_101' does not do what it promises\n  --> buggy.qc:36:5\n   |\n36 |     expect 101: 100%\n   |     ^^^^^^^^^^^^^^^^\n   |\n   = expected: 101: 100%\n   = actual:   100: 26.3456%, 101: 59.0097%, 110: 0.5574%, 111: 14.0873%\n   = hint:     look for a missing, extra or swapped gate in the function, or correct the promise\n\nerror: could not compile `buggy.qc` due to 1 error",
+     "tests": {}
+    }
+   },
+   "guppy": {
+    "caught": "run time, test",
+    "test_lines": 10,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {
+      "test_undoes_the_qft": [
+       10,
+       10
+      ]
+     }
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "def test_undoes_the_qft() -> None:\n>       assert undo_qft_of_101.emulator(3).with_shots(100).run().register_counts()[\"c\"] == {\"101\": 100}\nE       AssertionError: assert Counter({'101...6, '111': 15}) == {'101': 100}\nE         \nE         Differing items:\nE         {'101': 49} != {'101': 100}\nE         Left contains 2 more items:\nE         {'100': 36, '111': 15}\nE         Use -v to get more diff\n\nbuggy.py:47: AssertionError",
+     "tests": {
+      "test_undoes_the_qft": [
+       0,
+       10
+      ]
+     }
+    }
+   },
+   "qsharp": {
+    "caught": "run time, test",
+    "test_lines": 10,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {
+      "UndoesTheQft": [
+       10,
+       10
+      ]
+     }
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "Error: program failed: does not undo the QFT\nCall stack:\n    at Std.Diagnostics.Fact in qsharp-library-source:Std/Diagnostics.qs:171:9\n    at UndoesTheQft in line_0:34:5\nQdk.Qsc.Eval.UserFail\n\n  x runtime error\n  `-> program failed: does not undo the QFT\n     ,-[qsharp-library-source:Std/Diagnostics.qs:171:9]\n 170 |     if (not actual) {\n 171 |         fail message;\n     :         ^^^^^^|^^^^^\n     :               `-- explicit fail\n 172 |     }\n     `----",
+     "tests": {
+      "UndoesTheQft": [
+       0,
+       10
+      ]
+     }
+    }
+   }
+  },
+  "B14": {
+   "qclang": {
+    "caught": "compile time, promise",
+    "test_lines": 1,
+    "fixed": {
+     "stage": null,
+     "message": "Checked fixed.qc\n    Finished 1 file in 0.00s, 1 promise kept",
+     "tests": {}
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "error[promise]: 'estimate_phase' does not do what it promises\n  --> buggy.qc:15:5\n   |\n15 |     expect 100: 100%\n   |     ^^^^^^^^^^^^^^^^\n   |\n   = expected: 100: 100%\n   = actual:   100: 72.8553%, 101: 12.5%, 110: 7.3223%, 111: 7.3223%\n   = hint:     look for a missing, extra or swapped gate in the function, or correct the promise\n\nerror: could not compile `buggy.qc` due to 1 error",
+     "tests": {}
+    }
+   },
+   "guppy": {
+    "caught": "run time, test",
+    "test_lines": 2,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {
+      "test_finds_one_eighth": [
+       10,
+       10
+      ]
+     }
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "def test_finds_one_eighth() -> None:\n>       assert main.emulator(4).with_shots(100).run().register_counts()[\"c\"] == {\"100\": 100}\nE       AssertionError: assert Counter({'100... 6, '110': 4}) == {'100': 100}\nE         \nE         Differing items:\nE         {'100': 75} != {'100': 100}\nE         Left contains 3 more items:\nE         {'101': 15, '110': 4, '111': 6}\nE         Use -v to get more diff\n\nbuggy.py:55: AssertionError",
+     "tests": {
+      "test_finds_one_eighth": [
+       0,
+       10
+      ]
+     }
+    }
+   },
+   "qsharp": {
+    "caught": "run time, test",
+    "test_lines": 7,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {
+      "FindsOneEighth": [
+       10,
+       10
+      ]
+     }
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "Error: program failed: wrong phase\nCall stack:\n    at Std.Diagnostics.Fact in qsharp-library-source:Std/Diagnostics.qs:171:9\n    at FindsOneEighth in line_0:32:9\nQdk.Qsc.Eval.UserFail\n\n  x runtime error\n  `-> program failed: wrong phase\n     ,-[qsharp-library-source:Std/Diagnostics.qs:171:9]\n 170 |     if (not actual) {\n 171 |         fail message;\n     :         ^^^^^^|^^^^^\n     :               `-- explicit fail\n 172 |     }\n     `----",
+     "tests": {
+      "FindsOneEighth": [
+       0,
+       10
+      ]
+     }
+    }
+   }
+  },
+  "B15": {
+   "qclang": {
+    "caught": "compile time, promise",
+    "test_lines": 1,
+    "fixed": {
+     "stage": null,
+     "message": "Checked fixed.qc\n    Finished 1 file in 0.00s, 1 promise kept",
+     "tests": {}
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "error[promise]: 'swap_entanglement' does not do what it promises\n --> buggy.qc:5:5\n  |\n5 |     expect |00> + |11>\n  |     ^^^^^^^^^^^^^^^^^^\n  |\n  = expected: |00> + |11>\n  = actual:   |01> + |10>\n  = when:     the measurements give 00100 or 01000 or 01100 (75% of the time)\n  = hint:     look for a missing, extra or swapped gate in the function, or correct the promise\n\nerror: could not compile `buggy.qc` due to 1 error",
+     "tests": {}
+    }
+   },
+   "guppy": {
+    "caught": "run time, test",
+    "test_lines": 9,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {
+      "test_outer_qubits_are_entangled": [
+       10,
+       10
+      ]
+     }
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "def test_outer_qubits_are_entangled() -> None:\n>       assert swap_and_undo.emulator(4).with_shots(100).run().register_counts()[\"c\"] == {\"00\": 100}\nE       AssertionError: assert Counter({'00'...23, '11': 19}) == {'00': 100}\nE         \nE         Differing items:\nE         {'00': 30} != {'00': 100}\nE         Left contains 3 more items:\nE         {'01': 23, '10': 28, '11': 19}\nE         Use -v to get more diff\n\nbuggy.py:43: AssertionError",
+     "tests": {
+      "test_outer_qubits_are_entangled": [
+       0,
+       10
+      ]
+     }
+    }
+   },
+   "qsharp": {
+    "caught": "run time, test",
+    "test_lines": 10,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {
+      "OuterQubitsAreEntangled": [
+       10,
+       10
+      ]
+     }
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "Error: program failed: not |00> + |11>\nCall stack:\n    at Std.Diagnostics.Fact in qsharp-library-source:Std/Diagnostics.qs:171:9\n    at OuterQubitsAreEntangled in line_0:39:9\nQdk.Qsc.Eval.UserFail\n\n  x runtime error\n  `-> program failed: not |00> + |11>\n     ,-[qsharp-library-source:Std/Diagnostics.qs:171:9]\n 170 |     if (not actual) {\n 171 |         fail message;\n     :         ^^^^^^|^^^^^\n     :               `-- explicit fail\n 172 |     }\n     `----",
+     "tests": {
+      "OuterQubitsAreEntangled": [
+       0,
+       10
+      ]
+     }
+    }
+   }
+  },
+  "B16": {
+   "qclang": {
+    "caught": "compile time, no test",
+    "test_lines": 0,
+    "fixed": {
+     "stage": null,
+     "message": "Checked fixed.qc\n    Finished 1 file in 0.00s",
+     "tests": {}
+    },
+    "buggy": {
+     "stage": "compile",
+     "message": "error[ownership]: qubit q[3] (q3) is used by gate CNOT after it was measured\n  --> buggy.qc:20:9\n   |\n11 |         c[i] = measure(q[i]);   // bug: this collapses the state\n   |                ------------- measured here\n...\n20 |         CNOT(q[i], q[i + 1]);\n   |         ^^^^^^^^^^^^^^^^^^^^\n   |\n   = hint: measurement consumes the qubit. Do this before measuring, or use a new qubit\n\nerror[ownership]: qubit q[4] (q4) is used by gate CNOT after it was measured\n  --> buggy.qc:20:9\n   |\n11 |         c[i] = measure(q[i]);   // bug: this collapses the state\n   |                ------------- measured here\n...\n20 |         CNOT(q[i], q[i + 1]);\n   |         ^^^^^^^^^^^^^^^^^^^^\n   |\n   = hint: measurement consumes the qubit. Do this before measuring, or use a new qubit\n\nerror[ownership]: qubit q[2] (q2) is used by gate CNOT after it was measured\n  --> buggy.qc:20:9\n   |\n11 |         c[i] = measure(q[i]);   // bug: this collapses the state\n   |                ------------- measured here\n...\n20 |         CNOT(q[i], q[i + 1]);\n   |         ^^^^^^^^^^^^^^^^^^^^\n   |\n   = hint: measurement consumes the qubit. Do this before measuring, or use a new qubit\n\nerror[ownership]: qubit q[3] (q3) is used by gate CNOT after it was measured\n  --> buggy.qc:20:9\n   |\n11 |         c[i] = measure(q[i]);   // bug: this collapses the state\n   |                ------------- measured here\n...\n20 |         CNOT(q[i], q[i + 1]);\n   |         ^^^^^^^^^^^^^^^^^^^^\n   |\n   = hint: measurement consumes the qubit. Do this before measuring, or use a new qubit\n\nerror[ownership]: qubit q[1] (q1) is used by gate CNOT after it was measured\n  --> buggy.qc:20:9\n   |\n11 |         c[i] = measure(q[i]);   // bug: this collapses the state\n   |                ------------- measured here\n...\n20 |         CNOT(q[i], q[i + 1]);\n   |         ^^^^^^^^^^^^^^^^^^^^\n   |\n   = hint: measurement consumes the qubit. Do this before measuring, or use a new qubit\n\nerror[ownership]: qubit q[2] (q2) is used by gate CNOT after it was measured\n  --> buggy.qc:20:9\n   |\n11 |         c[i] = measure(q[i]);   // bug: this collapses the state\n   |                ------------- measured here\n...\n20 |         CNOT(q[i], q[i + 1]);\n   |         ^^^^^^^^^^^^^^^^^^^^\n   |\n   = hint: measurement consumes the qubit. Do this before measuring, or use a new qubit\n\nerror[ownership]: qubit q[0] (q0) is used by gate CNOT after it was measured\n  --> buggy.qc:20:9\n   |\n11 |         c[i] = measure(q[i]);   // bug: this collapses the state\n   |                ------------- measured here\n...\n20 |         CNOT(q[i], q[i + 1]);\n   |         ^^^^^^^^^^^^^^^^^^^^\n   |\n   = hint: measurement consumes the qubit. Do this before measuring, or use a new qubit\n\nerror[ownership]: qubit q[1] (q1) is used by gate CNOT after it was measured\n  --> buggy.qc:20:9\n   |\n11 |         c[i] = measure(q[i]);   // bug: this collapses the state\n   |                ------------- measured here\n...\n20 |         CNOT(q[i], q[i + 1]);\n   |         ^^^^^^^^^^^^^^^^^^^^\n   |\n   = hint: measurement consumes the qubit. Do this before measuring, or use a new qubit\n\nerror[ownership]: qubit q[0] (q0) is used by gate H after it was measured\n  --> buggy.qc:22:5\n   |\n11 |         c[i] = measure(q[i]);   // bug: this collapses the state\n   |                ------------- measured here\n...\n22 |     H(q[0]);\n   |     ^^^^^^^\n   |\n   = hint: measurement consumes the qubit. Do this before measuring, or use a new qubit\n\nerror[ownership]: qubit q[0] (q0) is measured more than once\n  --> buggy.qc:25:16\n   |\n11 |         c[i] = measure(q[i]);   // bug: this collapses the state\n   |                ------------- first measured here\n...\n25 |         c[i] = measure(q[i]);\n   |                ^^^^^^^^^^^^^\n   |\n   = hint: measurement consumes a qubit; use the first result again instead\n\nerror[ownership]: qubit q[1] (q1) is measured more than once\n  --> buggy.qc:25:16\n   |\n11 |         c[i] = measure(q[i]);   // bug: this collapses the state\n   |                ------------- first measured here\n...\n25 |         c[i] = measure(q[i]);\n   |                ^^^^^^^^^^^^^\n   |\n   = hint: measurement consumes a qubit; use the first result again instead\n\nerror[ownership]: qubit q[2] (q2) is measured more than once\n  --> buggy.qc:25:16\n   |\n11 |         c[i] = measure(q[i]);   // bug: this collapses the state\n   |                ------------- first measured here\n...\n25 |         c[i] = measure(q[i]);\n   |                ^^^^^^^^^^^^^\n   |\n   = hint: measurement consumes a qubit; use the first result again instead\n\nerror[ownership]: qubit q[3] (q3) is measured more than once\n  --> buggy.qc:25:16\n   |\n11 |         c[i] = measure(q[i]);   // bug: this collapses the state\n   |                ------------- first measured here\n...\n25 |         c[i] = measure(q[i]);\n   |                ^^^^^^^^^^^^^\n   |\n   = hint: measurement consumes a qubit; use the first result again instead\n\nerror[ownership]: qubit q[4] (q4) is measured more than once\n  --> buggy.qc:25:16\n   |\n11 |         c[i] = measure(q[i]);   // bug: this collapses the state\n   |                ------------- first measured here\n...\n25 |         c[i] = measure(q[i]);\n   |                ^^^^^^^^^^^^^\n   |\n   = hint: measurement consumes a qubit; use the first result again instead\n\nerror: could not compile `buggy.qc` due to 14 errors",
+     "tests": {}
+    }
+   },
+   "guppy": {
+    "caught": "compile time, no test",
+    "test_lines": 0,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {}
+    },
+    "buggy": {
+     "stage": "compile",
+     "message": "Error: Copy violation (at buggy.py:15:11)\n   | \n13 |         cx(q[i], q[i + 1])\n14 |     c = measure_array(q)  # bug: this collapses the state\n15 |     return q\n   |            ^ Variable `q` with non-copyable type `array[qubit, 5]` cannot\n   |              be returned ...\n\nNote:\n   | \n13 |         cx(q[i], q[i + 1])\n14 |     c = measure_array(q)  # bug: this collapses the state\n   |                       - Variable `q` already consumed here\n\nGuppy compilation failed due to 1 previous error",
+     "tests": {}
+    }
+   },
+   "qsharp": {
+    "caught": "run time, test",
+    "test_lines": 8,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {
+      "DeliversTheGhzState": [
+       10,
+       10
+      ]
+     }
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "Error: program failed: not a GHZ state\nCall stack:\n    at Std.Diagnostics.Fact in qsharp-library-source:Std/Diagnostics.qs:171:9\n    at DeliversTheGhzState in line_0:30:5\nQdk.Qsc.Eval.UserFail\n\n  x runtime error\n  `-> program failed: not a GHZ state\n     ,-[qsharp-library-source:Std/Diagnostics.qs:171:9]\n 170 |     if (not actual) {\n 171 |         fail message;\n     :         ^^^^^^|^^^^^\n     :               `-- explicit fail\n 172 |     }\n     `----",
+     "tests": {
+      "DeliversTheGhzState": [
+       0,
+       10
+      ]
+     }
+    }
+   }
+  },
+  "B17": {
+   "qclang": {
+    "caught": "compile time, no test",
+    "test_lines": 0,
+    "fixed": {
+     "stage": null,
+     "message": "Checked fixed.qc\n    Finished 1 file in 0.00s",
+     "tests": {}
+    },
+    "buggy": {
+     "stage": "compile",
+     "message": "error[semantic]: qubits cannot be compared\n  --> buggy.qc:26:9\n   |\n26 |     if (r1.2 == 1) {   // bug: r1.2 is a qubit\n   |         ^^^^^^^^^\n   |\n   = hint: measure them first and compare the results, as in `measure(a) == measure(b)`\n\nerror: could not compile `buggy.qc` due to 1 error",
+     "tests": {}
+    }
+   },
+   "guppy": {
+    "caught": "compile time, no test",
+    "test_lines": 0,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {}
+    },
+    "buggy": {
+     "stage": "compile",
+     "message": "Error: Operator not defined (at buggy.py:12:7)\n   | \n10 |     # Adds 1 to the number q0 q1 if both coins are 1\n11 |     toffoli(s0, s1, q1)\n12 |     if q1 == 1:  # bug: q1 is a qubit\n   |        ^^^^^^^ Binary operator `==` not defined for `qubit` and `int`\n\nGuppy compilation failed due to 1 previous error",
+     "tests": {}
+    }
+   },
+   "qsharp": {
+    "caught": "compile time, no test",
+    "test_lines": 0,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {}
+    },
+    "buggy": {
+     "stage": "compile",
+     "message": "Qdk.Qsc.TypeCk.TyMismatch\n\n  x type error\n  `-> expected Qubit, found Result\n   ,-[line_0:6:14]\n 5 |     Controlled X(s, q1);\n 6 |     if q1 == One {   // bug: q1 is a qubit\n   :              ^^^\n 7 |         X(q0);\n   `----",
+     "tests": {}
+    }
+   }
+  },
+  "B18": {
+   "qclang": {
+    "caught": "compile time, promise",
+    "test_lines": 1,
+    "fixed": {
+     "stage": null,
+     "message": "Checked fixed.qc\n    Finished 1 file in 0.00s, 1 promise kept",
+     "tests": {}
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "error[promise]: 'search' does not do what it promises\n  --> buggy.qc:45:5\n   |\n45 |     expect 000: 0.8%, 001: 0.8%, 010: 0.8%, 011: 0.8%, 100: 0.8%, 101: 94.5%, 110: 0.8%, 111: 0.8%\n   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   |\n   = expected: 000: 0.8%, 001: 0.8%, 010: 0.8%, 011: 0.8%, 100: 0.8%, 101: 94.5%, 110: 0.8%, 111: 0.8%\n   = actual:   000: 12.5%, 001: 12.5%, 010: 12.5%, 011: 12.5%, 100: 12.5%, 101: 12.5%, 110: 12.5%, 111: 12.5%\n   = hint:     look for a missing, extra or swapped gate in the function, or correct the promise\n\nerror: could not compile `buggy.qc` due to 1 error",
+     "tests": {}
+    }
+   },
+   "guppy": {
+    "caught": "run time, test",
+    "test_lines": 2,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {
+      "test_finds_101": [
+       10,
+       10
+      ]
+     }
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "def test_finds_101() -> None:\n>       assert abs(main.emulator(3).with_shots(1000).run().register_counts()[\"c\"][\"101\"] - 945) < 50\nE       assert 828 < 50\nE        +  where 828 = abs((117 - 945))\n\nbuggy.py:45: AssertionError",
+     "tests": {
+      "test_finds_101": [
+       0,
+       10
+      ]
+     }
+    }
+   },
+   "qsharp": {
+    "caught": "run time, test",
+    "test_lines": 8,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {
+      "Finds101": [
+       10,
+       10
+      ]
+     }
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "Error: program failed: 101 is not at 94.5%\nCall stack:\n    at Std.Diagnostics.Fact in qsharp-library-source:Std/Diagnostics.qs:171:9\n    at Finds101 in line_0:38:5\nQdk.Qsc.Eval.UserFail\n\n  x runtime error\n  `-> program failed: 101 is not at 94.5%\n     ,-[qsharp-library-source:Std/Diagnostics.qs:171:9]\n 170 |     if (not actual) {\n 171 |         fail message;\n     :         ^^^^^^|^^^^^\n     :               `-- explicit fail\n 172 |     }\n     `----",
+     "tests": {
+      "Finds101": [
+       0,
+       10
+      ]
+     }
+    }
+   }
+  },
+  "B19": {
+   "qclang": {
+    "caught": "compile time, promise",
+    "test_lines": 1,
+    "fixed": {
+     "stage": null,
+     "message": "Checked fixed.qc\n    Finished 1 file in 0.00s, 1 promise kept",
+     "tests": {}
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "error[promise]: 'make_w' does not do what it promises\n  --> buggy.qc:33:5\n   |\n33 |     expect |1000> + |0100> + |0010> + |0001>\n   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   |\n   = expected: |0001> + |0010> + |0100> + |1000>\n   = actual:   0.3536|0001> + 0.3536|0010> + 0.5|0100> + 0.7071|1000>\n   = hint:     look for a missing, extra or swapped gate in the function, or correct the promise\n\nerror: could not compile `buggy.qc` due to 1 error",
+     "tests": {}
+    }
+   },
+   "guppy": {
+    "caught": "run time, test",
+    "test_lines": 11,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {
+      "test_makes_the_w_state": [
+       10,
+       10
+      ]
+     }
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "def test_makes_the_w_state() -> None:\n        state = observe.emulator(6).run().partial_state_dicts()[0][\"w\"].as_single_state()\n>       assert np.isclose(abs(state[[1, 2, 4, 8]].sum()), 2)\nE       assert np.False_\nE        +  where np.False_ = <function isclose at 0x000001B77E1D8870>(np.float64(1.914213562373095), 2)\nE        +    where <function isclose at 0x000001B77E1D8870> = np.isclose\nE        +    and   np.float64(1.914213562373095) = abs(np.complex128(1.914213562373095+0j))\nE        +      where np.complex128(1.914213562373095+0j) = <built-in method sum of numpy.ndarray object at 0x000001B775F6F150>()\nE        +        where <built-in method sum of numpy.ndarray object at 0x000001B775F6F150> = array([0.35355339+0.j, 0.35355339+0.j, 0.5       +0.j, 0.70710678+0.j]).sum\n\nbuggy.py:51: AssertionError",
+     "tests": {
+      "test_makes_the_w_state": [
+       0,
+       10
+      ]
+     }
+    }
+   },
+   "qsharp": {
+    "caught": "run time, test",
+    "test_lines": 8,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {
+      "MakesTheWState": [
+       10,
+       10
+      ]
+     }
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "Error: program failed: not a W state\nCall stack:\n    at Std.Diagnostics.Fact in qsharp-library-source:Std/Diagnostics.qs:171:9\n    at MakesTheWState in line_0:30:5\nQdk.Qsc.Eval.UserFail\n\n  x runtime error\n  `-> program failed: not a W state\n     ,-[qsharp-library-source:Std/Diagnostics.qs:171:9]\n 170 |     if (not actual) {\n 171 |         fail message;\n     :         ^^^^^^|^^^^^\n     :               `-- explicit fail\n 172 |     }\n     `----",
+     "tests": {
+      "MakesTheWState": [
+       0,
+       10
+      ]
+     }
+    }
+   }
+  },
+  "B20": {
+   "qclang": {
+    "caught": "compile time, promise",
+    "test_lines": 1,
+    "fixed": {
+     "stage": null,
+     "message": "Checked fixed.qc\n    Finished 1 file in 0.00s, 1 promise kept",
+     "tests": {}
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "error[promise]: 'estimate_phase' does not do what it promises\n  --> buggy.qc:26:5\n   |\n26 |     expect 110: 100%\n   |     ^^^^^^^^^^^^^^^^\n   |\n   = expected: 110: 100%\n   = actual:   001: 21.3388%, 010: 25%, 011: 3.6612%, 101: 3.6612%, 110: 25%, 111: 21.3388%\n   = hint:     look for a missing, extra or swapped gate in the function, or correct the promise\n\nerror: could not compile `buggy.qc` due to 1 error",
+     "tests": {}
+    }
+   },
+   "guppy": {
+    "caught": "run time, test",
+    "test_lines": 2,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {
+      "test_finds_three_quarters": [
+       10,
+       10
+      ]
+     }
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "def test_finds_three_quarters() -> None:\n>       assert main.emulator(4).with_shots(100).run().register_counts()[\"c\"] == {\"110\": 100}\nE       AssertionError: assert Counter({'111... 4, '011': 2}) == {'110': 100}\nE         \nE         Differing items:\nE         {'110': 27} != {'110': 100}\nE         Left contains 5 more items:\nE         {'001': 24, '010': 15, '011': 2, '101': 4, '111': 28}\nE         Use -v to get more diff\n\nbuggy.py:48: AssertionError",
+     "tests": {
+      "test_finds_three_quarters": [
+       0,
+       10
+      ]
+     }
+    }
+   },
+   "qsharp": {
+    "caught": "run time, test",
+    "test_lines": 7,
+    "fixed": {
+     "stage": null,
+     "message": "",
+     "tests": {
+      "FindsThreeQuarters": [
+       10,
+       10
+      ]
+     }
+    },
+    "buggy": {
+     "stage": "test",
+     "message": "Error: program failed: wrong phase\nCall stack:\n    at Std.Diagnostics.Fact in qsharp-library-source:Std/Diagnostics.qs:171:9\n    at FindsThreeQuarters in line_0:34:9\nQdk.Qsc.Eval.UserFail\n\n  x runtime error\n  `-> program failed: wrong phase\n     ,-[qsharp-library-source:Std/Diagnostics.qs:171:9]\n 170 |     if (not actual) {\n 171 |         fail message;\n     :         ^^^^^^|^^^^^\n     :               `-- explicit fail\n 172 |     }\n     `----",
+     "tests": {
+      "FindsThreeQuarters": [
+       0,
+       10
+      ]
+     }
+    }
+   }
+  }
+ }
+}

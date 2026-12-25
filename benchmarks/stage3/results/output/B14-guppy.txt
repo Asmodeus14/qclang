@@ -1,0 +1,11 @@
+def test_finds_one_eighth() -> None:
+>       assert main.emulator(4).with_shots(100).run().register_counts()["c"] == {"100": 100}
+E       AssertionError: assert Counter({'100... 6, '110': 4}) == {'100': 100}
+E         
+E         Differing items:
+E         {'100': 75} != {'100': 100}
+E         Left contains 3 more items:
+E         {'101': 15, '110': 4, '111': 6}
+E         Use -v to get more diff
+
+buggy.py:55: AssertionError

@@ -1,0 +1,10 @@
+error[ownership]: use of moved quantum value 'remainder'
+  --> buggy.qc:30:45
+   |
+30 |     let left: qreg[2] = subtract(remainder, remainder, control);   // bug: same register twice
+   |                                             ^^^^^^^^^
+   |                                  --------- moved here
+   |
+   = hint: quantum values cannot be copied (no-cloning); use the new binding instead
+
+error: could not compile `buggy.qc` due to 1 error

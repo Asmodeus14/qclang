@@ -1,0 +1,23 @@
+error[promise]: 'my_toffoli' does not do what it promises
+  --> buggy.qc:20:5
+   |
+20 |     given 011 expect exactly |111>
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = given:    011
+   = expected: |111>
+   = actual:   -i|111>
+   = hint:     only the global phase is different. That matters inside a controlled gate; leave out `exactly` if the function is never used in one
+
+error[promise]: 'my_toffoli' does not do what it promises
+  --> buggy.qc:24:5
+   |
+24 |     given 111 expect exactly |011>
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = given:    111
+   = expected: |011>
+   = actual:   -i|011>
+   = hint:     only the global phase is different. That matters inside a controlled gate; leave out `exactly` if the function is never used in one
+
+error: could not compile `buggy.qc` due to 2 errors

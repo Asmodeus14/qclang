@@ -1,0 +1,15 @@
+def test_finds_the_four_answers() -> None:
+        counts = main.emulator(13).with_shots(1000).run().register_counts()["c"]
+>       assert set(counts) == {"1000", "0100", "0010", "0001"}
+E       AssertionError: assert {'0000', '000..., '0101', ...} == {'0001', '001...0100', '1000'}
+E         
+E         Extra items in the left set:
+E         '0111'
+E         '1001'
+E         '1110'
+E         '0011'
+E         '0110'...
+E         
+E         ...Full output truncated, use '-vv' to show
+
+buggy.py:96: AssertionError

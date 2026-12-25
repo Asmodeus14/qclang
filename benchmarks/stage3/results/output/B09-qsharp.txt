@@ -1,0 +1,15 @@
+Error: program failed: wrong rotations
+Call stack:
+    at Std.Diagnostics.Fact in qsharp-library-source:Std/Diagnostics.qs:171:9
+    at RotatesAsWanted in line_0:28:5
+Qdk.Qsc.Eval.UserFail
+
+  x runtime error
+  `-> program failed: wrong rotations
+     ,-[qsharp-library-source:Std/Diagnostics.qs:171:9]
+ 170 |     if (not actual) {
+ 171 |         fail message;
+     :         ^^^^^^|^^^^^
+     :               `-- explicit fail
+ 172 |     }
+     `----

@@ -1,0 +1,12 @@
+def test_all_bits_agree() -> None:
+        counts = main.emulator(3).with_shots(1000).run().register_counts()["c"]
+>       assert set(counts) == {"000", "111"}
+E       AssertionError: assert {'000', '110'} == {'000', '111'}
+E         
+E         Extra items in the left set:
+E         '110'
+E         Extra items in the right set:
+E         '111'
+E         Use -v to get more diff
+
+buggy.py:26: AssertionError

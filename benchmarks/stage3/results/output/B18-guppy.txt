@@ -1,0 +1,6 @@
+def test_finds_101() -> None:
+>       assert abs(main.emulator(3).with_shots(1000).run().register_counts()["c"]["101"] - 945) < 50
+E       assert 828 < 50
+E        +  where 828 = abs((117 - 945))
+
+buggy.py:45: AssertionError

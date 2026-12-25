@@ -1,0 +1,12 @@
+error[promise]: 'rotate' does not do what it promises
+  --> buggy.qc:14:5
+   |
+14 |     expect same as wanted
+   |     ^^^^^^^^^^^^^^^^^^^^^
+   |
+   = given:    |000> + |001>
+   = expected: |000> + |001>
+   = actual:   0.7071|000> + (0.2706 - 0.6533i)|001>
+   = hint:     the percentages are right, but not the phases between the terms
+
+error: could not compile `buggy.qc` due to 1 error

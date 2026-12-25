@@ -1,0 +1,11 @@
+def test_finds_three_quarters() -> None:
+>       assert main.emulator(4).with_shots(100).run().register_counts()["c"] == {"110": 100}
+E       AssertionError: assert Counter({'111... 4, '011': 2}) == {'110': 100}
+E         
+E         Differing items:
+E         {'110': 27} != {'110': 100}
+E         Left contains 5 more items:
+E         {'001': 24, '010': 15, '011': 2, '101': 4, '111': 28}
+E         Use -v to get more diff
+
+buggy.py:48: AssertionError

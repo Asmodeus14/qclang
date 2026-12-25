@@ -1,0 +1,9 @@
+error[semantic]: qubits cannot be compared
+  --> buggy.qc:26:9
+   |
+26 |     if (r1.2 == 1) {   // bug: r1.2 is a qubit
+   |         ^^^^^^^^^
+   |
+   = hint: measure them first and compare the results, as in `measure(a) == measure(b)`
+
+error: could not compile `buggy.qc` due to 1 error

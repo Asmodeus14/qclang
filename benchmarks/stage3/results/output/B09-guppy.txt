@@ -1,0 +1,11 @@
+def test_rotates_as_wanted() -> None:
+>       assert rotate_back.emulator(3).with_shots(1000).run().register_counts()["c"] == {"000": 1000}
+E       AssertionError: assert Counter({'000...14, '111': 6}) == {'000': 1000}
+E         
+E         Differing items:
+E         {'000': 631} != {'000': 1000}
+E         Left contains 7 more items:
+E         {'001': 20, '010': 80, '011': 14, '100': 94, '101': 49, '110': 106, '111': 6}
+E         Use -v to get more diff
+
+buggy.py:39: AssertionError

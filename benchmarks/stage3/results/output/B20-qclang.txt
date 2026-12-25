@@ -1,0 +1,11 @@
+error[promise]: 'estimate_phase' does not do what it promises
+  --> buggy.qc:26:5
+   |
+26 |     expect 110: 100%
+   |     ^^^^^^^^^^^^^^^^
+   |
+   = expected: 110: 100%
+   = actual:   001: 21.3388%, 010: 25%, 011: 3.6612%, 101: 3.6612%, 110: 25%, 111: 21.3388%
+   = hint:     look for a missing, extra or swapped gate in the function, or correct the promise
+
+error: could not compile `buggy.qc` due to 1 error

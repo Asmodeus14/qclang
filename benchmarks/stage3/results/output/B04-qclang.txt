@@ -1,0 +1,34 @@
+error[ownership]: qubit 'msg' used after measurement
+  --> buggy.qc:10:10
+   |
+ 5 |     let sent: cbit = measure(msg);   // bug: to compare it with the result later
+   |                              --- measured here
+...
+10 |     CNOT(msg, alice);
+   |          ^^^
+   |
+   = hint: measurement consumes the qubit. Do this before measuring, or use a new qubit
+
+error[ownership]: qubit 'msg' used after measurement
+  --> buggy.qc:11:7
+   |
+ 5 |     let sent: cbit = measure(msg);   // bug: to compare it with the result later
+   |                              --- measured here
+...
+11 |     H(msg);
+   |       ^^^
+   |
+   = hint: measurement consumes the qubit. Do this before measuring, or use a new qubit
+
+error[ownership]: qubit 'msg' is measured twice
+  --> buggy.qc:12:28
+   |
+ 5 |     let sent: cbit = measure(msg);   // bug: to compare it with the result later
+   |                              --- first measured here
+...
+12 |     let m1: cbit = measure(msg);
+   |                            ^^^
+   |
+   = hint: measurement consumes a qubit; use the first result again instead
+
+error: could not compile `buggy.qc` due to 3 errors

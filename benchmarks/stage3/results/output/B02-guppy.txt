@@ -1,0 +1,15 @@
+Error: Copy violation (at buggy.py:24:24)
+   | 
+22 |     x(divisor[1])
+23 |     x(control)
+24 |     subtract(remainder, remainder, control)  # bug: same register twice
+   |                         ^^^^^^^^^ Variable `remainder` with non-copyable type `array[qubit,
+   |                                   2]` cannot be borrowed ...
+
+Note:
+   | 
+23 |     x(control)
+24 |     subtract(remainder, remainder, control)  # bug: same register twice
+   |              --------- Variable `remainder` already borrowed here
+
+Guppy compilation failed due to 1 previous error

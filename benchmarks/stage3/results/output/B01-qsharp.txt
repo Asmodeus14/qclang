@@ -1,0 +1,18 @@
+Error: Qubit0 released while not in |0⟩ state
+Call stack:
+    at QIR.Runtime.__quantum__rt__qubit_release in qsharp-library-source:core/qir.qs:13:5
+    at ApplyHadamard in line_0:4:5
+    at Main in line_0:10:5
+Qdk.Qsc.Eval.ReleasedQubitNotZero
+
+  x runtime error
+  `-> Qubit0 released while not in |0⟩ state
+   ,-[line_0:4:5]
+ 3 | operation ApplyHadamard() : Unit {
+ 4 |     use q = Qubit();
+   :     ^^^^^^^^|^^^^^^^
+   :             `-- Qubit0
+ 5 |     H(q);
+   `----
+  help: qubits should be returned to the |0⟩ state before being released to
+        satisfy the assumption that allocated qubits start in the |0⟩ state

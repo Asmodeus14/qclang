@@ -1,0 +1,15 @@
+Error: program failed: the message changed
+Call stack:
+    at Std.Diagnostics.Fact in qsharp-library-source:Std/Diagnostics.qs:171:9
+    at AnyMessageArrives in line_0:39:9
+Qdk.Qsc.Eval.UserFail
+
+  x runtime error
+  `-> program failed: the message changed
+     ,-[qsharp-library-source:Std/Diagnostics.qs:171:9]
+ 170 |     if (not actual) {
+ 171 |         fail message;
+     :         ^^^^^^|^^^^^
+     :               `-- explicit fail
+ 172 |     }
+     `----
