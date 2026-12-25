@@ -3,7 +3,7 @@
 This script is embedded in the `qclang` binary and run with the user's Python
 interpreter. It is the only place QCLang touches Qiskit or IBM Quantum.
 
-Protocol: arguments select a command; OpenQASM 2.0 (for `submit`) is read
+Protocol: arguments select a command; OpenQASM 3 (for `submit`) is read
 from stdin; progress messages go to stderr; the final line on stdout is one
 JSON object. Failures print {"error": "..."} and exit with status 1.
 
@@ -13,8 +13,9 @@ Commands
   submit    --target T [--backend NAME] --shots N [--optimization-level L] [--no-wait]
   job       --job-id ID          status (and counts, if finished) of an IBM job
 
-Targets
-  qiskit-sim  ideal local simulation (qiskit.primitives.StatevectorSampler); needs `qiskit`
+Targets (all read the circuit with `qiskit.qasm3`, which needs `qiskit` and
+`qiskit-qasm3-import`)
+  qiskit-sim  ideal local simulation (qiskit.primitives.StatevectorSampler)
   ibm-fake    local noisy simulation of a real IBM device model; needs `qiskit-ibm-runtime` and `qiskit-aer`
   ibm         real IBM Quantum hardware via Qiskit Runtime; needs `qiskit-ibm-runtime` and an IBM Quantum account
 
@@ -85,10 +86,11 @@ def fake_backend(name):
 
 def load_circuit(qasm_text):
     qiskit = require("qiskit", "pip install qiskit")
-    from qiskit import qasm2
+    require("qiskit_qasm3_import", "pip install qiskit-qasm3-import; needed to read OpenQASM 3")
+    from qiskit import qasm3
 
     try:
-        circuit = qasm2.loads(qasm_text, include_path=qasm2.LEGACY_INCLUDE_PATH)
+        circuit = qasm3.loads(qasm_text)
     except Exception as exc:  # noqa: BLE001
         raise BridgeError(f"Qiskit could not parse the generated OpenQASM: {exc}") from exc
     if circuit.num_clbits == 0:
@@ -105,7 +107,7 @@ def counts_of(pub_result):
 
 def cmd_doctor(_args):
     report = {}
-    for module in ["qiskit", "qiskit_ibm_runtime", "qiskit_aer"]:
+    for module in ["qiskit", "qiskit_qasm3_import", "qiskit_ibm_runtime", "qiskit_aer"]:
         try:
             mod = __import__(module)
             report[module] = getattr(mod, "__version__", "installed")

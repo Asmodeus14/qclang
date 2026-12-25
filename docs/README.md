@@ -20,7 +20,7 @@ Where a feature is parsed but not compiled, or is only planned, the page says so
 - [Compilation pipeline](compiler/compilation-pipeline.md): every phase and its diagnostics
 - [Intermediate representation](compiler/intermediate-representation.md): QCLang's internal IR (not QIR-Alliance QIR)
 - [Optimization](compiler/optimization.md): passes, guarantees and how they are tested
-- [Code generation](compiler/code-generation.md): the OpenQASM 2.0 emitter
+- [Code generation](compiler/code-generation.md): the OpenQASM 3 emitter
 
 ## Runtime
 - [Runtime architecture](runtime/runtime-architecture.md): execution providers (built-in simulator, Qiskit, IBM devices)

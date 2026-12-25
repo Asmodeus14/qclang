@@ -15,7 +15,7 @@ The quantum state is a unit vector in (ℂ²)^⊗n, where n is the number of all
 | `measure(q)` | projective Z measurement: outcome *m* with probability ‖Πₘψ‖²; post-state Πₘψ/‖Πₘψ‖; writes *m* to a fresh cbit; *q* is removed from the set of usable qubits |
 | classical code | evaluated before execution; contributes no operations |
 
-The gate matrices are the standard `qelib1.inc` definitions (see [quantum operations](../language/quantum-operations.md)). In particular, `RZ(θ) = diag(e^{-iθ/2}, e^{iθ/2})`, which differs from `U1(θ)` by a global phase.
+The gate matrices are the standard `stdgates.inc` definitions (see [quantum operations](../language/quantum-operations.md)). In particular, `RZ(θ) = diag(e^{-iθ/2}, e^{iθ/2})`, which differs from `U1(θ)` by a global phase.
 
 ## Observable behaviour
 

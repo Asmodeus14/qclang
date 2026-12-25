@@ -105,8 +105,8 @@ def pipeline():
         ("IR builder", "compile-time evaluation · loop unrolling · lowers fn main", "qir/builder.rs", VIOLET, False),
         ("IR verifier", "qubit linearity on concrete qubit ids", "qir/analysis.rs", VIOLET, False),
         ("Optimizer  (only with -O)", "inverse-gate cancellation · dead-qubit elimination · re-verified", "qir/optimizer.rs", AMBER, True),
-        ("OpenQASM 2.0 emitter", "qelib1.inc gates · register sizing · statistics", "codegen/qasm.rs", BLUE, False),
-        ("OpenQASM 2.0 program", ".qasm (or .json / IR dump via -f)", "", INK, False),
+        ("OpenQASM 3 emitter", "stdgates.inc gates · register sizing · statistics", "codegen/qasm.rs", BLUE, False),
+        ("OpenQASM 3 program", ".qasm (or .json / IR dump via -f)", "", INK, False),
     ]
     W, box_w, box_h, gap, x0, y0 = 860, 470, 50, 18, 40, 70
     body = DEFS
@@ -142,7 +142,7 @@ def pipeline():
     body += text(x0 + 414, ly + 64, "no functionality implemented yet", 11.5, MUTED)
     body += text(x0 + 414, ly + 80, "runtime/src/lib.rs", 11.5, MUTED, family=MONO)
     H = ly + 24 + lane_h + 28
-    body += text(x0, H - 10, "Not implemented: OpenQASM 3 · QIR-Alliance/LLVM QIR · hardware execution · function inlining", 11.5, MUTED, style="italic")
+    body += text(x0, H - 10, "Not implemented: QIR-Alliance/LLVM QIR · measurement-conditioned gates · function inlining", 11.5, MUTED, style="italic")
     return svg(W, H, body, "QCLang compilation pipeline")
 
 
@@ -165,12 +165,12 @@ def ir_lowering():
     # Correspondence groups (source statement -> IR ops -> QASM lines). Checked
     # against the real output so the diagram cannot drift.
     groups = [
-        ("qubit a", ["q0 = alloc_qubit |0>"], ["qreg q[2];"]),
+        ("qubit a", ["q0 = alloc_qubit |0>"], ["qubit[2] q;"]),
         ("qubit b", ["q1 = alloc_qubit |0>"], []),
         ("H(a)", ["apply h q0"], ["h q[0];"]),
         ("CNOT(a, b)", ["apply cnot q0, q1"], ["cx q[0], q[1];"]),
-        ("measure(a)", ["c0 = alloc_cbit", "c0 = measure q0"], ["creg c[2];", "measure q[0] -> c[0];"]),
-        ("measure(b)", ["c1 = alloc_cbit", "c1 = measure q1"], ["measure q[1] -> c[1];"]),
+        ("measure(a)", ["c0 = alloc_cbit", "c0 = measure q0"], ["bit[2] c;", "c[0] = measure q[0];"]),
+        ("measure(b)", ["c1 = alloc_cbit", "c1 = measure q1"], ["c[1] = measure q[1];"]),
         ("return 0", ["ret"], []),
     ]
     for key, iops, qops in groups:
@@ -190,7 +190,7 @@ def ir_lowering():
     body = DEFS
     body += text(30, 36, "How examples/bell.qc is lowered", 20, weight="600")
     body += text(30, 56, "Generated from real compiler output: qclang compile examples/bell.qc -f qir  and  -f qasm", 12.5, MUTED)
-    heads = [("QCLang source", "examples/bell.qc (fn main)"), ("Internal IR", "qclang compile -f qir"), ("OpenQASM 2.0", "qclang compile")]
+    heads = [("QCLang source", "examples/bell.qc (fn main)"), ("Internal IR", "qclang compile -f qir"), ("OpenQASM 3", "qclang compile")]
     for (h, sub), x in zip(heads, col_x):
         body += text(x, 84, h, 14, weight="600")
         body += text(x, 99, sub, 11, MUTED, family=MONO)
@@ -224,7 +224,7 @@ def ir_lowering():
         body += arrow(col_x[0] + col_w[0] - 6, mid, col_x[1] - 12, mid, color)
         body += arrow(col_x[1] + col_w[1] - 6, mid, col_x[2] - 12, mid, color)
     body += text(30, H - 16,
-                 "Qubits and classical bits get explicit ids (q0, c0) in the IR; the emitter numbers them in allocation order into qreg q / creg c.",
+                 "Qubits and classical bits get explicit ids (q0, c0) in the IR; the emitter numbers them in allocation order into qubit[n] q / bit[n] c.",
                  11.5, MUTED)
     return svg(W, H, body, "Lowering of examples/bell.qc to IR and OpenQASM")
 
@@ -245,15 +245,15 @@ def circuit():
         line = line.strip().rstrip(";")
         if not line or line.startswith(("//", "OPENQASM", "include")):
             continue
-        if line.startswith("qreg q["):
-            nq = int(line[7:-1])
+        if line.startswith("qubit["):
+            nq = int(line[len("qubit["):line.index("]")])
             continue
-        if line.startswith("creg c["):
-            nc = int(line[7:-1])
+        if line.startswith("bit["):
+            nc = int(line[len("bit["):line.index("]")])
             continue
         idx = lambda s: int(s.strip()[2:-1])
-        if line.startswith("measure "):
-            q, c = line[8:].split("->")
+        if " = measure " in line:
+            c, q = line.split(" = measure ")
             ops.append(("measure", [idx(q)], idx(c)))
         else:
             name, args = line.split(" ", 1)

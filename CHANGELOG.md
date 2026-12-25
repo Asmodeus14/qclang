@@ -34,6 +34,8 @@ A stabilization pass: the compiler now either produces a correct circuit or reje
 - The CLI exits with status `1` on failure (previously always `0`).
 - `qclang test` actually compiles programs and compares them with `.qasm` files. It previously printed a hard-coded table of PASS results.
 - `-f json` writes statistics, warnings and QASM; `-f qir` writes a labelled internal-IR dump; `-f both` writes both. All formats previously wrote QASM.
+- **The compiler now emits OpenQASM 3 only.** Output uses `stdgates.inc`, `qubit[n] q;`, `bit[n] c;` and `c[i] = measure q[j];`. OpenQASM 2.0 output has been removed. `SWAP` is now a single `swap` instead of three `cx`, so its gate count and depth are 1 instead of 3.
+- The Qiskit-based providers (`qiskit-sim`, `ibm-fake`, `ibm`) read OpenQASM 3 and need the `qiskit-qasm3-import` Python package. `qclang providers` reports it when it is missing.
 - OpenQASM output: registers are sized to what is allocated (omitted when empty), and `|1>` preparation is emitted at the allocation point.
 - `run` reports real circuit depth (previously the gate count).
 - `info` reports the correct license (Apache-2.0) and the host architecture.

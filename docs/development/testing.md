@@ -60,15 +60,15 @@ qclang test examples
 
 ## Independent QASM validation
 
-`script/validate_qasm.py` uses Qiskit's OpenQASM 2.0 parser (`qiskit.qasm2.loads`, legacy `qelib1.inc`) to parse every checked-in `.qasm` file. It also compares the ideal statevectors of the Bell, GHZ and register-loop examples with analytic results.
+`script/validate_qasm.py` uses `qiskit.qasm3.loads` (the `qiskit-qasm3-import` package) to parse every checked-in `.qasm` file. It also compares the ideal statevectors of the Bell, GHZ and register-loop examples with analytic results.
 
 ```bash
 python -m venv .venv
-.venv/bin/pip install qiskit          # .venv\Scripts\pip on Windows
+.venv/bin/pip install qiskit qiskit-qasm3-import   # .venv\Scripts\pip on Windows
 .venv/bin/python script/validate_qasm.py
 ```
 
-Last recorded run (2026-11-12, Qiskit 2.6.2): 15 files parsed, 3 statevector checks, 0 failures. Qiskit is not a project dependency, and CI does not run this script.
+Last recorded run (2026-12-25, Qiskit 2.6.3, qiskit-qasm3-import 0.6.0): 15 files parsed, 3 statevector checks, 0 failures. Qiskit is not a project dependency, and CI does not run this script.
 
 ## Full quality gate
 

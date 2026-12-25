@@ -28,13 +28,13 @@ See [Runtime architecture](runtime-architecture.md) for what each provider does 
 
 ## Using the OpenQASM directly
 
-The `.qasm` file is standard OpenQASM 2.0 and works with other tools. For example, with Qiskit:
+The `.qasm` file is standard OpenQASM 3 and works with other tools. For example, with Qiskit (`pip install qiskit qiskit-qasm3-import`):
 
 ```python
-from qiskit import qasm2
+from qiskit import qasm3
 from qiskit.primitives import StatevectorSampler
 
-circuit = qasm2.load("examples/bell.qasm", include_path=qasm2.LEGACY_INCLUDE_PATH)
+circuit = qasm3.load("examples/bell.qasm")
 result = StatevectorSampler().run([circuit], shots=1000).result()
 print(result[0].data.c.get_counts())      # e.g. {'00': 503, '11': 497}
 ```

@@ -1,8 +1,8 @@
-//! A tiny, independent dense statevector simulator for OpenQASM 2.0 *text*.
+//! A tiny, independent dense statevector simulator for OpenQASM 3 *text*.
 //!
 //! It deliberately does not reuse the compiler's IR or simulator, so tests
 //! can check the emitted program itself. Supports the subset QCLang emits:
-//! h x y z s sdg t tdg rx ry rz cx and `measure` (recorded, not applied).
+//! h x y z s sdg t tdg rx ry rz cx swap and `measure` (recorded, not applied).
 use num_complex::Complex;
 use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
@@ -28,8 +28,8 @@ pub fn run(qasm: &str) -> Circuit {
         .lines()
         .find_map(|l| {
             l.trim()
-                .strip_prefix("qreg q[")
-                .map(|r| r.trim_end_matches("];").parse::<usize>().unwrap())
+                .strip_prefix("qubit[")
+                .map(|r| r.trim_end_matches("] q;").parse::<usize>().unwrap())
         })
         .unwrap_or(0);
     let mut c = Circuit {
@@ -44,14 +44,13 @@ pub fn run(qasm: &str) -> Circuit {
             || line.starts_with("//")
             || line.starts_with("OPENQASM")
             || line.starts_with("include")
-            || line.starts_with("qreg")
-            || line.starts_with("creg")
+            || line.starts_with("qubit[")
+            || line.starts_with("bit[")
         {
             continue;
         }
         let line = line.trim_end_matches(';');
-        if let Some(rest) = line.strip_prefix("measure ") {
-            let (q, cb) = rest.split_once("->").unwrap();
+        if let Some((cb, q)) = line.split_once(" = measure ") {
             c.measures.push((index(q), index(cb)));
             continue;
         }
@@ -113,6 +112,14 @@ impl Circuit {
                 for idx in 0..self.state.len() {
                     if idx & cb != 0 && idx & tb == 0 {
                         self.state.swap(idx, idx | tb);
+                    }
+                }
+            }
+            "swap" => {
+                let (ab, bb) = (1 << q[0], 1 << q[1]);
+                for idx in 0..self.state.len() {
+                    if idx & ab != 0 && idx & bb == 0 {
+                        self.state.swap(idx, idx ^ ab ^ bb);
                     }
                 }
             }

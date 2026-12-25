@@ -1,6 +1,6 @@
 # Classical control flow
 
-OpenQASM 2.0 describes a flat list of gate and measurement instructions; it has no loops and no general branching. QCLang therefore **evaluates classical code at compile time** while it lowers `main` (`compiler/src/qir/builder.rs`), and emits only the resulting circuit.
+QCLang emits a flat list of OpenQASM 3 gate and measurement instructions, with no loops or branches. It **evaluates classical code at compile time** while it lowers `main` (`compiler/src/qir/builder.rs`), and emits only the resulting circuit.
 
 ## What is evaluated
 
@@ -41,7 +41,7 @@ A measurement result is only known when the circuit runs. QCLang treats such val
 | Situation | Result |
 |---|---|
 | Branch or loop on a run-time value whose body has **no quantum operations** (e.g. computing a return value) | Accepted with a warning: it does not appear in the QASM. Variables assigned inside become run-time values. |
-| Branch or loop on a run-time value whose body **has** quantum operations (feed-forward, e.g. teleportation corrections) | **Error**: not supported by the OpenQASM 2.0 backend yet |
+| Branch or loop on a run-time value whose body **has** quantum operations (feed-forward, e.g. teleportation corrections) | **Error**: not supported by the OpenQASM 3 backend yet |
 | A quantum operation after a run-time branch that may `return`/`break` | **Error**: the operation would be conditional |
 | A run-time value used as a loop bound, index or angle | **Error**: must be a compile-time constant |
 
@@ -52,12 +52,12 @@ if (a == b) { return 1; }      // warning only
 return 0;
 ```
 
-OpenQASM 2.0 can express a restricted form of feed-forward (`if (creg == n) gate;`). Supporting it is planned; see [NEXT_STEPS](../development/NEXT_STEPS.md).
+OpenQASM 3 can express feed-forward directly (`if (c[0] == 1) { x q[1]; }`), but QCLang does not emit it yet. Supporting it is planned; see [NEXT_STEPS](../development/NEXT_STEPS.md).
 
 ## `qif` and `qfor`
 
 * `qfor` is accepted and currently behaves **exactly like `for`** (classical unrolling).
-* `qif`/`qelse` are parsed and type-checked, but lowering them is an error. A quantum-controlled branch has no direct OpenQASM 2.0 form. Use controlled gates (`CNOT`) instead.
+* `qif`/`qelse` are parsed and type-checked, but lowering them is an error. Use controlled gates (`CNOT`) instead.
 
 ## Functions
 

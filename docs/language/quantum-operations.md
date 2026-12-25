@@ -12,7 +12,7 @@ All qubits start in |0⟩ in OpenQASM. A `1` in the ket is prepared with an `x` 
 
 ## Gates
 
-| QCLang | Qubits | OpenQASM 2.0 (`qelib1.inc`) | Matrix / meaning |
+| QCLang | Qubits | OpenQASM 3 (`stdgates.inc`) | Matrix / meaning |
 |---|---|---|---|
 | `H(q)` | 1 | `h` | Hadamard |
 | `X(q)` `Y(q)` `Z(q)` | 1 | `x` `y` `z` | Pauli |
@@ -20,7 +20,7 @@ All qubits start in |0⟩ in OpenQASM. A `1` in the ket is prepared with an `x` 
 | `T(q)` | 1 | `t` | diag(1, e^{iπ/4}) |
 | `RX(θ, q)` `RY(θ, q)` `RZ(θ, q)` | 1 | `rx(θ)` `ry(θ)` `rz(θ)` | rotations; θ in radians, evaluated at compile time |
 | `CNOT(c, t)` | 2 | `cx` | controlled-X |
-| `SWAP(a, b)` | 2 | three `cx` | `qelib1.inc` has no `swap` |
+| `SWAP(a, b)` | 2 | `swap` | exchanges the two qubits |
 
 * Gate names are case-insensitive.
 * A gate statement acts **in place**. `H(q);` changes `q` and does not create a new qubit.

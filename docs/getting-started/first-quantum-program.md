@@ -34,13 +34,13 @@ qclang compile examples/bell.qc --show
 ```
 
 ```qasm
-qreg q[2];
-creg c[2];
+qubit[2] q;
+bit[2] c;
 
 h q[0];
 cx q[0], q[1];
-measure q[0] -> c[0];
-measure q[1] -> c[1];
+c[0] = measure q[0];
+c[1] = measure q[1];
 ```
 
 Qubits are numbered in allocation order (`a` → `q[0]`, `b` → `q[1]`), and so are classical bits.
@@ -85,7 +85,7 @@ CNOT(a, a);         // error: Qubit 'a' is passed more than once to gate CNOT
 
 ```rust
 let ra: cbit = measure(a);
-if (ra == 1) { X(b); }   // error: not supported by the OpenQASM 2.0 backend yet
+if (ra == 1) { X(b); }   // error: not supported by the OpenQASM 3 backend yet
 ```
 
 The last one is a *backend* limitation, not a type error. Classical feed-forward is on the [roadmap](../development/NEXT_STEPS.md).

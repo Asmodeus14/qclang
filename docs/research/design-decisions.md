@@ -55,3 +55,11 @@ See guiding decision 1 in [ROADMAP.md](../development/ROADMAP.md). In short: QIR
 ## D7. Single OpenQASM register per kind, numbered by allocation (inherited)
 
 Simple and verifiable, but it loses user names. Named registers are next-steps item 3.
+
+## D9. OpenQASM 3 is the only output (2026-12)
+
+**Decision.** The emitter targets OpenQASM 3 with `stdgates.inc`. OpenQASM 2.0 output was removed rather than kept as an option.
+
+**Why.** OpenQASM 2.0 can only compare a whole classical register. OpenQASM 3 handles single bits and `else`, which measurement-dependent `if` needs. One output format also means one thing to test.
+
+**Consequence.** Output is checked and executed through `qiskit-qasm3-import`, which rejects subroutines and integer variables. Functions therefore have to be inlined, and classical integer code stays evaluated at compile time (D1).

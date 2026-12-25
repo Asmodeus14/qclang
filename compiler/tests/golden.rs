@@ -78,10 +78,10 @@ fn documented_examples() {
 }
 
 #[test]
-fn golden_qasm_uses_only_declared_registers_and_qelib1_gates() {
+fn golden_qasm_uses_only_declared_registers_and_stdgates() {
     // Structural validation of every golden file, independent of the compiler.
-    const GATES: [&str; 13] = [
-        "h", "x", "y", "z", "s", "sdg", "t", "tdg", "rx", "ry", "rz", "cx", "ccx",
+    const GATES: [&str; 14] = [
+        "h", "x", "y", "z", "s", "sdg", "t", "tdg", "rx", "ry", "rz", "cx", "ccx", "swap",
     ];
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     for dir in [root.join("tests/golden"), root.join("../examples")] {
@@ -90,17 +90,17 @@ fn golden_qasm_uses_only_declared_registers_and_qelib1_gates() {
             let mut lines = qasm
                 .lines()
                 .filter(|l| !l.starts_with("//") && !l.is_empty());
-            assert_eq!(lines.next(), Some("OPENQASM 2.0;"));
-            assert_eq!(lines.next(), Some("include \"qelib1.inc\";"));
+            assert_eq!(lines.next(), Some("OPENQASM 3.0;"));
+            assert_eq!(lines.next(), Some("include \"stdgates.inc\";"));
             let (mut nq, mut nc) = (0usize, 0usize);
             for line in lines {
                 let line = line.trim_end_matches(';');
-                if let Some(n) = line.strip_prefix("qreg q[") {
-                    nq = n.trim_end_matches(']').parse().unwrap();
+                if let Some(n) = line.strip_prefix("qubit[") {
+                    nq = n.trim_end_matches("] q").parse().unwrap();
                     continue;
                 }
-                if let Some(n) = line.strip_prefix("creg c[") {
-                    nc = n.trim_end_matches(']').parse().unwrap();
+                if let Some(n) = line.strip_prefix("bit[") {
+                    nc = n.trim_end_matches("] c").parse().unwrap();
                     continue;
                 }
                 let idx = |s: &str| -> usize {
@@ -111,8 +111,7 @@ fn golden_qasm_uses_only_declared_registers_and_qelib1_gates() {
                         .parse()
                         .unwrap()
                 };
-                if let Some(rest) = line.strip_prefix("measure ") {
-                    let (q, c) = rest.split_once(" -> ").unwrap();
+                if let Some((c, q)) = line.split_once(" = measure ") {
                     assert!(idx(q) < nq && idx(c) < nc, "{}: {}", qc.display(), line);
                     continue;
                 }

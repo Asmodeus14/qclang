@@ -6,9 +6,9 @@
 //! | Provider | Where it runs | Needs |
 //! |---|---|---|
 //! | `local` | built-in statevector simulator ([`crate::simulator`]) | nothing |
-//! | `qiskit-sim` | Qiskit's ideal `StatevectorSampler`, locally | Python + `qiskit` |
-//! | `ibm-fake` | local noisy simulation of a real IBM device model | Python + `qiskit-ibm-runtime` + `qiskit-aer` |
-//! | `ibm` | **real IBM Quantum hardware** via Qiskit Runtime | Python + `qiskit-ibm-runtime` + an IBM Quantum account |
+//! | `qiskit-sim` | Qiskit's ideal `StatevectorSampler`, locally | Python + `qiskit` + `qiskit-qasm3-import` |
+//! | `ibm-fake` | local noisy simulation of a real IBM device model | the same + `qiskit-ibm-runtime` + `qiskit-aer` |
+//! | `ibm` | **real IBM Quantum hardware** via Qiskit Runtime | `qiskit-sim`'s packages + `qiskit-ibm-runtime` + an IBM Quantum account |
 //!
 //! The Qiskit-based providers go through a small Python bridge
 //! (`qiskit_bridge.py`, embedded in the binary). The bridge transpiles the
@@ -96,7 +96,7 @@ pub struct ExecutionResult {
     pub raw: serde_json::Value,
 }
 
-/// Run OpenQASM 2.0 `qasm` (for `Local`, `module` is executed directly).
+/// Run OpenQASM 3 `qasm` (for `Local`, `module` is executed directly).
 pub fn execute(
     qasm: &str,
     module: &crate::qir::QirModule,

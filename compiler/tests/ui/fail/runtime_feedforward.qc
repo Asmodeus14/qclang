@@ -1,4 +1,4 @@
-// expect-error: not supported by the OpenQASM 2.0 backend
+// expect-error: not supported by the OpenQASM 3 backend
 fn main() -> int {
     qubit a = |0>;
     qubit b = |0>;

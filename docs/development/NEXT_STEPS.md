@@ -9,7 +9,7 @@ These eight tasks follow the stabilisation pass, in dependency order. Each is sm
 | 3 | Named quantum and classical registers in OpenQASM output | ST-1 | 1 | M |
 | 4 | Function inlining with ownership transfer and a recursion check | ST-2 | 1 | M |
 | 5 | Gates `Sdg Tdg CZ CCX U` and a `PI` constant | ST-4 | — | S |
-| 6 | Classical feed-forward with OpenQASM 2.0 `if (creg == n)` | ST-3 | 3, 4 | L |
+| 6 | Classical feed-forward with OpenQASM 3 `if` | ST-3 | 3, 4 | L |
 | 7 | Stable textual IR and IR-level golden tests | ST-5 | 1, 2 | M |
 | 8 | Commutation-aware gate cancellation on a circuit DAG | MT-1 | 5, 7 | L |
 
@@ -28,7 +28,7 @@ Original plan:
 * **Done when:** every remaining variant is produced and handled; the docs no longer need a naming caveat.
 
 ## 3. Named registers
-* `qreg data[3]` → `qreg data[3];`; each loose `qubit x` → `qreg x[1];`; `cbit` arrays → `creg name[n];`; scalar `cbit`s → `creg name[1];`.
+* `qreg data[3]` → `qubit[3] data;`; each loose `qubit x` → `qubit x;`; `cbit` arrays → `bit[n] name;`; scalar `cbit`s → `bit name;`.
 * Sanitise names against OpenQASM keywords.
 * **Done when:** goldens are regenerated and reviewed, and `script/validate_qasm.py` passes.
 
@@ -44,8 +44,8 @@ Original plan:
 * **Done when:** each gate has golden, lowering and equivalence coverage, and cancellation includes `S·Sdg`, `T·Tdg` and `CZ·CZ`.
 
 ## 6. Feed-forward
-* Limited to: condition `cbit == 0|1` (or `!=`); a body made only of gate applications; an optional else. Each tested cbit lives in its own one-bit `creg`.
-* Emit `if (m == 1) x q[2];` per gate.
+* Limited to: condition `cbit == 0|1` (or `!=`); a body made only of gate applications; an optional else.
+* Emit `if (c[0] == 1) { x q[2]; }`, with an `else` block where needed.
 * Extend the verifier, the built-in simulator and the test statevector simulator with conditional gates (branching over measurement outcomes).
 * **Done when:** a teleportation example (rewritten to keep ownership in `main` or to use inlining) compiles. A Qiskit simulation over |0⟩, |1⟩ and |+⟩ inputs confirms that Bob's qubit matches.
 
@@ -57,4 +57,4 @@ Original plan:
 * Build a per-wire DAG and cancel inverse pairs that are adjacent on all their wires. Add a minimal, documented commutation table.
 * **Done when:** the randomized equivalence suite (extended to 1000 circuits) passes, and `H(a) H(b) H(a) → H(b)` is in the goldens.
 
-**Not in this batch:** OpenQASM 3, QIR-Alliance export, providers, and a richer type system. Those come after tasks 1–8, as the roadmap describes.
+**Not in this batch:** QIR-Alliance export, providers, and a richer type system. Those come after tasks 1–8, as the roadmap describes.

@@ -168,7 +168,7 @@ fn cli_rejects_unknown_provider() {
 
 #[test]
 fn qiskit_sim_matches_local_provider() {
-    if !qiskit_available(&["qiskit"]) {
+    if !qiskit_available(&["qiskit", "qiskit_qasm3_import"]) {
         return;
     }
     let r = run(&order_program(), Provider::QiskitSim, 100);
@@ -180,7 +180,12 @@ fn qiskit_sim_matches_local_provider() {
 
 #[test]
 fn ibm_fake_device_runs_transpiled_circuit() {
-    if !qiskit_available(&["qiskit", "qiskit_ibm_runtime", "qiskit_aer"]) {
+    if !qiskit_available(&[
+        "qiskit",
+        "qiskit_qasm3_import",
+        "qiskit_ibm_runtime",
+        "qiskit_aer",
+    ]) {
         return;
     }
     let r = run(&bell_program(), Provider::IbmFake, 1000);

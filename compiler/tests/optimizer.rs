@@ -11,7 +11,7 @@ fn adjacent_inverse_pairs_cancel() {
         "qubit a = |0>; H(a); H(a); let r: cbit = measure(a);",
     ))
     .unwrap();
-    assert_eq!(body(&qasm), vec!["measure q[0] -> c[0];"]);
+    assert_eq!(body(&qasm), vec!["c[0] = measure q[0];"]);
 }
 
 #[test]
@@ -21,7 +21,7 @@ fn nested_pairs_cancel_completely() {
         "qubit a = |0>; H(a); X(a); X(a); H(a); let r: cbit = measure(a);",
     ))
     .unwrap();
-    assert_eq!(body(&qasm), vec!["measure q[0] -> c[0];"]);
+    assert_eq!(body(&qasm), vec!["c[0] = measure q[0];"]);
 }
 
 #[test]
@@ -55,7 +55,7 @@ fn dead_qubit_elimination_removes_unobservable_gates() {
     );
     assert_eq!(
         body(&compile_opt(&src).unwrap()),
-        vec!["h q[0];", "measure q[0] -> c[0];"]
+        vec!["h q[0];", "c[0] = measure q[0];"]
     );
 }
 
@@ -66,7 +66,7 @@ fn dead_qubit_elimination_keeps_entangled_partners() {
         main_with("qubit a = |0>; qubit b = |0>; H(b); CNOT(b, a); let r: cbit = measure(a);");
     assert_eq!(
         body(&compile_opt(&src).unwrap()),
-        vec!["h q[1];", "cx q[1], q[0];", "measure q[0] -> c[0];"]
+        vec!["h q[1];", "cx q[1], q[0];", "c[0] = measure q[0];"]
     );
 }
 
@@ -85,7 +85,7 @@ fn initial_state_is_preserved() {
     let src = main_with("qubit a = |1>; X(a); X(a); let r: cbit = measure(a);");
     assert_eq!(
         body(&compile_opt(&src).unwrap()),
-        vec!["x q[0];", "measure q[0] -> c[0];"]
+        vec!["x q[0];", "c[0] = measure q[0];"]
     );
 }
 

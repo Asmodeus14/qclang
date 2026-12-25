@@ -141,7 +141,7 @@ jobs:
             ### 🧪 Basic Usage
             
             **1. Compile to OpenQASM**
-            Generate OpenQASM 2.0 code from your `.qc` source:
+            Generate OpenQASM 3 code from your `.qc` source:
             ```bash
             qclang compile my_circuit.qc --show
             ```

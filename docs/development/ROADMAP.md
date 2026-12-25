@@ -5,7 +5,7 @@ This roadmap starts from the state described in [FINAL_REPORT.md](FINAL_REPORT.m
 ## Guiding decisions
 
 1. **Keep QCLang's own IR, and make it a proper circuit IR.** QCLang's value is in its front end (affine typing, compile-time classical evaluation). Its IR must preserve source spans and ownership facts, and nothing external does that for us. Adopting LLVM/QIR-Alliance QIR *as the internal IR* would mean a C++ toolchain dependency and an SSA/pointer model that hides the circuit structure our optimizer needs. MLIR quantum dialects (e.g. those used by CUDA-Q or Catalyst) are a better conceptual fit, but tie the project to the LLVM build. **Recommendation:** evolve `qir/` into an explicitly ordered, span-carrying circuit IR with a DAG view, and treat OpenQASM 3 and QIR-Alliance QIR as *export targets*. Rename the module to avoid confusion with QIR-Alliance QIR (e.g. `cir/`).
-2. **Separate compiler backends from execution providers.** A backend turns IR into an artifact (OpenQASM 2/3, QIR). A provider submits an artifact somewhere (local simulator, Qiskit runtime, vendor cloud) and returns results. Compiling to QASM never implies execution.
+2. **Separate compiler backends from execution providers.** A backend turns IR into an artifact (OpenQASM 3, QIR). A provider submits an artifact somewhere (local simulator, Qiskit runtime, vendor cloud) and returns results. Compiling to QASM never implies execution.
 3. **Only verifiable transformations.** Every optimization lands with randomized equivalence tests against an independent simulator, as the current passes do.
 4. **Fail loudly.** New language features are either fully lowered or rejected. No partial support.
 
@@ -13,10 +13,9 @@ This roadmap starts from the state described in [FINAL_REPORT.md](FINAL_REPORT.m
 
 | Project | Relevance |
 |---|---|
-| [OpenQASM 2.0](https://arxiv.org/abs/1707.03429) | current target; `qelib1.inc` gate set |
-| [OpenQASM 3](https://openqasm.com/) (3.1 released) | next target: classical types, `if`/`while` on measurement results, subroutines, `switch` |
+| [OpenQASM 3](https://openqasm.com/) (3.1 released) | current and only target; `stdgates.inc` gate set. Not used yet: `if`/`while` on measurement results, classical types, subroutines, `switch` |
 | [QIR Alliance spec](https://github.com/qir-alliance/qir-spec) (Base and Adaptive profiles, v1.0) | LLVM-based IR accepted by several hardware providers; Adaptive profile allows mid-circuit classical control |
-| [Qiskit](https://github.com/Qiskit/qiskit) | `qasm2`/`qasm3` import used for validation; transpiler as a reference for routing/basis translation |
+| [Qiskit](https://github.com/Qiskit/qiskit) | `qasm3` import (`qiskit-qasm3-import`) used for validation and execution; transpiler as a reference for routing/basis translation |
 | [Cirq](https://github.com/quantumlib/Cirq) | Moment-based circuit model; QASM import |
 | [LLVM](https://llvm.org/) / [MLIR](https://mlir.llvm.org/) | QIR is LLVM IR; MLIR dialects inspire IR layering |
 
@@ -45,10 +44,10 @@ This roadmap starts from the state described in [FINAL_REPORT.md](FINAL_REPORT.m
 
 ---
 
-## Short-term development (language completeness on OpenQASM 2.0)
+## Short-term development (language completeness on OpenQASM 3)
 
 ### ST-1 Named registers in output
-* **Objective:** preserve user names. `qreg q[3]` + `qubit anc` should become `qreg q[3]; qreg anc[1];`, and a `cbit` array `c` should become `creg c[n]`.
+* **Objective:** preserve user names. `qreg q[3]` + `qubit anc` should become `qubit[3] q; qubit anc;`, and a `cbit` array `c` should become `bit[n] c`.
 * **Technical:** record a register name and offset per allocation in the IR. The emitter groups allocations by register. Name mangling avoids clashes with OpenQASM keywords.
 * **Dependencies:** IM-1 (shares IR metadata changes). **Affected:** builder, `qir/types.rs`, `codegen/qasm.rs`, goldens.
 * **Acceptance:** all goldens show user names; Qiskit validation passes; `measure` targets the user's array.
@@ -61,10 +60,10 @@ This roadmap starts from the state described in [FINAL_REPORT.md](FINAL_REPORT.m
 * **Acceptance:** `tests/structs.qc` compiles (with its expect-error header removed); recursion gives a clear error; ownership tests cover pass-and-return.
 * **Complexity:** M. **Tests:** lowering, affine, golden.
 
-### ST-3 Classical feed-forward via OpenQASM 2.0 `if`
+### ST-3 Classical feed-forward via OpenQASM 3 `if`
 * **Objective:** support `if (r == 1) { X(q); }` where `r` is a measurement result.
-* **Technical:** OpenQASM 2.0 only allows `if (creg == int) <single gate>;` on a *whole* classical register. The approach: allocate each measurement-tested `cbit` into its own one-bit `creg` (needs ST-1), and lower a branch whose body is a sequence of gates conditioned on one `cbit == const` into a sequence of `if` instructions. Reject anything more complex (else-branches become `if (c==0)`; nested or compound conditions are rejected). Extend the verifier and the test simulator to model conditional gates.
-* **Dependencies:** ST-1. **Affected:** builder (runtime-region handling), IR (`ConditionalGate` op), verifier, emitter, simulator, `tests/common/statevector.rs`.
+* **Technical:** OpenQASM 3 conditions blocks on single bits: `if (c[0] == 1) { ... } else { ... }`. Lower a branch on a measured `cbit` to such a block, and reject conditions that cannot be expressed with an error. Extend the verifier and the test simulator to model conditional gates.
+* **Dependencies:** none. **Affected:** builder (runtime-region handling), IR (`ConditionalGate` op), verifier, emitter, simulator, `tests/common/statevector.rs`.
 * **Acceptance:** a corrected `teleport.qc` (passing qubits by inlining, with Bob's corrections) compiles. Qiskit simulation of the output shows Bob's qubit equals the input state for |0⟩, |1⟩ and |+⟩ inputs.
 * **Complexity:** L. **Tests:** lowering, golden, Qiskit-based teleportation check.
 
@@ -95,7 +94,10 @@ This roadmap starts from the state described in [FINAL_REPORT.md](FINAL_REPORT.m
 * **Dependencies:** MT-1 (DAG). **Complexity:** S–M.
 * **Acceptance:** numbers match Qiskit's `count_ops`/`depth` on all goldens.
 
-### MT-3 OpenQASM 3 backend (Phase D)
+### MT-3 OpenQASM 3 backend (Phase D) — **implemented (2026-12)**
+* Delivered as the only backend: the emitter was switched to OpenQASM 3 and OpenQASM 2 was dropped. `if` on bits is ST-3.
+
+Original plan:
 * **Why:** OpenQASM 3 (current release 3.1) expresses mid-circuit measurement feedback, loops and subroutines natively, which are exactly the constructs QCLang currently rejects.
 * **Technical:** a second emitter over the same IR. Start with the OpenQASM 2-equivalent subset plus `if` on bits (ST-3), then optionally emit `for` loops instead of unrolling.
 * **Dependencies:** ST-1, ST-3. **Complexity:** M.
@@ -108,7 +110,7 @@ This roadmap starts from the state described in [FINAL_REPORT.md](FINAL_REPORT.m
 Original plan:
 * **Objective:** `qclang run --provider qiskit-aer --shots N` produces counts by calling an external Python environment. It is optional and off by default.
 * **Technical:** a subprocess bridge passing QASM over stdin; no Python linked into the compiler. Clear errors if Python or Qiskit is missing.
-* **Dependencies:** none (works with OpenQASM 2 output). **Complexity:** M.
+* **Dependencies:** none. **Complexity:** M.
 * **Risks:** environment fragility on Windows; must never be required by `cargo test`.
 * **Acceptance:** documented; integration test gated on an environment variable.
 

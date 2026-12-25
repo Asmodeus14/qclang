@@ -9,7 +9,7 @@
 | 5 | Lowering | `qir::builder::QirBuilder` | AST → `QirModule` (main only) | `Lowering error at line L:` |
 | 6 | Verification | `qir::analysis::QirAnalyzer` | IR → checked | `IR verification error:` |
 | 7 | Optimization (`-O`) | `qir::optimizer::QirOptimizer` | IR → IR, then re-verified | `IR verification error after optimization:` |
-| 8 | Emission | `codegen::QASMGenerator` | IR → OpenQASM 2.0 + stats | (internal errors only) |
+| 8 | Emission | `codegen::QASMGenerator` | IR → OpenQASM 3 + stats | (internal errors only) |
 
 Each phase runs only if the previous phases succeeded.
 
@@ -51,7 +51,7 @@ Optional. Two passes are iterated to a fixed point, then the result is verified 
 
 ## 8. Emission
 
-Translates the single block of `main` to OpenQASM 2.0 and computes statistics. See [Code generation](code-generation.md).
+Translates the single block of `main` to OpenQASM 3 and computes statistics. See [Code generation](code-generation.md).
 
 ## Worked example
 

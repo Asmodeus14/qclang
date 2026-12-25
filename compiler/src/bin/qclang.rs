@@ -18,7 +18,7 @@ const REPO_URL: &str = "https://github.com/Asmodeus14/qclang";
 #[command(name = APP_NAME)]
 #[command(author = "QCLang Team")]
 #[command(version = cargo_crate_version!())]
-#[command(about = "QCLang compiler: affine-typed quantum programs to OpenQASM 2.0", long_about = None)]
+#[command(about = "QCLang compiler: affine-typed quantum programs to OpenQASM 3", long_about = None)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -35,7 +35,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Compile QCLang source files to OpenQASM 2.0
+    /// Compile QCLang source files to OpenQASM 3
     #[command(arg_required_else_help = true)]
     Compile {
         /// Input QCLang files
@@ -178,7 +178,7 @@ enum Commands {
 
 #[derive(ValueEnum, Clone, Debug, PartialEq)]
 enum OutputFormat {
-    /// OpenQASM 2.0 (.qasm)
+    /// OpenQASM 3 (.qasm)
     Qasm,
     /// Statistics, warnings and QASM as JSON (.json)
     Json,
@@ -315,7 +315,7 @@ fn show_info() {
         std::env::consts::ARCH,
         std::env::consts::OS
     );
-    println!("{:<15} : OpenQASM 2.0", "Target");
+    println!("{:<15} : OpenQASM 3", "Target");
     println!(
         "{:<15} : Gate cancellation, dead-qubit elimination (with -O)",
         "Optimizations"
@@ -323,7 +323,7 @@ fn show_info() {
     println!();
     println!("{}", "Description:".bold());
     println!("  QCLang is a quantum programming language with Rust-inspired syntax and");
-    println!("  affine (use-at-most-once) checking of qubits. It compiles to OpenQASM 2.0.");
+    println!("  affine (use-at-most-once) checking of qubits. It compiles to OpenQASM 3.");
 }
 
 // ---------------- Update Logic ----------------
@@ -459,7 +459,7 @@ fn json_report(file: &Path, res: &CompilationResult) -> serde_json::Value {
     serde_json::json!({
         "file": file.display().to_string(),
         "compiler_version": qclang_compiler::VERSION,
-        "target": "OpenQASM 2.0",
+        "target": "OpenQASM 3",
         "stats": {
             "qubits": res.stats.qubits,
             "cbits": res.stats.cbits,
@@ -677,7 +677,7 @@ fn run_file(
         "Optimization",
         if optimize { "Yes" } else { "No" }
     );
-    println!("{:<15}: OpenQASM 2.0", "Output");
+    println!("{:<15}: OpenQASM 3", "Output");
     println!();
 
     println!("{}", "Circuit Statistics".bold().underline());
@@ -890,31 +890,35 @@ fn show_providers() -> bool {
     };
     let has = |k: &str| report[k].is_string();
     let version = |k: &str| report[k].as_str().unwrap_or("").to_string();
+    // `pip install` command for the packages a provider still needs, if any.
+    // Every provider reads OpenQASM 3 through qiskit-qasm3-import.
+    let install = |extra: &[&str]| {
+        let missing: Vec<String> = ["qiskit", "qiskit_qasm3_import"]
+            .iter()
+            .chain(extra)
+            .filter(|m| !has(m))
+            .map(|m| m.replace('_', "-"))
+            .collect();
+        (!missing.is_empty()).then(|| format!("pip install {}", missing.join(" ")))
+    };
+    let sim_missing = install(&[]);
     line(
         "qiskit-sim",
-        has("qiskit"),
-        &if has("qiskit") {
-            format!("ideal simulation, qiskit {}", version("qiskit"))
-        } else {
-            "pip install qiskit".to_string()
-        },
+        sim_missing.is_none(),
+        &sim_missing.unwrap_or_else(|| format!("ideal simulation, qiskit {}", version("qiskit"))),
     );
-    let fake_ok = has("qiskit_ibm_runtime") && has("qiskit_aer");
+    let fake_missing = install(&["qiskit_ibm_runtime", "qiskit_aer"]);
     line(
         "ibm-fake",
-        fake_ok,
-        if fake_ok {
-            "noisy local models of IBM devices"
-        } else {
-            "pip install qiskit-ibm-runtime qiskit-aer"
-        },
+        fake_missing.is_none(),
+        &fake_missing.unwrap_or_else(|| "noisy local models of IBM devices".to_string()),
     );
-    let ibm_ok = has("qiskit_ibm_runtime") && has("ibm_credentials");
+    let ibm_missing = install(&["qiskit_ibm_runtime"]);
     line(
         "ibm",
-        ibm_ok,
-        &if !has("qiskit_ibm_runtime") {
-            "pip install qiskit-ibm-runtime".to_string()
+        ibm_missing.is_none() && has("ibm_credentials"),
+        &if let Some(command) = ibm_missing {
+            command
         } else if !has("ibm_credentials") {
             "no IBM Quantum credentials found (see docs/runtime/ibm-quantum.md)".to_string()
         } else {

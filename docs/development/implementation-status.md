@@ -57,20 +57,20 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 
 | Feature | Status | Location | Tests | Known limitations |
 |---|---|---|---|---|
-| OpenQASM 2.0 emission | Implemented | `codegen/qasm.rs` | `tests/golden.rs`, Qiskit script | single `q`/`c` registers; user names not preserved |
-| Gates `h x y z s t rx ry rz cx`, SWAP decomposition | Implemented | codegen | `tests/golden.rs` | `sdg tdg ccx u3` supported by the emitter but not producible from source |
+| OpenQASM 3 emission | Implemented | `codegen/qasm.rs` | `tests/golden.rs`, Qiskit script | single `q`/`c` registers; user names not preserved |
+| Gates `h x y z s t rx ry rz cx swap` | Implemented | codegen | `tests/golden.rs` | `sdg tdg ccx cswap u3` supported by the emitter but not producible from source |
 | Statistics and depth | Implemented | codegen | `tests/lowering.rs`, `tests/cli.rs` | |
 | Validation with an independent parser | Implemented (manual) | `script/validate_qasm.py` | — | not in CI |
-| OpenQASM 2.0 `if`, `barrier`, `reset`, custom `gate` | Not implemented | — | — | |
-| OpenQASM 3 | Planned | — | — | |
+| OpenQASM 3 `if`, loops, `def`, `barrier`, `reset`, custom `gate` | Not implemented | — | — | |
+| OpenQASM 2 | Not supported | — | — | replaced by OpenQASM 3 |
 
 ## Runtime and tools
 
 | Feature | Status | Location | Tests | Known limitations |
 |---|---|---|---|---|
 | Built-in simulator (`--provider local`, `--simulate`) | Implemented | `simulator.rs`, `execution/mod.rs` | `tests/execution.rs`, `tests/cli.rs` | no seed, no noise, dense 2ⁿ |
-| Qiskit ideal simulation (`--provider qiskit-sim`) | Implemented | `execution/`, `qiskit_bridge.py` | `tests/execution.rs` (when `QCLANG_PYTHON` set) | needs Python + qiskit |
-| Noisy IBM device models (`--provider ibm-fake`) | Implemented | `execution/`, `qiskit_bridge.py` | `tests/execution.rs` (when `QCLANG_PYTHON` set) | needs qiskit-ibm-runtime + qiskit-aer |
+| Qiskit ideal simulation (`--provider qiskit-sim`) | Implemented | `execution/`, `qiskit_bridge.py` | `tests/execution.rs` (when `QCLANG_PYTHON` set) | needs Python + qiskit + qiskit-qasm3-import |
+| Noisy IBM device models (`--provider ibm-fake`) | Implemented | `execution/`, `qiskit_bridge.py` | `tests/execution.rs` (when `QCLANG_PYTHON` set) | also needs qiskit-ibm-runtime + qiskit-aer |
 | Real IBM Quantum hardware (`--provider ibm`, `job`, `backends`) | Implemented (not yet run against the live service) | `execution/`, `qiskit_bridge.py` | missing-credentials path only | needs an IBM Quantum account; shares the transpile/submit code with `ibm-fake` |
 | Other hardware vendors (IonQ, Braket, Azure) | Planned | — | — | |
 | `runtime` crate | Not implemented | `runtime/` | builds in CI | placeholder; execution lives in `compiler/src/execution/` |

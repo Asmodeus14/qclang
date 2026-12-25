@@ -16,7 +16,7 @@ fn only_main_is_lowered() {
     // Regression: every function was emitted into the same circuit.
     let qasm = ok("fn helper() -> int { qubit z = |0>; X(z); return 0; }
                    fn main() -> int { qubit a = |0>; H(a); let r: cbit = measure(a); return 0; }");
-    assert_eq!(body(&qasm), vec!["h q[0];", "measure q[0] -> c[0];"]);
+    assert_eq!(body(&qasm), vec!["h q[0];", "c[0] = measure q[0];"]);
 }
 
 #[test]
@@ -125,7 +125,7 @@ fn register_broadcast() {
 fn ket_initialisation() {
     let qasm = ok(&main_with("qreg q[3] = |101>; qubit a = |1>;"));
     assert_eq!(body(&qasm), vec!["x q[0];", "x q[2];", "x q[3];"]);
-    assert!(qasm.contains("qreg q[4];"));
+    assert!(qasm.contains("qubit[4] q;"));
 }
 
 #[test]
@@ -135,9 +135,9 @@ fn measurement_into_classical_register_slot() {
     ));
     assert_eq!(
         body(&qasm),
-        vec!["measure q[0] -> c[1];", "measure q[1] -> c[0];"]
+        vec!["c[1] = measure q[0];", "c[0] = measure q[1];"]
     );
-    assert!(qasm.contains("creg c[2];"));
+    assert!(qasm.contains("bit[2] c;"));
 }
 
 #[test]
@@ -147,7 +147,7 @@ fn aliases_refer_to_the_same_qubit() {
     ));
     assert_eq!(
         body(&qasm),
-        vec!["h q[0];", "x q[0];", "measure q[0] -> c[0];"]
+        vec!["h q[0];", "x q[0];", "c[0] = measure q[0];"]
     );
 }
 
@@ -182,7 +182,7 @@ fn qif_is_rejected() {
 fn runtime_condition_with_quantum_ops_is_rejected() {
     err(
         &main_with("qubit a = |0>; qubit b = |0>; let r: cbit = measure(a); if (r == 1) { X(b); }"),
-        "not supported by the OpenQASM 2.0 backend",
+        "not supported by the OpenQASM 3 backend",
     );
 }
 
@@ -223,11 +223,12 @@ fn integer_division_by_zero_is_rejected() {
 }
 
 #[test]
-fn no_measurements_no_creg() {
+fn empty_registers_are_not_declared() {
+    let declares = |qasm: &str, ty: &str| qasm.lines().any(|l| l.starts_with(ty));
     let qasm = ok(&main_with("qubit q = |0>; H(q);"));
-    assert!(!qasm.contains("creg"));
+    assert!(declares(&qasm, "qubit[") && !declares(&qasm, "bit["));
     let qasm = ok(&main_with(""));
-    assert!(!qasm.contains("qreg") && !qasm.contains("creg"));
+    assert!(!declares(&qasm, "qubit[") && !declares(&qasm, "bit["));
 }
 
 #[test]
@@ -272,9 +273,9 @@ fn statistics_and_depth() {
     // a CNOT chain is sequential
     let s = stats("qreg q[3] = |000>; CNOT(q[0], q[1]); CNOT(q[1], q[2]);");
     assert_eq!(s.depth, 2);
-    // SWAP is emitted as three CNOTs
+    // SWAP is one instruction in stdgates.inc
     let s = stats("qubit a = |0>; qubit b = |0>; SWAP(a, b);");
-    assert_eq!((s.gates, s.depth), (3, 3));
+    assert_eq!((s.gates, s.depth), (1, 1));
     // measurements writing the same classical bit are ordered
     let s = stats("qreg q[2] = |00>; mut cbit c[1]; c[0] = measure(q[0]); c[0] = measure(q[1]);");
     assert_eq!((s.measurements, s.depth), (2, 2));

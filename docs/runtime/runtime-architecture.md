@@ -1,11 +1,11 @@
 # Runtime architecture
 
-Compiling and executing are separate steps. The compiler turns a `.qc` program into OpenQASM 2.0. An **execution provider** takes that circuit and runs it. Generating QASM never executes anything by itself.
+Compiling and executing are separate steps. The compiler turns a `.qc` program into OpenQASM 3. An **execution provider** takes that circuit and runs it. Generating QASM never executes anything by itself.
 
 ```
 qclang run prog.qc --provider <P> [--backend DEVICE] [--shots N]
           │
-          ├─ compile ──▶ verified IR + OpenQASM 2.0
+          ├─ compile ──▶ verified IR + OpenQASM 3
           │
           └─ execute (compiler/src/execution/)
                ├─ local       built-in statevector simulator (Rust, no dependencies)
@@ -20,7 +20,7 @@ qclang run prog.qc --provider <P> [--backend DEVICE] [--shots N]
 | Provider | Runs on | Noise | Needs | Status |
 |---|---|---|---|---|
 | `local` (default) | QCLang's dense statevector simulator | none | nothing | Implemented |
-| `qiskit-sim` | Qiskit `StatevectorSampler` | none | Python + `qiskit` | Implemented, tested |
+| `qiskit-sim` | Qiskit `StatevectorSampler` | none | Python + `qiskit`, `qiskit-qasm3-import` | Implemented, tested |
 | `ibm-fake` | Qiskit Aer, using a calibrated model of a real IBM device | device model | + `qiskit-ibm-runtime`, `qiskit-aer` | Implemented, tested |
 | `ibm` | **real IBM Quantum hardware** | real | + `qiskit-ibm-runtime`, IBM Quantum account | Implemented. Shares its code with `ibm-fake`; not yet run against IBM's service in testing |
 

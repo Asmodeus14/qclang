@@ -1,6 +1,6 @@
 // src/qir/builder.rs - lowers a checked AST to QCLang's internal IR
 //
-// The OpenQASM 2.0 target is a flat circuit, so the builder *evaluates* all
+// The emitted OpenQASM 3 is a flat circuit, so the builder *evaluates* all
 // classical computation at compile time while it walks `main`:
 //
 // * int/float/bool expressions are folded to constants;
@@ -157,7 +157,7 @@ impl QirBuilder {
             return self.fail(
                 line,
                 format!(
-                    "Quantum operation after {}: the OpenQASM 2.0 backend cannot condition quantum operations on run-time values yet",
+                    "Quantum operation after {}: the OpenQASM 3 backend cannot condition quantum operations on run-time values yet",
                     reason
                 ),
             );
@@ -359,7 +359,7 @@ impl QirBuilder {
             return self.fail(
                 line,
                 format!(
-                    "Quantum operations inside {} are not supported by the OpenQASM 2.0 backend yet (classical feed-forward is planned)",
+                    "Quantum operations inside {} are not supported by the OpenQASM 3 backend yet (classical feed-forward is planned)",
                     what
                 ),
             );

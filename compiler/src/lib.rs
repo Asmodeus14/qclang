@@ -5,7 +5,7 @@
 //! ```text
 //! source -> lexer -> parser -> semantic analysis -> ownership (affine) check
 //!        -> QIR builder (constant evaluation + unrolling) -> QIR verifier
-//!        -> [optimizer, if enabled -> QIR verifier] -> OpenQASM 2.0 emitter
+//!        -> [optimizer, if enabled -> QIR verifier] -> OpenQASM 3 emitter
 //! ```
 //!
 //! "QIR" in this crate is QCLang's own internal IR; it is not the QIR
@@ -49,9 +49,9 @@ pub fn git_commit_hash() -> String {
 /// Statistics about the generated OpenQASM program.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct CompileStats {
-    /// Qubits declared in `qreg q[..]`.
+    /// Qubits declared in `qubit[..] q`.
     pub qubits: usize,
-    /// Classical bits declared in `creg c[..]`.
+    /// Classical bits declared in `bit[..] c`.
     pub cbits: usize,
     /// Gate instructions emitted (excluding measurements).
     pub gates: usize,
@@ -105,17 +105,17 @@ impl Compiler {
             "• Adjacent inverse-gate cancellation (state-preserving)",
             "• Dead-qubit elimination (preserves measured-bit distribution)",
             "Backend",
-            "• OpenQASM 2.0 (qelib1.inc): h x y z s t rx ry rz cx; SWAP as 3 cx",
+            "• OpenQASM 3 (stdgates.inc): h x y z s t rx ry rz cx swap",
             "Execution (`qclang run --provider ...`)",
             "• local: built-in statevector simulator (no dependencies)",
             "• qiskit-sim: ideal Qiskit simulation; ibm-fake: noisy local models of IBM devices",
             "• ibm: real IBM Quantum hardware via Qiskit Runtime (needs Python, qiskit-ibm-runtime and an IBM Quantum account)",
             "Not supported yet",
-            "• User function calls (inlining), qif, run-time classical control of quantum ops, OpenQASM 3, QIR-Alliance QIR, non-IBM hardware",
+            "• User function calls (inlining), qif, run-time classical control of quantum ops, QIR-Alliance QIR, non-IBM hardware",
         ]
     }
 
-    /// Compile QCLang source to OpenQASM 2.0.
+    /// Compile QCLang source to OpenQASM 3.
     ///
     /// On failure, returns every diagnostic of the first failing phase.
     pub fn compile_with_stats(
@@ -183,7 +183,7 @@ impl Compiler {
             }
         }
 
-        // 8. CODE GENERATION (OpenQASM 2.0)
+        // 8. CODE GENERATION (OpenQASM 3)
         let mut qasm_generator = QASMGenerator::new();
         let qasm = qasm_generator.generate(&qir_module)?;
 

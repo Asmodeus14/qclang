@@ -9,8 +9,8 @@ qclang run examples/bell.qc --provider ibm --shots 1024
 ## How it works
 
 ```
-your .qc  ──qclang──▶  OpenQASM 2.0  ──Python bridge (Qiskit)──▶  IBM Quantum
-                                       1. parse with qiskit.qasm2
+your .qc  ──qclang──▶  OpenQASM 3    ──Python bridge (Qiskit)──▶  IBM Quantum
+                                       1. parse with qiskit.qasm3 (qiskit-qasm3-import)
                                        2. transpile to the device's native gates and qubit layout
                                        3. submit with the SamplerV2 primitive
                                        4. wait, then return counts as JSON
@@ -26,7 +26,7 @@ Real devices only accept circuits written in their native gate set (e.g. `ecr`, 
 
    ```bash
    python -m venv ~/.qclang-venv
-   ~/.qclang-venv/bin/pip install qiskit qiskit-ibm-runtime qiskit-aer   # qiskit-aer is only needed for ibm-fake
+   ~/.qclang-venv/bin/pip install qiskit qiskit-qasm3-import qiskit-ibm-runtime qiskit-aer   # qiskit-aer is only needed for ibm-fake
    ```
 
    Then point QCLang at that interpreter:
@@ -112,7 +112,7 @@ bits    count    prob
 
 ## Verification status
 
-* `ibm-fake` and `qiskit-sim` are covered by `compiler/tests/execution.rs`, run with Qiskit 2.6.2, qiskit-ibm-runtime 0.52.0 and qiskit-aer 0.18.2. These tests run when `QCLANG_PYTHON` is set and are skipped otherwise, including in CI.
+* `ibm-fake` and `qiskit-sim` are covered by `compiler/tests/execution.rs`, run with Qiskit 2.6.3, qiskit-qasm3-import 0.6.0, qiskit-ibm-runtime 0.53.0 and qiskit-aer 0.18.4. These tests run when `QCLANG_PYTHON` is set and are skipped otherwise, including in CI.
 * The real-hardware path (`--provider ibm`) shares all of its code with `ibm-fake`, except for account lookup, device selection and job polling. It has **not** been run against IBM's service by the QCLang developers in this change, because that requires an account. The error path for missing credentials is tested.
 
 ## Troubleshooting
@@ -120,6 +120,7 @@ bits    count    prob
 | Message | Fix |
 |---|---|
 | `cannot start Python ('python3')` | Install Python, or set `QCLANG_PYTHON` |
+| `Python package 'qiskit_qasm3_import' is not installed` | `pip install qiskit-qasm3-import` in the interpreter `QCLANG_PYTHON` points to; every Qiskit provider needs it |
 | `Python package 'qiskit_ibm_runtime' is not installed` | `pip install qiskit-ibm-runtime` in the interpreter `QCLANG_PYTHON` points to |
 | `Could not connect to IBM Quantum: Unable to find account` | Do setup step 3, or set `QISKIT_IBM_TOKEN` |
 | `The program has no measurements` | Add `measure(...)` for the qubits you want to read |

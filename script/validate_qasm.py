@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Independently validate QCLang's OpenQASM 2.0 output with Qiskit.
+"""Independently validate QCLang's OpenQASM 3 output with Qiskit.
 
 Not part of the Rust build: Qiskit is only needed for this optional check.
 
-    python -m venv .venv && .venv/bin/pip install qiskit   # or .venv\\Scripts\\pip on Windows
+    python -m venv .venv && .venv/bin/pip install qiskit qiskit-qasm3-import   # or .venv\\Scripts\\pip on Windows
     .venv/bin/python script/validate_qasm.py
 
 What it checks:
-  1. Every checked-in golden/example .qasm file parses with `qiskit.qasm2.loads`
-     (Qiskit's spec-following OpenQASM 2.0 parser) using the standard qelib1.inc.
+  1. Every checked-in golden/example .qasm file parses with `qiskit.qasm3.loads`
+     (the `qiskit-qasm3-import` package, built on the OpenQASM 3 reference parser).
   2. For selected examples, the circuit's ideal statevector (measurements
      removed) matches the analytically expected state.
 
@@ -20,11 +20,12 @@ import sys
 
 try:
     import numpy as np
-    from qiskit import qasm2
+    import qiskit_qasm3_import  # noqa: F401 - used by qiskit.qasm3.loads
+    from qiskit import qasm3
     from qiskit.quantum_info import Statevector
     import qiskit
 except ImportError:  # pragma: no cover
-    sys.exit("qiskit is not installed; see the module docstring")
+    sys.exit("qiskit and qiskit-qasm3-import are required; see the module docstring")
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 QASM_DIRS = [ROOT / "examples", ROOT / "compiler" / "tests" / "golden", ROOT / "tests"]
@@ -36,7 +37,7 @@ def unitary_part(circuit):
 
 
 def expect_state(path, expected):
-    circuit = qasm2.loads(path.read_text(), include_path=qasm2.LEGACY_INCLUDE_PATH)
+    circuit = qasm3.loads(path.read_text())
     state = Statevector.from_instruction(unitary_part(circuit))
     ok = state.equiv(Statevector(expected))
     print(f"  statevector {path.relative_to(ROOT)}: {'OK' if ok else 'MISMATCH'}")
@@ -51,7 +52,7 @@ def main():
     files = sorted(p for d in QASM_DIRS for p in d.glob("*.qasm"))
     for path in files:
         try:
-            circuit = qasm2.loads(path.read_text(), include_path=qasm2.LEGACY_INCLUDE_PATH)
+            circuit = qasm3.loads(path.read_text())
             ops = dict(circuit.count_ops())
             print(f"  parse {path.relative_to(ROOT)}: OK "
                   f"(qubits={circuit.num_qubits}, clbits={circuit.num_clbits}, ops={ops})")

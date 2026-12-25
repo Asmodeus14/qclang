@@ -147,7 +147,7 @@ fn show_prints_generated_code() {
     let input = write(&dir, "bell.qc", BELL);
     let o = qclang(&["compile", input.to_str().unwrap(), "--show"]);
     assert!(stdout(&o).contains("--- Generated OpenQASM ---"));
-    assert!(stdout(&o).contains("OPENQASM 2.0;"));
+    assert!(stdout(&o).contains("OPENQASM 3.0;"));
 }
 
 #[test]
@@ -238,7 +238,7 @@ fn test_command_compares_against_qasm_files() {
     assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
     assert!(stdout(&o).contains("2 passed, 0 failed"));
 
-    write(&dir, "a.qasm", "OPENQASM 2.0;\n");
+    write(&dir, "a.qasm", "OPENQASM 3.0;\n");
     let o = qclang(&["test", dir.to_str().unwrap()]);
     assert_eq!(o.status.code(), Some(1));
     assert!(stdout(&o).contains("1 passed, 1 failed"));
@@ -262,7 +262,8 @@ fn info_reports_correct_license() {
 #[test]
 fn capabilities_are_honest() {
     let out = stdout(&qclang(&["capabilities"]));
-    assert!(out.contains("OpenQASM 2.0"));
+    assert!(out.contains("OpenQASM 3"));
+    assert!(!out.contains("OpenQASM 2"));
     assert!(out.contains("Not supported yet"));
     assert!(!out.to_lowercase().contains("hardware backend"));
 }
