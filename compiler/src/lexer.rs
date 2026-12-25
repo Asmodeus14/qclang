@@ -3,6 +3,10 @@ use crate::ast::{BitString, Span};
 use logos::Logos;
 
 #[derive(Logos, Debug, PartialEq, Clone)]
+// Comments and white space
+#[logos(skip r"//[^\n]*")]
+#[logos(skip r"/\*[^*]*\*+(?:[^/*][^*]*\*+)*/")]
+#[logos(skip r"[ \t\n\r\f]+")]
 pub enum Token {
     // Keywords
     #[token("int")]
@@ -161,12 +165,6 @@ pub enum Token {
     Arrow,
     #[token(".")]
     Dot,
-
-    // Skip token
-    #[regex(r"//[^\n]*", logos::skip)]
-    #[regex(r"/\*[^*]*\*+(?:[^/*][^*]*\*+)*/", logos::skip)]
-    #[regex(r"[ \t\n\r\f]+", logos::skip)]
-    __Skip,
 }
 
 /// A lexical error: an input slice that matches no token.
@@ -208,7 +206,6 @@ pub fn lex(source: &str) -> (Vec<(Token, usize, usize)>, Vec<LexError>) {
         let column = source[line_start..span.start].chars().count() + 1;
 
         match result {
-            Ok(Token::__Skip) => {}
             Ok(token) => tokens.push((token, line, column)),
             Err(_) => {
                 let slice = lexer.slice();

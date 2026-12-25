@@ -219,9 +219,8 @@ impl Simulator {
     fn apply_x(&mut self, target: usize) {
         let size = self.state.len();
         let mut new_state = vec![Complex::new(0.0, 0.0); size];
-        for i in 0..size {
-            let j = i ^ (1 << target);
-            new_state[j] = self.state[i];
+        for (i, &amplitude) in self.state.iter().enumerate() {
+            new_state[i ^ (1 << target)] = amplitude;
         }
         self.state = new_state;
     }
@@ -242,9 +241,9 @@ impl Simulator {
 
     fn measure(&mut self, target: usize) -> u8 {
         let mut prob_one = 0.0;
-        for i in 0..self.state.len() {
+        for (i, amplitude) in self.state.iter().enumerate() {
             if (i & (1 << target)) != 0 {
-                prob_one += self.state[i].norm_sqr();
+                prob_one += amplitude.norm_sqr();
             }
         }
 

@@ -1948,7 +1948,6 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             Token::Semicolon => ";".to_string(),
             Token::Arrow => "->".to_string(),
             Token::Dot => ".".to_string(),
-            Token::__Skip => "<skip>".to_string(),
         }
     }
 }
