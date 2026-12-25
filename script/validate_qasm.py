@@ -28,7 +28,7 @@ except ImportError:  # pragma: no cover
     sys.exit("qiskit and qiskit-qasm3-import are required; see the module docstring")
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-QASM_DIRS = [ROOT / "examples", ROOT / "compiler" / "tests" / "golden", ROOT / "tests"]
+QASM_DIRS = [ROOT / "examples", ROOT / "compiler" / "tests" / "golden", ROOT / "tests", ROOT / "tests" / "stage2"]
 
 
 def unitary_part(circuit):

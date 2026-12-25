@@ -44,6 +44,7 @@ jobs:
         working-directory: compiler
         run: |
           cargo run --quiet --bin qclang -- test ../tests --color=never
+          cargo run --quiet --bin qclang -- test ../tests/stage2 --color=never
           cargo run --quiet --bin qclang -- test ../examples --color=never
           cargo run --quiet --bin qclang -- test ../examples/invalid --color=never
           cargo run --quiet --bin qclang -- test tests/golden --color=never
@@ -81,3 +82,23 @@ jobs:
 
       - name: Score
         run: python tests/stage1/run.py
+
+  # Breaks gates in three textbook programs. Fails unless every build stops with
+  # the right error; the score is on the run's summary page.
+  stage2:
+    name: Stage 2 pass mark
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Linux dependencies
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libssl-dev
+
+      - name: Pass mark
+        working-directory: compiler
+        run: |
+          echo "## Stage 2 pass mark" >> "$GITHUB_STEP_SUMMARY"
+          STAGE2_SUMMARY="$GITHUB_STEP_SUMMARY" cargo test --test stage2 -- --nocapture --test-threads=1

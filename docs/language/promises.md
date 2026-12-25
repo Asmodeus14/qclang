@@ -29,6 +29,8 @@ error[promise]: 'bell' does not do what it promises
   = hint:     look for a missing, extra or swapped gate in the function, or correct the promise
 ```
 
+Complete programs with promises are in [`tests/stage2/`](../../tests/stage2/README.md): a Bell pair, teleportation and Deutsch-Jozsa.
+
 ## At a glance
 
 | Write | Meaning |

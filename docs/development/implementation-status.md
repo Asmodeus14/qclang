@@ -42,7 +42,7 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | IR text dump (`-f qir`) | Implemented | `qir/mod.rs::to_text` | `tests/lowering.rs`, `tests/cli.rs` | no parser; format not stable |
 | IR verifier | Implemented | `qir/analysis.rs` | `tests/affine.rs`, `tests/ui` | one block, plus the blocks inside `If` |
 | Source locations in IR (line:column per op, qubit source names) | Implemented | `qir/mod.rs` (`QirBlock::locs`, `QirFunction::qubit_names`) | `tests/lowering.rs`, `tests/affine.rs` | parser `Span::start/end` still count tokens, not bytes; lowering errors report the line only |
-| Promises: percentages, exact states, `same as`, `given any`, `exactly` | Implemented | `promise.rs`, `qir/builder/trial.rs` | `tests/expect.rs`, `tests/cli.rs`, `tests/ui` | up to 20 qubits, 10 input qubits for every input at once; larger ones get a warning; not on `main` |
+| Promises: percentages, exact states, `same as`, `given any`, `exactly` | Implemented | `promise.rs`, `qir/builder/trial.rs` | `tests/expect.rs`, `tests/stage2.rs`, `tests/cli.rs`, `tests/ui` | up to 20 qubits, 10 input qubits for every input at once; larger ones get a warning; not on `main` |
 | QIR-Alliance (LLVM) QIR import/export | Not implemented | — | — | the `qir/` module is unrelated |
 
 ## Optimizer
@@ -79,6 +79,6 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | CLI: compile, check, run, test, info, capabilities, version, benchmark, repl | Implemented | `bin/qclang.rs` | `tests/cli.rs` | `repl` is single-line |
 | Diagnostics with source lines, carets and hints | Implemented | `diagnostic.rs` | `diagnostic.rs`, `tests/cli.rs` | |
 | CLI: update | Implemented (untested) | `bin/qclang.rs` | — | needs network; not exercised by tests |
-| CI for tests | Implemented | `.github/workflows/ci.yml` | — | runs on every branch and pull request; not yet observed running on GitHub |
+| CI for tests | Implemented | `.github/workflows/ci.yml` | — | runs on every branch and pull request, with separate jobs for the Stage 1 score and the Stage 2 pass mark |
 | Release workflow | Implemented | `.github/workflows/release.yaml` | — | uses archived `actions-rs/toolchain` |
 | LSP, syntax highlighting, package manager | Planned | — | — | |

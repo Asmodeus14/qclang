@@ -23,5 +23,7 @@ the result with the sibling `*.qasm` file. A file whose first line is
 
 [`stage1/`](stage1/README.md) holds the Stage 1 tests, which compare the compiler with Qiskit.
 
+[`stage2/`](stage2/README.md) holds three textbook programs with promises: a Bell pair, teleportation and Deutsch-Jozsa. A wrong gate in any of them must stop the build.
+
 The Rust test suite lives in [`compiler/tests/`](../compiler/tests); see
 [docs/development/testing.md](../docs/development/testing.md).

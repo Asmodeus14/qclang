@@ -18,7 +18,8 @@ cargo test
 | `lowering.rs` | compile-time evaluation, unrolling, function calls, `if` on measurements, rejection of unsupported constructs, IR shape, stats/depth | 57 |
 | `expect.rs` | promises: every form, broken functions, exact phase, sizes that are too large, malformed promises | 34 |
 | `optimizer.rs` | pass behaviour + randomized statevector equivalence (2 × 200 circuits) | 13 |
-| `golden.rs` | `examples/*.qc` and `tests/golden/*.qc` vs. checked-in `.qasm`; structural QASM checks | 3 |
+| `stage2.rs` | the [Stage 2 pass mark](#stage-2-tests): textbook programs, and broken versions of them | 3 |
+| `golden.rs` | `examples/*.qc`, `tests/golden/*.qc` and `tests/stage2/*.qc` vs. checked-in `.qasm`; structural QASM checks | 4 |
 | `ui.rs` | `tests/ui/fail/*.qc` and `examples/invalid/*.qc` must fail with the expected error | 2 (26 programs) |
 | `cli.rs` | the real `qclang` binary: exit codes, formats, most commands, promises, colours, `--quiet`; every invalid program shows its place, line, caret and hint | 34 |
 | `diagnostics.rs` | the complete text of typical errors | 5 |
@@ -31,14 +32,14 @@ Helpers are in `tests/common/`. `statevector.rs` is an **independent** simulator
 
 ## Golden files
 
-* `examples/*.qc` → `examples/*.qasm` (compiled without `-O`)
+* `examples/*.qc` → `examples/*.qasm`, and the same in `tests/stage2/` (compiled without `-O`)
 * `compiler/tests/golden/*.qc` → `*.qasm`; a `.O.qc` suffix compiles with `-O`
 
 After an intentional output change:
 
 ```bash
 UPDATE_GOLDEN=1 cargo test --test golden
-git diff -- examples compiler/tests/golden    # review every change
+git diff -- examples tests/stage2 compiler/tests/golden    # review every change
 ```
 
 ## Expected-failure programs
@@ -76,6 +77,16 @@ cargo build --manifest-path compiler/Cargo.toml
 
 CI runs it as a separate job on every branch and pull request. That job fails until everything passes.
 
+## Stage 2 tests
+
+[`tests/stage2/`](../../tests/stage2/README.md) holds a Bell pair, teleportation and Deutsch-Jozsa with promises. `stage2.rs` breaks their gates and checks that `check` and `compile` stop with the right error.
+
+```bash
+cargo test --test stage2 -- --nocapture --test-threads=1     # prints the score
+```
+
+`cargo test` includes these tests. CI also runs them as a separate job, "Stage 2 pass mark", next to "Stage 1 score". Both write their score on the summary page of the run.
+
 ## Independent QASM validation
 
 `script/validate_qasm.py` uses `qiskit.qasm3.loads` (the `qiskit-qasm3-import` package) to parse every checked-in `.qasm` file. It also compares the ideal statevectors of the Bell, GHZ and register-loop examples with analytic results.
@@ -86,7 +97,7 @@ python -m venv .venv
 .venv/bin/python script/validate_qasm.py
 ```
 
-Last recorded run (2026-12-25, Qiskit 2.6.3, qiskit-qasm3-import 0.6.0): 18 files parsed, 3 statevector checks, 0 failures. The compiler itself does not depend on Qiskit, and CI does not run this script.
+Last recorded run (2026-12-25, Qiskit 2.6.3, qiskit-qasm3-import 0.6.0): 21 files parsed, 3 statevector checks, 0 failures. The compiler itself does not depend on Qiskit, and CI does not run this script.
 
 ## Full quality gate
 
@@ -99,4 +110,4 @@ cargo build --release
 cd ../runtime && cargo build
 ```
 
-CI (`.github/workflows/ci.yml`) runs these on Linux and Windows, plus `qclang test` on `tests/`, `examples/` and `examples/invalid/`.
+CI (`.github/workflows/ci.yml`) runs these on Linux and Windows, plus `qclang test` on `tests/`, `tests/stage2/`, `examples/` and `examples/invalid/`.
