@@ -87,7 +87,7 @@ Prebuilt Linux and Windows binaries for tagged versions are on [GitHub Releases]
 qclang compile examples/bell.qc --show     # writes examples/bell.qasm
 qclang compile examples/bell.qc -O         # with optimizations
 qclang compile examples/bell.qc -f json    # statistics + QASM as JSON
-qclang check   examples/invalid/*.qc       # front-end only; exit status 1 on errors
+qclang check   examples/invalid/*.qc       # same errors as compile, writes no files
 ```
 
 Generated OpenQASM (this is the exact content of [`examples/bell.qasm`](examples/bell.qasm)):

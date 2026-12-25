@@ -32,6 +32,7 @@ A stabilization pass: the compiler now either produces a correct circuit or reje
 
 ### Changed
 - The CLI exits with status `1` on failure (previously always `0`).
+- `check` runs the whole compiler, so it fails whenever `compile` does. It used to skip lowering and accept function calls, `if` on a measurement, `qif` and out-of-range indices. It also prints warnings now.
 - `qclang test` actually compiles programs and compares them with `.qasm` files. It previously printed a hard-coded table of PASS results.
 - `-f json` writes statistics, warnings and QASM; `-f qir` writes a labelled internal-IR dump; `-f both` writes both. All formats previously wrote QASM.
 - **The compiler now emits OpenQASM 3 only.** Output uses `stdgates.inc`, `qubit[n] q;`, `bit[n] c;` and `c[i] = measure q[j];`. OpenQASM 2.0 output has been removed. `SWAP` is now a single `swap` instead of three `cx`, so its gate count and depth are 1 instead of 3.

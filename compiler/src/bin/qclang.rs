@@ -151,7 +151,7 @@ enum Commands {
     /// Show what this build of the compiler supports
     Capabilities,
 
-    /// Check files (lexing, parsing, types, ownership) without generating code
+    /// Report every error `compile` would, without writing any files
     Check {
         /// Input QCLang files
         #[arg(required = true, num_args = 1..)]
@@ -944,36 +944,7 @@ fn show_version(verbose: bool) {
     }
 }
 
-/// Run the front-end (lexing, parsing, type and ownership checks) on a source.
-fn check_source(source: &str) -> Result<qclang_compiler::ast::Program, Vec<String>> {
-    let (tokens, lex_errors) = qclang_compiler::lexer::lex(source);
-    if !lex_errors.is_empty() {
-        return Err(lex_errors
-            .iter()
-            .map(|e| format!("Lexical error at line {}", e))
-            .collect());
-    }
-    let mut parser = qclang_compiler::parser::Parser::new(tokens.into_iter(), source.to_string());
-    let program = parser.parse_program();
-    if !parser.errors.is_empty() {
-        return Err(parser
-            .errors
-            .iter()
-            .map(|e| format!("Syntax error at line {}", e))
-            .collect());
-    }
-    let mut analyzer = qclang_compiler::semantics::SemanticAnalyzer::new();
-    if let Err(errors) = analyzer.analyze_program(&program) {
-        return Err(errors.iter().map(|e| e.to_string()).collect());
-    }
-    let mut ownership = qclang_compiler::semantics::OwnershipChecker::new(source);
-    ownership.set_type_registry(analyzer.get_type_registry().clone());
-    if let Err(errors) = ownership.check_program(&program) {
-        return Err(errors.iter().map(|e| e.to_string()).collect());
-    }
-    Ok(program)
-}
-
+/// Run the whole compiler on each file, exactly as `compile` does, without writing output.
 fn check_files(inputs: &[PathBuf], show_ast: bool) -> bool {
     let mut error_count = 0;
 
@@ -987,17 +958,28 @@ fn check_files(inputs: &[PathBuf], show_ast: bool) -> bool {
             }
         };
 
-        match check_source(&source) {
-            Ok(program) => {
-                println!("{} {}: OK", "[OK]".green().bold(), input_path.display());
-                if show_ast {
-                    println!("{:#?}", program);
+        match Compiler::compile_with_stats(&source, false) {
+            Ok(res) => {
+                for w in &res.warnings {
+                    eprintln!(
+                        "{} {}: {}",
+                        "[WARN]".yellow().bold(),
+                        input_path.display(),
+                        w
+                    );
                 }
+                println!("{} {}: OK", "[OK]".green().bold(), input_path.display());
             }
             Err(errors) => {
                 eprintln!("{} {}", "[ERR]".red().bold(), input_path.display());
                 print_errors(&errors);
                 error_count += 1;
+            }
+        }
+        if show_ast {
+            // Syntax errors were reported above; there is no AST to print then.
+            if let Ok(program) = Compiler::parse(&source) {
+                println!("{:#?}", program);
             }
         }
     }

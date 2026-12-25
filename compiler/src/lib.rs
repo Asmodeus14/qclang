@@ -23,6 +23,7 @@ pub mod semantics;
 pub mod simulator;
 pub mod statevector;
 
+use ast::Program;
 use codegen::QASMGenerator;
 use parser::Parser;
 use qir::analysis::QirAnalyzer;
@@ -115,14 +116,10 @@ impl Compiler {
         ]
     }
 
-    /// Compile QCLang source to OpenQASM 3.
+    /// Lex and parse QCLang source.
     ///
     /// On failure, returns every diagnostic of the first failing phase.
-    pub fn compile_with_stats(
-        source: &str,
-        optimize: bool,
-    ) -> Result<CompilationResult, Vec<String>> {
-        // 1. LEXING
+    pub fn parse(source: &str) -> Result<Program, Vec<String>> {
         let (tokens, lex_errors) = lexer::lex(source);
         if !lex_errors.is_empty() {
             return Err(lex_errors
@@ -131,7 +128,6 @@ impl Compiler {
                 .collect());
         }
 
-        // 2. PARSING
         let mut parser = Parser::new(tokens.into_iter(), source.to_string());
         let program = parser.parse_program();
         if !parser.errors.is_empty() {
@@ -141,6 +137,18 @@ impl Compiler {
                 .map(|e| format!("Syntax error at line {}", e))
                 .collect());
         }
+        Ok(program)
+    }
+
+    /// Compile QCLang source to OpenQASM 3.
+    ///
+    /// On failure, returns every diagnostic of the first failing phase.
+    pub fn compile_with_stats(
+        source: &str,
+        optimize: bool,
+    ) -> Result<CompilationResult, Vec<String>> {
+        // 1-2. LEXING AND PARSING
+        let program = Self::parse(source)?;
 
         // 3. SEMANTIC ANALYSIS (types, scopes)
         let mut semantic_analyzer = SemanticAnalyzer::new();

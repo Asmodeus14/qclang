@@ -50,7 +50,7 @@ qclang run hello.qc --simulate         # statistics + one simulated shot (experi
 qclang compile hello.qc -f json        # hello.json: stats, warnings and QASM
 qclang compile hello.qc -f qir         # hello.qir.txt: QCLang's internal IR
 qclang compile hello.qc -O             # enable optimizations
-qclang check hello.qc                  # front-end checks only
+qclang check hello.qc                  # report errors without writing files
 ```
 
 ## 4. Make a mistake

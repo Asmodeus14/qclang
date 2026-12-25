@@ -193,6 +193,74 @@ fn check_command() {
 }
 
 #[test]
+fn check_fails_whenever_compile_does() {
+    // Regression: `check` stopped before lowering, so it accepted these.
+    let cases = [
+        (
+            "call",
+            "fn f(q: qubit) -> qubit { return q; } fn main() -> int { qubit a = |0>; let b: qubit = f(a); return 0; }",
+        ),
+        (
+            "measured_if",
+            "fn main() -> int { qubit a = |0>; qubit b = |0>; let r: cbit = measure(a); if (r == 1) { X(b); } return 0; }",
+        ),
+        (
+            "bounds",
+            "fn main() -> int { qreg q[2]; for i in range(0, 3) { H(q[i]); } return 0; }",
+        ),
+        (
+            "measured_twice_in_loop",
+            "fn main() -> int { qreg q[2]; for i in range(0, 2) { let r: cbit = measure(q[0]); } return 0; }",
+        ),
+    ];
+    let errors = |o: &Output| -> Vec<String> {
+        stderr(o)
+            .lines()
+            .filter(|l| l.starts_with("  - "))
+            .map(String::from)
+            .collect()
+    };
+    let dir = scratch("cli_check_lowering");
+    for (name, src) in cases {
+        let input = write(&dir, &format!("{}.qc", name), src);
+        let compile = qclang(&["compile", input.to_str().unwrap()]);
+        let check = qclang(&["check", input.to_str().unwrap()]);
+        assert_eq!(compile.status.code(), Some(1), "{}", name);
+        assert_eq!(check.status.code(), Some(1), "{}", name);
+        assert!(!errors(&check).is_empty(), "{}", name);
+        assert_eq!(errors(&check), errors(&compile), "{}", name);
+        assert!(!stdout(&check).contains("OK"), "{}", name);
+    }
+}
+
+#[test]
+fn check_writes_no_files_and_shows_warnings() {
+    let dir = scratch("cli_check_clean");
+    let input = write(
+        &dir,
+        "w.qc",
+        "fn main() -> int { qubit a = |0>; let r: cbit = measure(a); if (r == 1) { return 1; } return 0; }",
+    );
+    let o = qclang(&["check", input.to_str().unwrap()]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(stderr(&o).contains("[WARN]"));
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+}
+
+#[test]
+fn check_ast_is_printed_for_anything_that_parses() {
+    let dir = scratch("cli_check_ast");
+    let good = write(&dir, "good.qc", BELL);
+    let o = qclang(&["check", "--ast", good.to_str().unwrap()]);
+    assert!(o.status.success());
+    assert!(stdout(&o).contains("Program {"));
+    let bad = write(&dir, "bad.qc", BAD);
+    let o = qclang(&["check", "--ast", bad.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(stdout(&o).contains("Program {"));
+}
+
+#[test]
 fn run_reports_statistics_and_simulates() {
     let dir = scratch("cli_run");
     let input = write(&dir, "bell.qc", BELL);

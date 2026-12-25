@@ -51,7 +51,7 @@ Compiles each `.qc` file. Outputs are written next to the input, or into `-o DIR
 qclang check [--ast] <INPUT>...
 ```
 
-Runs lexing, parsing, type checking and ownership checking without lowering or writing files. `--ast` prints the AST. Lowering-time errors (unsupported constructs, unrolling limits, IR verification) are reported only by `compile`/`run`/`test`.
+Runs the whole compiler without writing files. It reports the same errors and warnings as `compile`, and exits with status `1` whenever `compile` would reject the program. `--ast` also prints the AST of every file that parses.
 
 ![check with errors](../assets/cli-semantic-error.svg)
 

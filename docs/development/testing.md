@@ -19,7 +19,7 @@ cargo test
 | `optimizer.rs` | pass behaviour + randomized statevector equivalence (2 × 200 circuits) | 11 |
 | `golden.rs` | `examples/*.qc` and `tests/golden/*.qc` vs. checked-in `.qasm`; structural QASM checks | 3 |
 | `ui.rs` | `tests/ui/fail/*.qc` and `examples/invalid/*.qc` must fail with the expected error | 2 (24 programs) |
-| `cli.rs` | the real `qclang` binary: exit codes, formats, `check`, `run`, `test`, `info`, `capabilities` | 21 |
+| `cli.rs` | the real `qclang` binary: exit codes, formats, `check`, `run`, `test`, `info`, `capabilities` | 24 |
 
 Helpers are in `tests/common/`. `statevector.rs` is an **independent** simulator that parses emitted OpenQASM text. It deliberately shares no code with the compiler.
 
