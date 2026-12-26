@@ -1457,7 +1457,7 @@ fn describe(
         Some("The percentages are right, but the qubits end in a random mix of states. Look for a missing correction after a measurement, or for a helper qubit that is still entangled with them")
     } else if exactly && matches!(distance(expected, actual, false, &mut 0), Ok(d) if d < TOLERANCE)
     {
-        Some("Only the global phase is different. That matters inside a controlled gate; leave out `exactly` if the function is never used in one")
+        Some("Only the global phase is different. That matters if the function is used inside a controlled gate, or if other inputs get a different phase")
     } else {
         Some("The percentages are right, but not the phases between the terms")
     };

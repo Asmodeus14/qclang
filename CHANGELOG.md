@@ -28,6 +28,7 @@ A stabilization pass: the compiler now either produces a correct circuit or reje
 - `if (r == 1) { c = 1; }` and the same assignment in a `while` were ignored with only a warning. They are now errors.
 
 ### Fixed (type safety and diagnostics)
+- The hint for a wrong global phase suggested leaving out `exactly`, which can hide a real mistake. It now says when the phase matters.
 - Affine ownership was not enforced at all: the ownership checker existed but was never called. Cloning, use after measurement, double measurement and duplicate gate operands are now errors, including across branches and loops. The IR verifier re-checks linearity on the unrolled circuit.
 - A qubit moved out of a register through a computed index (`q[i]`) could still be used. It is now tracked exactly.
 - A branch that returns no longer counts against the code after it: `if (n == 0) { return q; } H(q);` is accepted.
@@ -39,6 +40,7 @@ A stabilization pass: the compiler now either produces a correct circuit or reje
 - The spurious "return statement checking not implemented" warning is gone.
 
 ### Changed
+- A function that drops a qubit whose gates cannot affect any measured or returned result is now an error: `qubit 'q' is dropped, so its gates have no effect`. `main` is not checked. See [docs/language/affine-ownership.md](docs/language/affine-ownership.md#9-gates-need-a-purpose).
 - **`if`/`else` on a measurement result works.** It becomes a real OpenQASM 3 `if (c[0] == true) { ... } else { ... }`. The condition can test one measured bit against 0 or 1; use nested `if`s to test several. A qubit measured or moved in either branch cannot be used afterwards. The sample `tests/teleport.qc` now compiles and teleports any state.
 - **User functions work.** Each call is replaced by the function's body, with its own variables and new qubits. Functions can take and return qubits, registers, structs and classical values. Direct and mutual recursion are errors.
 - The CLI exits with status `1` on failure (previously always `0`).

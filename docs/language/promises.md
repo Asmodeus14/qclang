@@ -216,6 +216,8 @@ fn turn(q: qubit) -> qubit
 
 `RZ(3.141592653589793, q)` is `same as` `Z(q)`, but not `exactly same as` it.
 
+A promise for one input looks at that input only. If some inputs get an extra phase and others do not, the difference is visible even without a controlled gate. Leaving out `exactly` then hides a real mistake.
+
 ## When a promise is too large
 
 The simulation holds up to 2^20 amplitudes, which is 20 qubits at the same time, and stops after 2^30 changes to them. `given any` and `same as` need twice the number of input qubits, so they reach up to 10.
