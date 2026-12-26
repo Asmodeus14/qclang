@@ -121,9 +121,42 @@ for i in range(0, 2) { let b: cbit = measure(q[i]); }
 
 Every IR operation carries the source location it was lowered from, and every qubit remembers its source name (`q[0]`, `a`, `p.x`), so these diagnostics point back at the program.
 
+### 9. Gates need a purpose
+
+A function may drop a qubit, but not if its gates cannot affect any result:
+
+```rust
+fn apply_hadamard() {
+    qubit q = |0>;
+    H(q);              // error: Qubit 'q' is dropped, so its gates have no effect
+}
+```
+
+A gate has a purpose if its qubit is measured, returned or given to another function, or if a gate connects it to a qubit that is. So a helper qubit can be dropped when its work is done:
+
+```rust
+fn mark(q: qubit) -> qubit {
+    qubit helper = |1>;
+    H(helper);
+    CNOT(q, helper);   // passes a phase on to `q`
+    return q;          // ok: `helper` is dropped, but `q` is returned
+}
+```
+
+There are two exceptions:
+
+* **`main`** may end without measuring, because its final state can be the result of the program.
+* **Parameters that a promise looks at.** If a function returns no qubit and no bit, its [promise](promises.md#the-result) is about what it leaves in its parameters. This also covers the function after `same as`, and the functions that these functions call.
+
+The check has limits. It never looks at the state, so it accepts these programs:
+
+* **A helper qubit that is still entangled with the result.** If `helper` starts as `|0>`, then `CNOT(q, helper);` entangles the two, and dropping `helper` leaves `q` in a random mix of states. A promise such as `given any expect same as input` finds this.
+* **A qubit that is given to a function which ignores it.** The call counts as a use.
+* **A register or tuple of which only a part is used.** It counts as one.
+
 ## What is *not* enforced
 
-* **Linearity.** A qubit may be left unmeasured; affine types allow discarding.
+* **Linearity.** A qubit may be left unmeasured; affine types allow discarding. Only gates that cannot affect any result are an error, see [rule 9](#9-gates-need-a-purpose).
 * **Computed indices inside functions that are never called.** They are checked after unrolling, which only happens to code that `main` reaches.
 
 ## Real output

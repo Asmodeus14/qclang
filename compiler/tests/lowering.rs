@@ -14,7 +14,7 @@ fn ops(src: &str) -> Vec<QirOp> {
 #[test]
 fn only_main_is_lowered() {
     // Regression: every function was emitted into the same circuit.
-    let qasm = ok("fn helper() -> int { qubit z = |0>; X(z); return 0; }
+    let qasm = ok("fn helper() -> qubit { qubit z = |0>; X(z); return z; }
                    fn main() -> int { qubit a = |0>; H(a); let r: cbit = measure(a); return 0; }");
     assert_eq!(body(&qasm), vec!["h q[0];", "c[0] = measure q[0];"]);
 }
@@ -250,9 +250,12 @@ fn a_function_does_not_overwrite_the_callers_cbit() {
 
 #[test]
 fn a_call_in_an_index_runs_once() {
-    let qasm = ok("fn idx(q: qubit) -> int { X(q); return 1; }
+    let qasm = ok("fn idx(q: qubit) -> int { X(q); let r: cbit = measure(q); return 1; }
                    fn main() -> int { qubit q = |0>; qubit p = |0>; mut int a[3]; a[idx(q)] += 5; RX(a[1], p); return 0; }");
-    assert_eq!(body(&qasm), vec!["x q[0];", "rx(5) q[1];"]);
+    assert_eq!(
+        body(&qasm),
+        vec!["x q[0];", "c[0] = measure q[0];", "rx(5) q[1];"]
+    );
 }
 
 #[test]

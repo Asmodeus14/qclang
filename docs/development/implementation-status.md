@@ -20,6 +20,7 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | Affine: distinct gate operands | Implemented | ownership checker + builder + verifier | `tests/affine.rs` | |
 | Affine: branch join | Implemented | ownership checker, builder, verifier | `tests/affine.rs` | a branch that returns does not count afterwards; does not evaluate constant conditions |
 | Affine: loops | Implemented | ownership checker + verifier | `tests/affine.rs` | rejects consuming outer values even in 1-iteration loops |
+| Gates on a dropped qubit | Implemented | ownership checker | `tests/affine.rs` | not in `main`; a call counts as a use; a helper qubit that is still entangled is found only by a promise |
 | Ownership across calls (passing and returning qubits) | Implemented | ownership checker, builder | `tests/affine.rs`, `tests/stage1/` | no borrowing: an element passed as `q[i]` cannot be put back into its register |
 
 ## Lowering and IR

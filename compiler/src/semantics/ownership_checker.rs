@@ -15,6 +15,9 @@
 //   reaches the code after the branch, so what it consumed does not count there.
 // * Loops: a value declared outside a loop may not be consumed inside it,
 //   because it would be consumed again on the next iteration.
+// * Gates have a purpose: a function may drop a qubit, but not one whose gates
+//   cannot affect anything that is measured or returned. `main` is left out,
+//   because its final state can be the result of the program.
 //
 // Resources are tracked as *paths*: a variable, optionally followed by
 // constant indices (`q[2]`) and field names (`s.target`). An index that is not
@@ -22,8 +25,9 @@
 // after loop unrolling by `QirAnalyzer`'s linearity verifier.
 use crate::ast::*;
 use crate::diagnostic::{Diagnostic, Phase};
+use crate::qir::builder::trial::result_is_params;
 use crate::semantics::symbols::TypeRegistry;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, PartialEq)]
 enum Seg {
@@ -82,6 +86,29 @@ enum Ctx {
     Effect,
 }
 
+/// What becomes of a quantum variable. Variables that share a gate, or hold the
+/// same qubits, are joined: what happens to one can matter for the others.
+#[derive(Debug, Clone)]
+struct Life {
+    name: String,
+    span: Span,
+    is_param: bool,
+    /// Another variable of the same group, or the variable itself.
+    joined: usize,
+    last_gate: Option<Span>,
+    /// Measured, returned or given to a function.
+    used: bool,
+}
+
+/// Gates that cannot affect any result.
+#[derive(Debug, Clone)]
+struct Unused {
+    function: String,
+    /// A promise about the parameters of the function can still see them.
+    in_params: bool,
+    error: Diagnostic,
+}
+
 #[derive(Debug, Clone)]
 pub struct OwnershipChecker {
     type_registry: TypeRegistry,
@@ -92,6 +119,12 @@ pub struct OwnershipChecker {
     returned: bool,
     /// For each enclosing loop: what was consumed at each `break`/`continue`.
     loop_exits: Vec<Vec<Consumed>>,
+    /// The quantum variables of the function being checked.
+    lives: HashMap<usize, Life>,
+    unused: Vec<Unused>,
+    /// The function being checked, and which functions each one calls.
+    function: String,
+    calls: HashMap<String, HashSet<String>>,
     errors: Vec<Diagnostic>,
 }
 
@@ -110,6 +143,10 @@ impl OwnershipChecker {
             consumed: Vec::new(),
             returned: false,
             loop_exits: Vec::new(),
+            lives: HashMap::new(),
+            unused: Vec::new(),
+            function: String::new(),
+            calls: HashMap::new(),
             errors: Vec::new(),
         }
     }
@@ -130,6 +167,7 @@ impl OwnershipChecker {
         for function in &program.functions {
             self.check_function(function);
         }
+        self.report_unused(program);
 
         if self.errors.is_empty() {
             Ok(())
@@ -140,15 +178,197 @@ impl OwnershipChecker {
 
     fn check_function(&mut self, function: &Function) {
         self.consumed.clear();
+        self.lives.clear();
+        self.function = function.name.clone();
         self.returned = false;
         self.scopes.push(HashMap::new());
         for param in &function.params {
             self.declare(&param.name, &param.ty);
+            self.begin_life(&param.name, &param.span, true);
         }
         for stmt in &function.body {
             self.check_statement(stmt);
         }
         self.scopes.pop();
+        if function.name != "main" {
+            self.find_unused();
+        }
+    }
+
+    /// Follow a variable that was just declared, if it holds qubits.
+    fn begin_life(&mut self, name: &str, span: &Span, is_param: bool) -> Option<usize> {
+        let (uid, ty) = self.lookup(name)?;
+        let uid = *uid;
+        if !self.type_registry.is_quantum_type(ty).unwrap_or(false) {
+            return None;
+        }
+        let life = Life {
+            name: name.to_string(),
+            span: span.clone(),
+            is_param,
+            joined: uid,
+            last_gate: None,
+            used: false,
+        };
+        self.lives.insert(uid, life);
+        Some(uid)
+    }
+
+    /// The variable that stands for the whole group of `uid`.
+    fn group(&self, mut uid: usize) -> usize {
+        while self.lives[&uid].joined != uid {
+            uid = self.lives[&uid].joined;
+        }
+        uid
+    }
+
+    fn join(&mut self, uids: &[usize]) {
+        for pair in uids.windows(2) {
+            let (from, to) = (self.group(pair[0]), self.group(pair[1]));
+            self.lives.entry(from).and_modify(|life| life.joined = to);
+        }
+    }
+
+    fn use_up(&mut self, uids: &[usize]) {
+        for uid in uids {
+            self.lives.entry(*uid).and_modify(|life| life.used = true);
+        }
+    }
+
+    /// Note what an expression does with quantum variables, and return those whose
+    /// qubits its value holds. A call counts as a use, whatever the function does.
+    fn follow(&mut self, expr: &Expr) -> Vec<usize> {
+        match expr {
+            Expr::Variable(name, _) => {
+                let uid = self.lookup(name).map(|(uid, _)| *uid);
+                uid.filter(|uid| self.lives.contains_key(uid))
+                    .into_iter()
+                    .collect()
+            }
+            Expr::Index(base, index, _) => {
+                self.follow(index);
+                self.follow(base)
+            }
+            Expr::MemberAccess(base, _, _) => self.follow(base),
+            Expr::Measure(arg, _) => {
+                let measured = self.follow(arg);
+                self.use_up(&measured);
+                Vec::new()
+            }
+            Expr::Call(callee, args, _) => {
+                let given = self.follow_all(args);
+                self.use_up(&given);
+                let caller = self.function.clone();
+                self.calls.entry(caller).or_default().insert(callee.clone());
+                Vec::new()
+            }
+            Expr::GateApply(_, args, span) => {
+                let operands = self.follow_all(args);
+                for uid in &operands {
+                    self.lives
+                        .entry(*uid)
+                        .and_modify(|life| life.last_gate = Some(span.clone()));
+                }
+                self.join(&operands);
+                operands
+            }
+            Expr::Tuple(values, _) => self.follow_all(values),
+            Expr::StructLiteral(_, fields, _) => {
+                self.follow_all(fields.iter().map(|(_, value)| value))
+            }
+            Expr::BinaryOp(lhs, _, rhs, _) => self.follow_all([lhs.as_ref(), rhs.as_ref()]),
+            Expr::UnaryOp(_, operand, _) => self.follow(operand),
+            Expr::LiteralInt(..)
+            | Expr::LiteralFloat(..)
+            | Expr::LiteralBool(..)
+            | Expr::LiteralString(..)
+            | Expr::LiteralQubit(..) => Vec::new(),
+        }
+    }
+
+    fn follow_all<'a>(&mut self, exprs: impl IntoIterator<Item = &'a Expr>) -> Vec<usize> {
+        exprs.into_iter().flat_map(|e| self.follow(e)).collect()
+    }
+
+    /// The groups of the finished function that have a gate and were never used.
+    fn find_unused(&mut self) {
+        let mut groups: HashMap<usize, Vec<usize>> = HashMap::new();
+        for uid in self.lives.keys() {
+            groups.entry(self.group(*uid)).or_default().push(*uid);
+        }
+        let mut found = Vec::new();
+        for mut group in groups.into_values() {
+            group.sort_unstable();
+            let lives: Vec<&Life> = group.iter().map(|uid| &self.lives[uid]).collect();
+            if lives.iter().any(|life| life.used) {
+                continue;
+            }
+            let first = lives.iter().find_map(|l| Some((l, l.last_gate.as_ref()?)));
+            let Some((life, gate)) = first else {
+                continue;
+            };
+            let error = Diagnostic::error(
+                Phase::Ownership,
+                &life.span,
+                format!(
+                    "Qubit '{}' is dropped, so its gates have no effect",
+                    life.name
+                ),
+                "Measure it, return it, or remove its gates",
+            );
+            let detail = format!(" (last gate at line {})", gate.line);
+            found.push((
+                group[0],
+                Unused {
+                    function: self.function.clone(),
+                    in_params: lives.iter().any(|life| life.is_param),
+                    error: error.relate(gate, "last gate here", detail),
+                },
+            ));
+        }
+        found.sort_by_key(|(uid, _)| *uid);
+        self.unused
+            .extend(found.into_iter().map(|(_, unused)| unused));
+    }
+
+    /// Report gates without effect, except on parameters that a promise looks at:
+    /// its own function returns no qubit or bit, or calls the function with the gates.
+    fn report_unused(&mut self, program: &Program) {
+        let mut compared: HashSet<&str> = HashSet::new();
+        for function in &program.functions {
+            for promise in &function.promises {
+                compared.insert(&function.name);
+                if let Expect::SameAs(other, _) = &promise.expect {
+                    compared.insert(other);
+                }
+            }
+        }
+        let functions = program.functions.iter();
+        let mut watched: Vec<&str> = functions
+            .filter(|f| compared.contains(f.name.as_str()))
+            .filter(|f| result_is_params(f, &self.type_registry))
+            .map(|f| f.name.as_str())
+            .collect();
+        let mut next = 0;
+        while next < watched.len() {
+            for callee in self.calls.get(watched[next]).into_iter().flatten() {
+                if !watched.contains(&callee.as_str()) {
+                    watched.push(callee);
+                }
+            }
+            next += 1;
+        }
+        for unused in &self.unused {
+            if !(unused.in_params && watched.contains(&unused.function.as_str())) {
+                self.errors.push(unused.error.clone());
+            }
+        }
+    }
+
+    /// Check an expression, and return the quantum variables whose qubits its value holds.
+    fn evaluate(&mut self, expr: &Expr, ctx: Ctx) -> Vec<usize> {
+        self.check_expr(expr, ctx);
+        self.follow(expr)
     }
 
     fn declare(&mut self, name: &str, ty: &Type) {
@@ -176,15 +396,22 @@ impl OwnershipChecker {
 
     fn check_statement(&mut self, stmt: &Stmt) {
         match stmt {
-            Stmt::Let(name, ty, expr, _, _) => {
-                self.check_expr(expr, Ctx::Value);
+            Stmt::Let(name, ty, expr, _, span) => {
+                let mut held = self.evaluate(expr, Ctx::Value);
                 self.declare(name, ty);
+                held.extend(self.begin_life(name, span, false));
+                self.join(&held);
             }
-            Stmt::Assign(_, expr, _) => self.check_expr(expr, Ctx::Value),
-            Stmt::Expr(expr, _) => self.check_expr(expr, Ctx::Effect),
+            Stmt::Assign(_, expr, _) => {
+                self.evaluate(expr, Ctx::Value);
+            }
+            Stmt::Expr(expr, _) => {
+                self.evaluate(expr, Ctx::Effect);
+            }
             Stmt::Return(expr, _) => {
                 if let Some(expr) = expr {
-                    self.check_expr(expr, Ctx::Value);
+                    let returned = self.evaluate(expr, Ctx::Value);
+                    self.use_up(&returned);
                 }
                 self.returned = true;
             }
@@ -196,23 +423,23 @@ impl OwnershipChecker {
                 self.scopes.pop();
             }
             Stmt::If(cond, then_branch, else_branch, _) => {
-                self.check_expr(cond, Ctx::Value);
+                self.evaluate(cond, Ctx::Value);
                 self.check_branches(then_branch, else_branch.as_deref());
             }
             Stmt::QIf(cond, then_branch, else_branch, _) => {
-                self.check_expr(cond, Ctx::Effect);
+                self.evaluate(cond, Ctx::Effect);
                 self.check_branches(then_branch, else_branch.as_deref());
             }
             Stmt::While(cond, body, _) => {
-                self.check_expr(cond, Ctx::Value);
+                self.evaluate(cond, Ctx::Value);
                 self.check_loop_body(body, None);
             }
             Stmt::ForRange(var, start, end, step, body, _)
             | Stmt::QForRange(var, start, end, step, body, _) => {
-                self.check_expr(start, Ctx::Value);
-                self.check_expr(end, Ctx::Value);
+                self.evaluate(start, Ctx::Value);
+                self.evaluate(end, Ctx::Value);
                 if let Some(step) = step {
-                    self.check_expr(step, Ctx::Value);
+                    self.evaluate(step, Ctx::Value);
                 }
                 self.check_loop_body(body, Some(var));
             }

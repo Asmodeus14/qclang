@@ -37,7 +37,7 @@ fn passing_to_a_function_moves() {
 #[test]
 fn moves_through_computed_indices_are_tracked() {
     // Regression: `q[i]` could still be used after it was moved.
-    let keep = "fn keep(q: qubit) -> () { H(q); return; }";
+    let keep = "fn keep(q: qubit) -> () { return; }";
     let with = |stmts: &str| format!("{keep} {}", main_with(stmts));
     let q = "qreg q[2] = |00>; let i: int = 1;";
     err(
@@ -332,4 +332,115 @@ fn gate_after_indexed_measurement_caught_by_ir_verifier() {
             h_col, m_col
         )
     );
+}
+
+// --- gates without effect ---------------------------------------------------
+
+/// The functions, and a `main` that does nothing.
+fn functions(source: &str) -> String {
+    format!("{source} fn main() -> int {{ return 0; }}")
+}
+
+const DROPPED: &str = "is dropped, so its gates have no effect";
+
+#[test]
+fn gates_on_a_dropped_qubit_are_an_error() {
+    // Regression: a qubit could be put into superposition and dropped without a word.
+    let errors = err(&functions("fn f() { qubit q = |0>; H(q); }"), DROPPED);
+    assert_eq!(
+        errors,
+        ["Semantic error at line 1:10: Qubit 'q' is dropped, so its gates have no effect (last gate at line 1)\n  hint: Measure it, return it, or remove its gates"]
+    );
+    for body in [
+        "qreg q[2] = |00>; H(q[0]); CNOT(q[0], q[1]);",
+        "qreg q[3] = |000>; for i in range(0, 3) { H(q[i]); }",
+        "qubit a = |0>; let b: qubit = a; H(b);",
+        "qubit a = |0>; let b: qubit = H(a);",
+        "qubit a = |0>; qubit b = |0>; H(a); let both: (qubit, qubit) = (a, b);",
+        // The other qubit is measured, but nothing connects the two.
+        "qubit a = |0>; qubit b = |0>; H(a); H(b); let r: cbit = measure(b);",
+    ] {
+        err(&functions(&format!("fn f() {{ {body} }}")), DROPPED);
+    }
+    err(&functions("fn f(q: qubit) { H(q); }"), DROPPED);
+    err(
+        &functions("fn f(q: qubit) -> qubit { qubit h = |0>; H(h); X(q); return q; }"),
+        "Qubit 'h' is dropped",
+    );
+}
+
+#[test]
+fn one_error_for_qubits_that_are_dropped_together() {
+    let bell = "fn f() { qubit a = |0>; qubit b = |0>; H(a); CNOT(a, b); }";
+    assert_eq!(err(&functions(bell), DROPPED).len(), 1);
+}
+
+#[test]
+fn a_dropped_qubit_that_reaches_a_result_is_allowed() {
+    for f in [
+        // No gates, so nothing is lost.
+        "fn f(q: qubit) { return; }",
+        "fn f() { qubit q = |0>; }",
+        "fn f() { qubit q = |0>; H(q); let r: cbit = measure(q); }",
+        "fn f() -> qubit { qubit q = |0>; H(q); return q; }",
+        "fn f() -> (qubit, int) { qubit q = |0>; H(q); let both: (qubit, int) = (q, 1); return both; }",
+        // A helper that passes its phase on, as in Deutsch-Jozsa.
+        "fn f(q: qubit) -> qubit { qubit h = |1>; H(h); CNOT(q, h); return q; }",
+        // The connection comes after the helper's last gate of its own, or through a third qubit.
+        "fn f(q: qubit) -> qubit { qubit a = |0>; qubit b = |0>; H(a); CNOT(a, b); CNOT(b, q); return q; }",
+        "fn f() -> cbit { qreg q[2] = |00>; H(q); return measure(q[0]); }",
+        "fn f(n: int) { qubit q = |0>; H(q); if (n == 1) { let r: cbit = measure(q); } }",
+        "fn f() -> int { qubit q = |0>; H(q); if (measure(q) == 1) { return 1; } return 0; }",
+    ] {
+        ok(&functions(f));
+    }
+}
+
+#[test]
+fn a_qubit_given_to_a_function_counts_as_used() {
+    for f in [
+        "fn g(a: qubit, b: qubit) -> qubit { let r: cbit = measure(a); return b; }
+         fn f() { qubit a = |0>; qubit b = |0>; H(a); let c: qubit = g(a, b); }",
+        "fn g(a: qubit) -> int { let r: cbit = measure(a); return 1; }
+         fn f() -> cbit { qreg q[2] = |00>; qubit p = |0>; H(p); X(q[g(p)]); return measure(q[1]); }",
+        // A limit of the check: `g` ignores the qubit.
+        "fn g(a: qubit) { return; } fn f() { qubit q = |0>; H(q); g(q); }",
+    ] {
+        ok(&functions(f));
+    }
+    // Gates after the call are looked at on their own.
+    err(
+        &functions(
+            "fn g(a: qubit) -> qubit { return a; } fn f() { qubit a = |0>; let b: qubit = g(a); H(b); }",
+        ),
+        "Qubit 'b' is dropped",
+    );
+}
+
+#[test]
+fn main_may_end_without_measuring() {
+    ok(&main_with("qubit q = |0>; H(q);"));
+}
+
+/// Without a returned qubit or bit, a promise is about what is left in the parameters.
+#[test]
+fn a_promise_about_parameters_uses_them() {
+    let bell = "{ H(a); CNOT(a, b); }";
+    let given = "given 00 expect 00: 50%, 11: 50%";
+    for f in [
+        format!("fn f(a: qubit, b: qubit) {given} {bell}"),
+        format!("fn f(a: qubit, b: qubit) -> int {given} {{ H(a); CNOT(a, b); return 1; }}"),
+        format!("fn g(a: qubit, b: qubit) {bell} fn f(a: qubit, b: qubit) expect same as g {bell}"),
+        format!("fn g(a: qubit, b: qubit) {bell} fn f(a: qubit, b: qubit) {given} {{ g(a, b); }}"),
+    ] {
+        ok(&functions(&f));
+    }
+    for f in [
+        format!("fn f(a: qubit, b: qubit) {bell}"),
+        // The promise is about the returned qubit, not about `b`.
+        "fn f(a: qubit, b: qubit) -> qubit given 00 expect |0> { H(b); return a; }".to_string(),
+        "fn f(a: qubit) given 0 expect |0> { qubit h = |0>; H(h); }".to_string(),
+    ] {
+        err(&functions(&f), DROPPED);
+    }
 }

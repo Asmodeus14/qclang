@@ -27,6 +27,8 @@ This is why dead-qubit elimination is valid: removing gates on qubits that are n
 
 Discarding a qubit (never measuring it) is physically harmless: it amounts to tracing it out. Copying it is impossible (no-cloning), and using it after measurement refers to a state that no longer exists in superposition. So *use at most once* is the right default. Linearity (*exactly once*) would additionally force explicit `reset`/`discard`; it is a candidate extension (LT-1 in the roadmap).
 
+Gates on a discarded qubit are different. If the qubit never interacts with anything that is measured or returned, they cannot change any result, so they are almost certainly a mistake. A function with such gates is rejected (see [Gates need a purpose](../language/affine-ownership.md#9-gates-need-a-purpose)).
+
 ## Measurement and reuse
 
 QCLang currently forbids any use of a measured qubit, including re-preparing it, because there is no `reset` statement. Adding `reset(q)` would make the qubit usable again, in state |0⟩. The verifier already treats `Reset` as restoring usability.
