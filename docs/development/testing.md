@@ -12,11 +12,11 @@ cargo test
 | File | What it covers | Tests |
 |---|---|---|
 | `lexer.rs` | tokens, positions (incl. CRLF, non-ASCII columns), lexical errors | 15 |
-| `parser.rs` | precedence, associativity, declarations, control flow, recovery, EOF | 16 |
+| `parser.rs` | precedence, associativity, declarations, control flow, recovery, EOF, limits | 19 |
 | `semantics.rs` | types, scopes, mutability, calls, recursion, returns, gates, measure | 34 |
 | `affine.rs` | every ownership rule, valid and invalid; IR-verifier cases | 31 |
-| `lowering.rs` | compile-time evaluation, unrolling, function calls, `if` on measurements, rejection of unsupported constructs, IR shape, stats/depth | 57 |
-| `expect.rs` | promises: every form, broken functions, exact phase, sizes that are too large, malformed promises | 35 |
+| `lowering.rs` | compile-time evaluation, unrolling, function calls, `if` on measurements, rejection of unsupported constructs, IR shape, stats/depth | 58 |
+| `expect.rs` | promises: every form, broken functions, exact phase, sizes that are too large, malformed promises, the status of each promise | 37 |
 | `optimizer.rs` | pass behaviour + randomized statevector equivalence (2 × 200 circuits) | 13 |
 | `stage2.rs` | the [Stage 2 pass mark](#stage-2-tests): textbook programs, and broken versions of them | 3 |
 | `golden.rs` | `examples/*.qc`, `tests/golden/*.qc` and `tests/stage2/*.qc` vs. checked-in `.qasm`; structural QASM checks | 4 |
@@ -25,7 +25,7 @@ cargo test
 | `diagnostics.rs` | the complete text of typical errors | 5 |
 | `execution.rs` | execution providers; the Qiskit ones only if `QCLANG_PYTHON` is set | 12 |
 | `src/diagnostic.rs` | layout, tabs and wide letters, control characters, suggestions for misspelled names | 11 |
-| `src/statevector.rs` | exact simulation: `tests/teleport.qc` in all four branches, broken versions of it, measured `if`, rotations, limits | 24 |
+| `src/statevector.rs` | exact simulation: `tests/teleport.qc` in all four branches, broken versions of it, measured `if`, rotations, limits | 25 |
 | `src/execution/`, `src/highlight.rs`, `src/program.rs` | unit tests | 19 |
 
 Helpers are in `tests/common/`. `statevector.rs` is an **independent** simulator that parses emitted OpenQASM text. It deliberately shares no code with the compiler.
@@ -87,6 +87,23 @@ cargo test --test stage2 -- --nocapture --test-threads=1     # prints the score
 
 `cargo test` includes these tests. CI also runs them as a separate job, "Stage 2 pass mark", next to "Stage 1 score". Both write their score on the summary page of the run.
 
+## WebAssembly tests
+
+The tests in [`wasm/`](../../wasm/README.md) check the JSON for JavaScript. The same 16 tests run natively and in Node:
+
+```bash
+cd wasm
+cargo test
+cargo test --release --target wasm32-unknown-unknown
+```
+
+`parity.mjs` compares the WebAssembly bundle with a native build on every `.qc` file in the repository. All text must be the same, and numbers may differ by at most 1e-12:
+
+```bash
+node wasm/build.mjs nodejs
+node wasm/parity.mjs
+```
+
 ## Independent QASM validation
 
 `script/validate_qasm.py` uses `qiskit.qasm3.loads` (the `qiskit-qasm3-import` package) to parse every checked-in `.qasm` file. It also compares the ideal statevectors of the Bell, GHZ and register-loop examples with analytic results.
@@ -108,6 +125,7 @@ cargo clippy --all-targets --all-features -- -D warnings
 cargo test
 cargo build --release
 cd ../runtime && cargo build
+cd ../wasm && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 
 CI (`.github/workflows/ci.yml`) runs these on Linux and Windows, plus `qclang test` on `tests/`, `tests/stage2/`, `examples/` and `examples/invalid/`.

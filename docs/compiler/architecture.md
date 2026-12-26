@@ -33,6 +33,7 @@ compiler/                     crate `qclang_compiler` (library + `qclang` binary
   src/bin/qclang.rs           CLI (clap)
   tests/                      integration tests (see development/testing.md)
 runtime/                      placeholder crate, no functionality
+wasm/                         crate `qclang-wasm`: the compiler and exact simulator for JavaScript
 examples/                     documented examples + golden .qasm files
 tests/                        original sample programs (`qclang test tests`)
 script/                       docs generators, QASM validator, legacy build script
@@ -49,6 +50,17 @@ QCLang is a *front-end-heavy* compiler. The type system (including affine owners
 * Stops at the first phase that reports errors and returns all of that phase's diagnostics.
 * `CompilationResult` holds `qasm`, `stats` (qubits, cbits, gates, measurements, depth), the final `ir`, `warnings`, and how many promises were `kept` and `unchecked`.
 * The library itself prints nothing. The CLI prints diagnostics and warnings.
+* `Compiler::build_with_reports` also returns how each promise turned out: kept, broken, unchecked or invalid. `Compiler::circuit` stops before the promises.
+
+## The `cli` feature
+
+The feature `cli` is on by default. It adds the `qclang` binary, `execution`, `simulator` and the crates that only these need. Without it, the library needs no files, processes, clock or random numbers, so it also builds for `wasm32-unknown-unknown`:
+
+```bash
+cargo build --lib --no-default-features --target wasm32-unknown-unknown
+```
+
+[`wasm/`](../../wasm/README.md) uses it that way.
 
 ## Key invariants
 

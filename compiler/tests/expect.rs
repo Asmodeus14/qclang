@@ -1,5 +1,5 @@
 //! `given ... expect ...`: the syntax, and that a promise is kept exactly when it is true.
-use qclang_compiler::promise::PromiseCounts;
+use qclang_compiler::promise::{PromiseCounts, PromiseStatus};
 use qclang_compiler::{CompilationResult, Compiler};
 
 const MAIN: &str = "\nfn main() -> int { return 0; }\n";
@@ -886,4 +886,51 @@ fn some_functions_cannot_have_a_promise() {
 fn percent_is_not_an_operator() {
     let errors = Compiler::compile("fn main() -> int { return 7 % 2; }").unwrap_err();
     assert!(errors[0].contains("found '%'"), "{:?}", errors);
+}
+
+// -------------------------------------------------------------------- reports
+
+/// The status and line of every promise, also when the build fails.
+fn reports(functions: &str) -> (bool, Vec<(PromiseStatus, usize)>) {
+    let source = format!("{}{}", functions, MAIN);
+    let (result, reports) = Compiler::build_with_reports(&source, false);
+    let reports = reports.iter().map(|r| (r.status, r.span.line));
+    (result.is_ok(), reports.collect())
+}
+
+#[test]
+fn every_promise_is_reported() {
+    use PromiseStatus::*;
+    let zeros = "0".repeat(21);
+    let good = "fn good(q: qubit) -> qubit given 0 expect 1: 100% given 1 expect 0: 100% { X(q); return q; }";
+    let large = format!(
+        "fn large() -> qreg[21] expect {zeros}: 100% {{ qreg q[21] = |{zeros}>; return q; }}"
+    );
+    let bad = "fn bad(q: qubit) -> qubit given 0 expect 1: 100% { return q; }";
+    let invalid = "fn invalid(n: int, q: qubit) -> qubit given 0, n = 0 expect 0: 100% { RX(1 / n, q); return q; }";
+
+    let source = [good, &large].join("\n");
+    let expected = vec![(Kept, 1), (Kept, 1), (Unchecked, 2)];
+    assert_eq!(reports(&source), (true, expected));
+    // An error does not hide what came before or after it.
+    let source = [bad, good, invalid, &large].join("\n");
+    let expected = vec![
+        (Broken, 1),
+        (Kept, 2),
+        (Kept, 2),
+        (Invalid, 3),
+        (Unchecked, 4),
+    ];
+    assert_eq!(reports(&source), (false, expected));
+    // Without a correct circuit there is nothing to check.
+    let source = format!("{}\nfn wrong() {{ foo(); }}", good);
+    assert_eq!(reports(&source), (false, vec![]));
+}
+
+#[test]
+fn the_circuit_does_not_depend_on_promises() {
+    let source = format!("{}{}", gate("given 0 expect 1: 100%", ""), MAIN);
+    assert!(Compiler::build(&source, false).is_err());
+    assert!(Compiler::circuit(&source).is_ok());
+    assert!(Compiler::circuit("fn main() -> int { foo(); return 0; }").is_err());
 }

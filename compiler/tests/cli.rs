@@ -1,4 +1,5 @@
 //! CLI integration tests: run the real `qclang` binary.
+use qclang_compiler::Compiler;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -491,6 +492,12 @@ fn every_error_shows_the_place_the_line_a_caret_and_a_hint() {
         let text = stderr(&o);
         let (errors, end) = text.split_at(text.rfind("\nerror: could not").unwrap());
         assert!(end.contains(file), "{}", end);
+        let plain = Compiler::build(&source, false).unwrap_err();
+        let plain: Vec<_> = plain
+            .iter()
+            .map(|e| e.render_plain(&source, file))
+            .collect();
+        assert_eq!(plain.join("\n"), errors, "without colours it is the same");
         let errors: Vec<&str> = errors.split("\nerror[").collect();
         for error in errors {
             let place = error.lines().find(|l| l.trim_start().starts_with("--> "));

@@ -15,6 +15,7 @@ pub mod ast;
 pub mod codegen;
 pub mod diagnostic;
 pub mod error;
+#[cfg(feature = "cli")]
 pub mod execution;
 pub mod highlight;
 pub mod lexer;
@@ -23,6 +24,7 @@ pub mod program;
 pub mod promise;
 pub mod qir;
 pub mod semantics;
+#[cfg(feature = "cli")]
 pub mod simulator;
 pub mod statevector;
 
@@ -30,19 +32,19 @@ use ast::{Program, Span};
 use codegen::QASMGenerator;
 use diagnostic::{Diagnostic, Phase};
 use parser::Parser;
-use promise::PromiseCounts;
+use promise::{PromiseCounts, PromiseReport};
 use qir::analysis::QirAnalyzer;
 use qir::builder::QirBuilder;
 use qir::optimizer::QirOptimizer;
 use qir::QirModule;
-use semantics::{OwnershipChecker, SemanticAnalyzer};
-use std::time::SystemTime;
+use semantics::{OwnershipChecker, SemanticAnalyzer, TypeRegistry};
 
 /// Compiler version (the crate version from `Cargo.toml`).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+#[cfg(feature = "cli")]
 pub fn build_timestamp() -> String {
-    let now = SystemTime::now();
+    let now = std::time::SystemTime::now();
     let dt = chrono::DateTime::<chrono::Utc>::from(now);
     dt.format("%Y-%m-%d %H:%M:%S").to_string()
 }
@@ -87,6 +89,14 @@ pub struct CompilationResult {
     pub warnings: Vec<Diagnostic>,
     /// How many `expect` promises were checked.
     pub promises: PromiseCounts,
+}
+
+/// A program that passed every check except its promises.
+struct Checked {
+    program: Program,
+    types: TypeRegistry,
+    ir: QirModule,
+    warnings: Vec<Diagnostic>,
 }
 
 pub struct Compiler;
@@ -171,6 +181,31 @@ impl Compiler {
     ///
     /// On failure, returns every diagnostic of the first failing phase.
     pub fn build(source: &str, optimize: bool) -> Result<CompilationResult, Vec<Diagnostic>> {
+        Self::build_with_reports(source, optimize).0
+    }
+
+    /// Like [`Compiler::build`], and also returns how each promise turned out. The list is empty if
+    /// an error stops the build before the promises are checked.
+    pub fn build_with_reports(
+        source: &str,
+        optimize: bool,
+    ) -> (
+        Result<CompilationResult, Vec<Diagnostic>>,
+        Vec<PromiseReport>,
+    ) {
+        let mut reports = Vec::new();
+        let result = Self::check_circuit(source)
+            .and_then(|checked| Self::finish(checked, optimize, &mut reports));
+        (result, reports)
+    }
+
+    /// The verified circuit of `main`, without a look at the promises. For simulation: a program
+    /// with a broken promise still does something.
+    pub fn circuit(source: &str) -> Result<QirModule, Vec<Diagnostic>> {
+        Self::check_circuit(source).map(|checked| checked.ir)
+    }
+
+    fn check_circuit(source: &str) -> Result<Checked, Vec<Diagnostic>> {
         // 1-2. LEXING AND PARSING
         let program = Self::parse_source(source)?;
 
@@ -186,26 +221,43 @@ impl Compiler {
 
         // 5. QIR GENERATION
         let mut qir_builder = QirBuilder::new();
-        let mut qir_module = qir_builder.build_from_program(&program)?;
+        let ir = qir_builder.build_from_program(&program)?;
         warnings.extend(qir_builder.warnings().iter().cloned());
 
         // 6. QIR VERIFICATION
         let mut verifier = QirAnalyzer::new();
-        if !verifier.analyze_module(&qir_module) {
+        if !verifier.analyze_module(&ir) {
             return Err(verifier.get_errors().to_vec());
         }
 
+        Ok(Checked {
+            program,
+            types: semantic_analyzer.get_type_registry().clone(),
+            ir,
+            warnings,
+        })
+    }
+
+    fn finish(
+        checked: Checked,
+        optimize: bool,
+        reports: &mut Vec<PromiseReport>,
+    ) -> Result<CompilationResult, Vec<Diagnostic>> {
+        let Checked {
+            program,
+            types,
+            ir: mut qir_module,
+            mut warnings,
+        } = checked;
+
         // 7. PROMISES (before the optimizer, which removes gates on qubits that
         //    are never measured)
-        let promises = promise::check_program(
-            &program,
-            semantic_analyzer.get_type_registry(),
-            &mut warnings,
-        )?;
+        promise::check_program(&program, &types, &mut warnings, reports)?;
 
         // 8. OPTIMIZATION (re-verified afterwards)
         if optimize {
             QirOptimizer::new(true).optimize_module(&mut qir_module);
+            let mut verifier = QirAnalyzer::new();
             if !verifier.analyze_module(&qir_module) {
                 // The circuit was correct before, so this is never the program's fault.
                 let errors = verifier.get_errors().iter();
@@ -241,7 +293,7 @@ impl Compiler {
             stats,
             ir: qir_module,
             warnings,
-            promises,
+            promises: PromiseCounts::of(reports),
         })
     }
 

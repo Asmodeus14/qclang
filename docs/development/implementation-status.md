@@ -11,6 +11,7 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | Lexer with accurate positions and error reporting | Implemented | `lexer.rs` | `tests/lexer.rs` | ASCII identifiers only; no string escapes; `t.0.1` lexes `0.1` as a float |
 | Parser with recovery | Implemented | `parser.rs` | `tests/parser.rs` | indexing only on names; no postfix after a struct literal |
 | `^`, `++`, `--` operators | Not implemented | `lexer.rs` | — | lexed, rejected by the parser |
+| Limits on nesting and expression length | Implemented | `parser.rs`, `MAX_CALL_NESTING` in the builder | `tests/parser.rs`, `tests/lowering.rs`, `wasm/tests/api.rs` | 200 levels, 1,000 operators |
 | Tuple destructuring | Not implemented | `parser.rs` | `tests/parser.rs` | reported as unsupported |
 | Primitive types, arrays, tuples, structs, aliases | Implemented | `semantics/` | `tests/semantics.rs` | no generics; arrays only of classical types |
 | Type checking (conditions, calls, returns, gates) | Implemented | `semantics/analyzer.rs` | `tests/semantics.rs`, `tests/ui` | |
