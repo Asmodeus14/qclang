@@ -18,7 +18,7 @@ Report security problems privately, as [SECURITY.md](SECURITY.md) explains.
 
 ## Setup
 
-You need a recent stable [Rust](https://rustup.rs/). On Linux, also install `pkg-config` and `libssl-dev`.
+You need a recent stable [Rust](https://rustup.rs/). On Linux, Rust also needs a C compiler, for example from the package `build-essential`.
 
 ```bash
 git clone https://github.com/Asmodeus14/qclang.git
@@ -33,6 +33,7 @@ cargo test
 | `wasm/` | The same compiler for JavaScript (Rust, WebAssembly) |
 | `playground/` | The page with the editor and the lessons (TypeScript) |
 | `tests/`, `examples/` | Sample programs, and the Stage 1 and Stage 2 tests |
+| `python/`, `pyproject.toml` | The package for `pip install qclang` |
 | `docs/` | The documentation |
 | `benchmarks/stage3/` | The bug contest. Its bugs, rules and results are fixed, so please do not change them |
 
@@ -95,6 +96,15 @@ npm ci
 npm run wasm
 npm run build
 npm test
+```
+
+**Python package.** It puts the program into a wheel. The test installs it in a new virtual environment and compares it with the normal build:
+
+```bash
+pip install maturin
+maturin build --release --out dist
+cargo build --manifest-path compiler/Cargo.toml
+python python/test_wheel.py "dist/*.whl" --native compiler/target/debug/qclang     # qclang.exe on Windows
 ```
 
 [docs/development/testing.md](docs/development/testing.md) says what every test covers.

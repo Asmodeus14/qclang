@@ -44,7 +44,7 @@ The rest of this page is the plan for the compiler. [implementation-status.md](i
 * **Complexity:** M. **Tests:** update `tests/affine.rs`, `tests/ui`.
 
 ### IM-2 Observe CI on GitHub and fix the release workflow (done)
-* Delivered in December 2026. CI runs on Linux and Windows. A pull request that changes `release.yaml` builds both archives without publishing. Still open: the Linux build must leave `ubuntu-22.04` before 23 March 2027 ([#9](https://github.com/Asmodeus14/qclang/issues/9)).
+* Delivered in December 2026. CI runs on Linux and Windows. A pull request that changes `release.yaml` builds both archives without publishing. Still open: the Linux archive (not the Python wheel) must leave `ubuntu-22.04` before 23 March 2027 ([#9](https://github.com/Asmodeus14/qclang/issues/9)).
 * **Objective:** green CI on Linux and Windows. The release workflow should use the maintained `dtolnay/rust-toolchain`.
 * **Affected:** `.github/workflows/*.yml`.
 * **Acceptance:** CI passes on a PR. A test tag builds both release archives.

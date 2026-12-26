@@ -4,7 +4,7 @@ To try QCLang without installing anything, use the [playground](https://asmodeus
 
 ## From source (recommended)
 
-You need a recent stable [Rust](https://rustup.rs/) toolchain (`rustup`, `cargo`). CI tests the newest stable version. On Linux, install the [build dependencies](#linux-build-dependencies) first.
+You need a recent stable [Rust](https://rustup.rs/) toolchain (`rustup`, `cargo`). CI tests the newest stable version. On Linux, Rust also needs a C compiler, for example from the package `build-essential`.
 
 ```bash
 git clone https://github.com/Asmodeus14/qclang.git
@@ -23,12 +23,20 @@ cargo build --release
 ./target/release/qclang --help        # target\release\qclang.exe on Windows
 ```
 
-### Linux build dependencies
+## With pip (not available yet)
 
-The `qclang update` command uses `self_update`, which links against OpenSSL on Linux:
+> **`pip install qclang` does not work yet.** The package will be on PyPI with the next release. Until then, build from source.
 
 ```bash
-sudo apt-get install -y pkg-config libssl-dev
+pip install qclang             # from the next release on
+```
+
+The package contains the same `qclang` program and no Python code. It needs Python 3.8 or newer and works on Windows and Linux with x86-64. On other systems, build from source.
+
+With Rust installed, pip can already build the newest source:
+
+```bash
+pip install git+https://github.com/Asmodeus14/qclang
 ```
 
 ## Prebuilt binaries
@@ -41,6 +49,8 @@ Tagged releases on [GitHub Releases](https://github.com/Asmodeus14/qclang/releas
 `.github/workflows/release.yaml`. Extract the archive and put the `qclang` binary on your `PATH`.
 
 ## Updating
+
+If you installed QCLang with pip, use `pip install --upgrade qclang`. `qclang update` would replace the program without telling pip. Otherwise:
 
 ```bash
 qclang update              # choose a release from a list

@@ -160,4 +160,6 @@ qclang update [--latest | --tag <TAG>] [--force]
 | `-t, --tag <TAG>` | Installs this release, even if it is older |
 | `-f, --force` | Installs the release again if it is the current version. `--latest` still never goes back to an older one |
 
+If you installed QCLang with pip, use `pip install --upgrade qclang` instead.
+
 Downloads a release binary from GitHub Releases and replaces the current executable. It needs network access. On Linux, installing to a system directory may need `sudo`; on Windows, an elevated terminal.

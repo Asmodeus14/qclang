@@ -55,14 +55,16 @@ A stabilization pass: the compiler now either produces a correct circuit or reje
 - `run` reports real circuit depth (previously the gate count).
 - The CLI has a plain, `cargo`-like look without the banner, the progress bars and the boxes. Progress, warnings and errors go to stderr, and results to stdout. `--show` prints exactly the generated code. `--no-color` and `--silent` still work.
 - `qclang test` in a directory without programs, a cancelled hardware job and a failing program piped into `qclang repl` say why they failed and exit with status `1`.
+- On Linux, the program no longer needs OpenSSL, and building it no longer needs `pkg-config` and `libssl-dev`. On Windows, it no longer needs the Visual C++ runtime (`VCRUNTIME140.dll`).
 - `info` reports the correct license (Apache-2.0) and the host architecture.
-- One version source (`Cargo.toml`) for the library, banner and CLI.
+- One version source (`Cargo.toml`) for the library and the CLI.
 - The optimizer iterates gate cancellation and dead-qubit elimination to a fixed point; nested pairs such as `H X X H` cancel.
 - The experimental simulator honours `|1>` initialisation and supports Y, Z, S, T, RX, RY, RZ and SWAP.
 
 ### Added
 - **Playground.** `playground/` is a static page to write, check and run QCLang in the browser: an editor that marks errors and promises, exact probabilities and amplitudes with their phases, the OpenQASM 3 code, and links that contain the program. See [playground/README.md](playground/README.md).
 - **Five lessons in the playground.** One qubit, entanglement, teleportation, Deutsch-Jozsa and Grover: repair a program until its promises are kept. The scratchpad and every lesson keep their own program.
+- **Python package.** `pip install qclang` will install the program from PyPI, starting with the next release. The wheels for Windows and Linux (x86-64) contain no Python code.
 - **WebAssembly build.** `wasm/` compiles the compiler, the promise checker and the exact simulator for JavaScript, without a server. `check_and_compile` returns OpenQASM, diagnostics with positions and the status of every promise. `simulate` returns the exact probabilities and states. See [wasm/README.md](wasm/README.md).
 - The library has a feature `cli`, on by default. Without it, it needs no operating system.
 - **Diagnostics with source lines.** Every error and warning shows `file:line:column`, the source line with a caret, related places such as where a qubit was measured, and a hint. Broken promises also show the expected and the actual result. `Compiler::build` returns them as `Diagnostic` values.

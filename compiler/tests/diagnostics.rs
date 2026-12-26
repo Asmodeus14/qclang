@@ -14,14 +14,19 @@ fn shows(source: &str, expected: &str) {
 }
 
 #[test]
-fn the_example_in_the_readme_is_real() {
-    let readme = include_str!("../../README.md").replace("\r\n", "\n");
-    let block = |start: &str| {
-        let (_, rest) = readme.split_once(start).expect("a block in README.md");
-        rest.split_once("```").expect("the end of the block").0
-    };
-    let shown = block("```text\n").replace("bell.qc", "x.qc");
-    shows(block("```rust\n"), &shown);
+fn the_example_in_the_readmes_is_real() {
+    for readme in [
+        include_str!("../../README.md"),
+        include_str!("../../python/README.md"),
+    ] {
+        let readme = readme.replace("\r\n", "\n");
+        let block = |start: &str| {
+            let (_, rest) = readme.split_once(start).expect("a block in the README");
+            rest.split_once("```").expect("the end of the block").0
+        };
+        let shown = block("```text\n").replace("bell.qc", "x.qc");
+        shows(block("```rust\n"), &shown);
+    }
 }
 
 #[test]

@@ -52,11 +52,12 @@ error[promise]: 'bell' does not do what it promises
 The [playground](https://asmodeus14.github.io/qclang/) needs no installation. For the command line, build QCLang from source with a recent stable [Rust](https://rustup.rs/):
 
 ```bash
-sudo apt-get install -y pkg-config libssl-dev     # only on Linux (Debian, Ubuntu)
 git clone https://github.com/Asmodeus14/qclang.git
 cd qclang
 cargo install --path compiler      # installs the `qclang` binary
 ```
+
+**`pip install qclang` is not available yet.** The package is ready and will be on PyPI with the next release.
 
 > **Do not use the download on GitHub Releases yet.** The latest release, v0.2.1, is much older than this page: it writes OpenQASM 2.0 and does not know promises. The next release will replace it.
 

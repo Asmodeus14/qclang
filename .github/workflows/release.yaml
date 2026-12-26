@@ -4,14 +4,18 @@ on:
   push:
     tags:
       - 'v*'
-  # Tries out a change to this file: does everything except publish.
+  # Tries out a change to the packages: does everything except publish.
   pull_request:
     paths:
       - .github/workflows/release.yaml
+      - .cargo/config.toml
+      - compiler/Cargo.lock
+      - compiler/Cargo.toml
+      - pyproject.toml
+      - python/**
 
-# FIX: Grant permission to create releases
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -40,12 +44,6 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
-      - name: Install Linux Dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y pkg-config libssl-dev
-
       - name: Build
         working-directory: compiler
         run: cargo build --release --target ${{ matrix.target }}
@@ -63,9 +61,103 @@ jobs:
           path: compiler/${{ matrix.asset_name }}
           if-no-files-found: error
 
+  # Packages the program for `pip install qclang`. The Linux program is built in a manylinux
+  # container, so that it runs on old systems too, whatever the runner has.
+  wheels:
+    name: Python wheel (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      MATURIN: 1.17.1
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build the program without a wheel, to compare
+        run: cargo build --locked --manifest-path compiler/Cargo.toml
+
+      # Git in the container only reads the commit of a folder that it is told to trust.
+      - name: Build the wheel on Linux
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm -v "$PWD:/io" \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/io \
+            "ghcr.io/pyo3/maturin:v$MATURIN" \
+            build --release --locked --compatibility manylinux2014 --out dist
+
+      - name: Build the wheel on Windows
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          pip install "maturin==$MATURIN"
+          maturin build --release --locked --out dist
+
+      - name: Test the wheel
+        shell: bash
+        run: |
+          native=compiler/target/debug/qclang
+          if [ "$RUNNER_OS" = Windows ]; then native=$native.exe; fi
+          python python/test_wheel.py "dist/*.whl" --native "$native"
+
+      - name: Check the page for PyPI
+        shell: bash
+        run: |
+          pip install twine
+          twine check --strict dist/*.whl
+
+      - name: Upload the wheel
+        uses: actions/upload-artifact@v7
+        with:
+          name: wheel-${{ matrix.os }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  # Uses PyPI Trusted Publishing: PyPI knows this repository, this file and the environment `pypi`,
+  # so there is no password or token.
+  publish-pypi:
+    name: Publish on PyPI
+    needs: wheels
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/qclang/
+    permissions:
+      id-token: write
+    steps:
+      - name: Download the wheels
+        uses: actions/download-artifact@v8
+        with:
+          pattern: wheel-*
+          path: dist
+          merge-multiple: true
+
+      # A version can never be uploaded twice, so stop if the tag and Cargo.toml do not agree.
+      - name: Check the version
+        run: |
+          ls -l dist
+          ls dist/qclang-"${GITHUB_REF_NAME#v}"-*-manylinux*_x86_64.whl
+          ls dist/qclang-"${GITHUB_REF_NAME#v}"-*-win_amd64.whl
+          test "$(ls dist | wc -l)" = 2
+
+      - name: Publish
+        uses: pypa/gh-action-pypi-publish@release/v1
+
   create-release:
     needs: build-release
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
       

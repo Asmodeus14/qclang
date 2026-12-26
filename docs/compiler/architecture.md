@@ -37,6 +37,7 @@ compiler/                     crate `qclang_compiler` (library + `qclang` binary
 runtime/                      placeholder crate, no functionality
 wasm/                         crate `qclang-wasm`: the compiler and exact simulator for JavaScript
 playground/                   static page that runs `wasm/` in a Web Worker
+pyproject.toml, python/       the package for `pip install qclang`: the program in a wheel
 benchmarks/stage3/            the bug contest against Guppy and Q# (fixed, do not change)
 examples/                     documented examples + golden .qasm files
 tests/                        original sample programs, Stage 1 and Stage 2 tests
@@ -81,4 +82,4 @@ cargo build --lib --no-default-features --target wasm32-unknown-unknown
 
 ## Dependencies
 
-`logos` (lexer), `clap` (CLI), `anstream`, `anstyle` and `unicode-width` (terminal output), `thiserror` (`error.rs`), `serde_json` (`-f json`), `chrono` (build timestamp), `self_update` (`qclang update`), `num-complex` and `rand` (simulator). Without the feature `cli`, only `logos`, `thiserror`, `anstyle` and `unicode-width` are left.
+`logos` (lexer), `clap` (CLI), `anstream`, `anstyle` and `unicode-width` (terminal output), `thiserror` (`error.rs`), `serde_json` (`-f json`), `chrono` (build timestamp), `self_update` (`qclang update`; with the TLS of Windows there, and with `rustls` elsewhere), `num-complex` and `rand` (simulator). Without the feature `cli`, only `logos`, `thiserror`, `anstyle` and `unicode-width` are left.
