@@ -4,6 +4,10 @@ on:
   push:
     tags:
       - 'v*'
+  # Tries out a change to this file: does everything except publish.
+  pull_request:
+    paths:
+      - .github/workflows/release.yaml
 
 # FIX: Grant permission to create releases
 permissions:
@@ -29,14 +33,12 @@ jobs:
             asset_name: qclang-windows-x86_64.zip
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       
       - name: Install Rust
-        uses: actions-rs/toolchain@v1
+        uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: stable
-          target: ${{ matrix.target }}
-          override: true
+          targets: ${{ matrix.target }}
 
       - name: Install Linux Dependencies
         if: runner.os == 'Linux'
@@ -55,7 +57,7 @@ jobs:
           ${{ matrix.rename_cmd }}
 
       - name: Upload Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: binary-${{ matrix.os }}
           path: compiler/${{ matrix.asset_name }}
@@ -65,15 +67,19 @@ jobs:
     needs: build-release
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       
       - name: Download Artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: artifacts
 
+      - name: Check the release files
+        run: ls -l artifacts/binary-ubuntu-latest/qclang-linux-x86_64.tar.gz artifacts/binary-windows-latest/qclang-windows-x86_64.zip
+
       - name: Create Release
-        uses: softprops/action-gh-release@v1
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v3
         with:
           files: |
             artifacts/binary-ubuntu-latest/qclang-linux-x86_64.tar.gz
