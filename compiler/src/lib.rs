@@ -131,7 +131,7 @@ impl Compiler {
             "Execution (`qclang run --provider ...`)",
             "- local: built-in statevector simulator (no dependencies)",
             "- qiskit-sim: ideal Qiskit simulation; ibm-fake: noisy local models of IBM devices",
-            "- ibm: real IBM Quantum hardware via Qiskit Runtime (needs Python, qiskit-ibm-runtime and an IBM Quantum account)",
+            "- ibm: IBM Quantum hardware via Qiskit Runtime, never tried on the live service (needs Python, qiskit-ibm-runtime and an IBM Quantum account)",
             "Not supported yet",
             "- qif, loops controlled by a measurement, QIR-Alliance QIR, non-IBM hardware",
         ]
