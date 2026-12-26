@@ -39,6 +39,15 @@ pub const MAX_INLINED_CALLS: usize = 100_000;
 /// Upper bound on calls inside calls, so that lowering cannot exhaust the stack.
 pub const MAX_CALL_DEPTH: usize = 64;
 
+/// Upper bound on the statements and expressions around a call, also those of its callers. The
+/// parser limits a single function, but calls add up. The command line has a stack of 64 MB, while a
+/// browser gives WebAssembly about 1 MB.
+pub const MAX_CALL_NESTING: usize = if cfg!(target_arch = "wasm32") {
+    1000
+} else {
+    3000
+};
+
 /// A compile-time value of a QCLang expression.
 #[derive(Debug, Clone, PartialEq)]
 enum Val {
@@ -105,6 +114,8 @@ pub struct QirBuilder {
     /// The calls being inlined, outermost first: function name and call line.
     calls: Vec<(String, SourceLoc)>,
     inlined_calls: usize,
+    /// How many statements and expressions are being lowered, each inside the one before.
+    nesting: usize,
     /// The value returned so far by the function being lowered. If it depends
     /// on a measurement which qubit or bit that is, this is `Runtime`.
     returned: Option<Val>,
@@ -146,6 +157,7 @@ impl QirBuilder {
             types: TypeRegistry::new(),
             calls: Vec::new(),
             inlined_calls: 0,
+            nesting: 0,
             returned: None,
             arm_depth: 0,
             cbit_depth: HashMap::new(),
@@ -289,6 +301,13 @@ impl QirBuilder {
                     MAX_CALL_DEPTH
                 ),
                 "Let one function do the work of several",
+            );
+        }
+        if self.nesting > MAX_CALL_NESTING {
+            return self.fail(
+                at,
+                "This call is nested too deeply inside other calls and expressions",
+                "Store the result of a call in a variable before you use it in a long expression",
             );
         }
 
@@ -476,6 +495,13 @@ impl QirBuilder {
     }
 
     fn lower_stmt(&mut self, stmt: &Stmt, func: &mut QirFunction) -> Lower<Flow> {
+        self.nesting += 1;
+        let flow = self.lower_stmt_here(stmt, func);
+        self.nesting -= 1;
+        flow
+    }
+
+    fn lower_stmt_here(&mut self, stmt: &Stmt, func: &mut QirFunction) -> Lower<Flow> {
         let at = SourceLoc::from(stmt.span());
         self.loc = stmt.span().into();
         match stmt {
@@ -1073,6 +1099,13 @@ impl QirBuilder {
     }
 
     fn eval(&mut self, expr: &Expr, func: &mut QirFunction) -> Lower<Val> {
+        self.nesting += 1;
+        let value = self.eval_here(expr, func);
+        self.nesting -= 1;
+        value
+    }
+
+    fn eval_here(&mut self, expr: &Expr, func: &mut QirFunction) -> Lower<Val> {
         let at = SourceLoc::from(expr.span());
         match expr {
             Expr::LiteralInt(v, _) => Ok(Val::Int(*v)),

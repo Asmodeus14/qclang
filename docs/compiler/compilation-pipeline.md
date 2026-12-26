@@ -57,7 +57,7 @@ The builder walks `main` with a scoped environment of compile-time values (`int`
 * allocates qubits and cbits with explicit ids;
 * folds expressions and evaluates angles and indices;
 * unrolls loops (100,000-iteration budget) and lowers only taken branches;
-* replaces each user function call with the function's body, using a new scope and new qubits (100,000 calls at most, nested up to 64 deep);
+* replaces each user function call with the function's body, using a new scope and new qubits (100,000 calls at most, nested up to 64 deep, and `MAX_CALL_NESTING` limits the code around them);
 * marks qubits as moved when they get another owner, so a later use through any index is an error;
 * lowers both branches of an `if` on a measured bit from the same starting state, then joins them: a qubit consumed in either branch is gone, and a classical value that differs becomes a *run-time* value;
 * rejects `qif` and quantum operations under any other run-time control;

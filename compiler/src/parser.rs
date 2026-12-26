@@ -6,6 +6,13 @@ use crate::lexer::Token;
 use std::fmt;
 use std::iter::Peekable;
 
+/// How many blocks, brackets and types can be inside each other. The parser and every later phase
+/// follow them with recursion, so without a limit such code would overflow the stack.
+pub const MAX_NESTING: usize = 200;
+
+/// How many operators one expression can have. `1 + 1 + 1` is a tree that is as deep as it is long.
+pub const MAX_OPERATORS: usize = 1000;
+
 #[derive(Debug, Clone)]
 pub struct ParseError {
     pub message: String,
@@ -27,6 +34,13 @@ pub struct Parser<I: Iterator<Item = (Token, usize, usize)> + Clone> {
     no_struct_literal: bool,
     /// Position of the most recently consumed token, used for EOF errors.
     last_pos: (usize, usize),
+    /// How deep the current token is nested, at most [`MAX_NESTING`].
+    depth: usize,
+    /// Operators so far in the current expression, at most [`MAX_OPERATORS`].
+    operators: usize,
+    in_expr: bool,
+    /// A limit was reached: the rest of the source is skipped, without more errors.
+    gave_up: bool,
 }
 
 impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
@@ -40,6 +54,10 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             struct_defs: std::collections::HashMap::new(),
             no_struct_literal: false,
             last_pos: (1, 1),
+            depth: 0,
+            operators: 0,
+            in_expr: false,
+            gave_up: false,
         }
     }
 
@@ -538,6 +556,10 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
     }
 
     fn parse_type(&mut self) -> Option<Type> {
+        self.deeper(Self::parse_type_here)
+    }
+
+    fn parse_type_here(&mut self) -> Option<Type> {
         let (token, line, col) = self.next_token()?;
 
         match token {
@@ -697,7 +719,13 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         let mut stmts = Vec::new();
 
         while self.peek_token() != Some(&Token::BraceClose) && self.peek_token().is_some() {
-            if let Some(stmt) = self.parse_stmt() {
+            // The block of an `if` or a loop is not another level.
+            let stmt = if self.peek_token() == Some(&Token::BraceOpen) {
+                self.deeper(Self::parse_stmt)
+            } else {
+                self.parse_stmt()
+            };
+            if let Some(stmt) = stmt {
                 stmts.push(stmt);
             } else {
                 self.recover_in_block();
@@ -708,6 +736,14 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
     }
 
     fn parse_stmt(&mut self) -> Option<Stmt> {
+        if self.peek_token() == Some(&Token::BraceOpen) {
+            self.parse_stmt_here()
+        } else {
+            self.deeper(Self::parse_stmt_here)
+        }
+    }
+
+    fn parse_stmt_here(&mut self) -> Option<Stmt> {
         let start_pos = self.position;
         let (start_line, start_col) = match self.peek_token_with_pos() {
             Some((_, line, col)) => (*line, *col),
@@ -763,6 +799,10 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                     struct_defs: self.struct_defs.clone(),
                     no_struct_literal: self.no_struct_literal,
                     last_pos: self.last_pos,
+                    depth: self.depth,
+                    operators: self.operators,
+                    in_expr: self.in_expr,
+                    gave_up: false,
                 };
 
                 if temp_parser.parse_type().is_some() {
@@ -1427,7 +1467,13 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
     }
 
     fn parse_expr(&mut self) -> Option<Expr> {
-        self.parse_assignment_expr()
+        let inside = std::mem::replace(&mut self.in_expr, true);
+        if !inside {
+            self.operators = 0;
+        }
+        let expr = self.deeper(Self::parse_assignment_expr);
+        self.in_expr = inside;
+        expr
     }
 
     fn parse_assignment_expr(&mut self) -> Option<Expr> {
@@ -1440,7 +1486,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         let lhs = self.parse_or_expr()?;
 
         if self.consume_if(&Token::OpAssign) {
-            let rhs = self.parse_assignment_expr()?;
+            let rhs = self.parse_expr()?;
             let span = Span::new(start_line, start_col, start_pos, self.position);
             Some(Expr::BinaryOp(
                 Box::new(lhs),
@@ -1449,7 +1495,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                 span,
             ))
         } else if self.consume_if(&Token::OpAddAssign) {
-            let rhs = self.parse_assignment_expr()?;
+            let rhs = self.parse_expr()?;
             let span = Span::new(start_line, start_col, start_pos, self.position);
             Some(Expr::BinaryOp(
                 Box::new(lhs),
@@ -1458,7 +1504,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                 span,
             ))
         } else if self.consume_if(&Token::OpSubAssign) {
-            let rhs = self.parse_assignment_expr()?;
+            let rhs = self.parse_expr()?;
             let span = Span::new(start_line, start_col, start_pos, self.position);
             Some(Expr::BinaryOp(
                 Box::new(lhs),
@@ -1467,7 +1513,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                 span,
             ))
         } else if self.consume_if(&Token::OpMulAssign) {
-            let rhs = self.parse_assignment_expr()?;
+            let rhs = self.parse_expr()?;
             let span = Span::new(start_line, start_col, start_pos, self.position);
             Some(Expr::BinaryOp(
                 Box::new(lhs),
@@ -1476,7 +1522,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                 span,
             ))
         } else if self.consume_if(&Token::OpDivAssign) {
-            let rhs = self.parse_assignment_expr()?;
+            let rhs = self.parse_expr()?;
             let span = Span::new(start_line, start_col, start_pos, self.position);
             Some(Expr::BinaryOp(
                 Box::new(lhs),
@@ -1502,6 +1548,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             self.next_token();
             let rhs = self.parse_and_expr()?;
             let span = Span::new(start_line, start_col, start_pos, self.position);
+            self.count_operator()?;
             expr = Expr::BinaryOp(Box::new(expr), BinaryOp::Or, Box::new(rhs), span);
         }
 
@@ -1521,6 +1568,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             self.next_token();
             let rhs = self.parse_equality_expr()?;
             let span = Span::new(start_line, start_col, start_pos, self.position);
+            self.count_operator()?;
             expr = Expr::BinaryOp(Box::new(expr), BinaryOp::And, Box::new(rhs), span);
         }
 
@@ -1539,6 +1587,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         while let Some(op) = self.parse_equality_op() {
             let rhs = self.parse_relational_expr()?;
             let span = Span::new(start_line, start_col, start_pos, self.position);
+            self.count_operator()?;
             expr = Expr::BinaryOp(Box::new(expr), op, Box::new(rhs), span);
         }
 
@@ -1571,6 +1620,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         while let Some(op) = self.parse_relational_op() {
             let rhs = self.parse_additive_expr()?;
             let span = Span::new(start_line, start_col, start_pos, self.position);
+            self.count_operator()?;
             expr = Expr::BinaryOp(Box::new(expr), op, Box::new(rhs), span);
         }
 
@@ -1611,6 +1661,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         while let Some(op) = self.parse_additive_op() {
             let rhs = self.parse_multiplicative_expr()?;
             let span = Span::new(start_line, start_col, start_pos, self.position);
+            self.count_operator()?;
             expr = Expr::BinaryOp(Box::new(expr), op, Box::new(rhs), span);
         }
 
@@ -1643,6 +1694,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         while let Some(op) = self.parse_multiplicative_op() {
             let rhs = self.parse_unary_expr()?;
             let span = Span::new(start_line, start_col, start_pos, self.position);
+            self.count_operator()?;
             expr = Expr::BinaryOp(Box::new(expr), op, Box::new(rhs), span);
         }
 
@@ -1671,7 +1723,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         };
 
         if let Some(op) = self.parse_unary_op() {
-            let expr = self.parse_unary_expr()?;
+            let expr = self.deeper(Self::parse_unary_expr)?;
             let span = Span::new(start_line, start_col, start_pos, self.position);
             Some(Expr::UnaryOp(op, Box::new(expr), span))
         } else {
@@ -1824,6 +1876,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
 
         while self.peek_token() == Some(&Token::Dot) {
             self.next_token(); // Consume the dot
+            self.count_operator()?;
 
             // Get the token after the dot
             let (token, token_line, token_col) = self.next_token()?;
@@ -2038,12 +2091,52 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         column: usize,
         hint: impl Into<String>,
     ) {
+        if self.gave_up {
+            return;
+        }
         self.errors.push(ParseError {
             message: message.into(),
             line,
             column,
             hint: hint.into(),
         });
+    }
+
+    /// Parse something that is one level further inside.
+    fn deeper<T>(&mut self, parse: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
+        if self.depth == MAX_NESTING {
+            return self.give_up(
+                format!("This is nested more than {} levels deep", MAX_NESTING),
+                "Move the inner part into a function or a variable of its own",
+            );
+        }
+        self.depth += 1;
+        let result = parse(self);
+        self.depth -= 1;
+        result
+    }
+
+    fn count_operator(&mut self) -> Option<()> {
+        self.operators += 1;
+        if self.operators > MAX_OPERATORS {
+            return self.give_up(
+                format!("This expression has more than {} operators", MAX_OPERATORS),
+                "Use a loop, or split it into several statements",
+            );
+        }
+        Some(())
+    }
+
+    /// Report a limit, and nothing after it: the errors that follow would only confuse.
+    fn give_up<T>(&mut self, message: String, hint: &str) -> Option<T> {
+        let next = self
+            .peek_token_with_pos()
+            .map(|(_, line, col)| (*line, *col));
+        let (line, column) = next.unwrap_or(self.last_pos);
+        self.add_error(message, line, column, hint);
+        self.gave_up = true;
+        while self.next_token().is_some() {}
+        None
     }
 
     /// Right after the last token that was read, where something is missing.

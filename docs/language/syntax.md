@@ -94,6 +94,8 @@ Precedence, from lowest to highest. All binary operators are left-associative ex
 | unary | `-` `!` |
 | postfix | call `f(...)`, index `a[i]`, field `s.f`, tuple element `t.0` |
 
+Blocks, brackets, types and signs can be at most 200 levels deep inside each other, and one expression can have at most 1,000 operators. The compiler reports code beyond that as an error.
+
 `&` and `|` are the boolean operators (there is no `&&`/`||`). `^`, `++` and `--` are recognised by the lexer but are **not** valid in expressions.
 
 Other forms: tuples `(1, true)`, struct literals `Node { id: 1, q: |0> }`, parentheses for grouping.
