@@ -1,18 +1,24 @@
 # Contributing to QCLang
 
-Thank you for considering a contribution! QCLang aims to be a *technically credible* quantum language, so correctness and honest documentation matter more than feature count.
+Thank you for helping! QCLang wants to be a quantum language that you can trust, so correct results and honest documentation matter more than many features.
+
+Good places to start:
+
+* Try the [playground](https://asmodeus14.github.io/qclang/) and its lessons, and [tell us where you got stuck](https://github.com/Asmodeus14/qclang/issues/new/choose).
+* Pick an issue with the label [`good first issue`](https://github.com/Asmodeus14/qclang/labels/good%20first%20issue).
+* Ask a question in the [discussions](https://github.com/Asmodeus14/qclang/discussions).
 
 ## Reporting bugs
 
-- Use a clear, descriptive title.
-- Include the smallest `.qc` program that shows the problem, the exact `qclang` command, the output you got, and what you expected.
-- Say which version you used (`qclang --version`) and your OS.
+Open an [issue](https://github.com/Asmodeus14/qclang/issues/new/choose) with the smallest program that shows the problem, the exact command, what you got and what you expected.
 
-A **silent miscompilation**, where a program is accepted and produces a circuit that does not do what the source says, is the most serious class of bug. Please label it as such.
+The worst kind of bug is a **wrong circuit without an error**: the compiler accepts a program, but the output does not do what the source says. Please say so in the title.
 
-## Development setup
+Report security problems privately, as [SECURITY.md](SECURITY.md) explains.
 
-The compiler crate lives in `compiler/`; there is no workspace at the repository root.
+## Setup
+
+You need a recent stable [Rust](https://rustup.rs/). On Linux, Rust also needs a C compiler, for example from the package `build-essential`.
 
 ```bash
 git clone https://github.com/Asmodeus14/qclang.git
@@ -21,9 +27,23 @@ cargo build
 cargo test
 ```
 
-## Before opening a pull request
+| Folder | What it is |
+|---|---|
+| `compiler/` | The compiler and the `qclang` program (Rust) |
+| `wasm/` | The same compiler for JavaScript (Rust, WebAssembly) |
+| `playground/` | The page with the editor and the lessons (TypeScript) |
+| `tests/`, `examples/` | Sample programs, and the Stage 1 and Stage 2 tests |
+| `python/`, `pyproject.toml` | The package for `pip install qclang` |
+| `docs/` | The documentation |
+| `benchmarks/stage3/` | The bug contest. Its bugs, rules and results are fixed, so please do not change them |
 
-Branch from `master` and run the same checks as CI:
+There is no Cargo workspace at the top. Run `cargo` inside `compiler/` or `wasm/`.
+
+## Tests
+
+You only need the tests for the part that you change. CI runs all of them on every pull request.
+
+**Compiler.** Always run these:
 
 ```bash
 cd compiler
@@ -32,27 +52,77 @@ cargo clippy --all-targets --all-features -- -D warnings
 cargo test
 ```
 
-- Every bug fix needs a regression test. Every language feature needs both a valid and an invalid example (see [docs/development/testing.md](docs/development/testing.md)).
-- If you change generated QASM intentionally, regenerate goldens with `UPDATE_GOLDEN=1 cargo test --test golden` and review the diff.
-- Never weaken a type or ownership check to make a program compile.
-- Update the documentation and [implementation status](docs/development/implementation-status.md) when behaviour changes.
+CI uses the newest stable Rust, whose Clippy can find more than an older one. `rustup update` avoids surprises.
 
-More detail on workflow and conventions: [docs/development/contributing.md](docs/development/contributing.md).
+**Stage 1** compares the compiled programs with Qiskit. It needs Python 3.10 or newer. Start in the top folder:
 
-## Style
+```bash
+python -m venv .venv
+.venv/bin/pip install -r tests/stage1/requirements.txt     # .venv\Scripts\pip on Windows
+cargo build --manifest-path compiler/Cargo.toml
+.venv/bin/python tests/stage1/run.py                       # .venv\Scripts\python on Windows
+```
 
-- Git commit messages: present tense, imperative mood ("Add feature"), first line ≤ 72 characters.
-- Rust: standard `rustfmt`; no `#[allow(...)]` to silence clippy without a justification in a comment.
+**Stage 2** breaks textbook programs and checks that their promises notice. `cargo test` includes it. This prints the score:
 
----
+```bash
+cd compiler
+cargo test --test stage2 -- --nocapture --test-threads=1
+```
 
-## 🧩 The Quantum Challenge
+**WebAssembly.** You need [Node.js](https://nodejs.org/) 20.19 or newer, and once:
 
-We believe that great contributors have an eye for hidden patterns. Deep within the codebase—or perhaps staring you right in the face—is a superposition of data waiting to be observed.
+```bash
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.131 --locked
+```
 
-If you can collapse the wave function of the text below, create a file named `solution.txt` in your PR containing the deciphered phrase.
+Then, in the top folder:
 
-**The Entangled String:**
-`ZGV2ZWloY2FfeWNhbXJlcHVzX211dG5hdXE=`
+```bash
+cd wasm
+cargo test
+cargo test --release --target wasm32-unknown-unknown
+cd ..
+node wasm/build.mjs nodejs
+node wasm/parity.mjs             # compares it with the normal build on every .qc file
+```
 
-> *Hint: Sometimes you have to look back to move forward, and translate the base of your reality.*
+**Playground.** It needs the WebAssembly tools from above and Google Chrome:
+
+```bash
+cd playground
+npm ci
+npm run wasm
+npm run build
+npm test
+```
+
+**Python package.** It puts the program into a wheel. The test installs it in a new virtual environment and compares it with the normal build:
+
+```bash
+pip install maturin
+maturin build --release --out dist
+cargo build --manifest-path compiler/Cargo.toml
+python python/test_wheel.py "dist/*.whl" --native compiler/target/debug/qclang     # qclang.exe on Windows
+```
+
+[docs/development/testing.md](docs/development/testing.md) says what every test covers.
+
+## Rules for changes
+
+* **A correct result or a clear error.** Never weaken a type or ownership check to make a program compile, and never skip something silently.
+* A bug fix needs a test that fails without it. A language feature needs a valid and an invalid example.
+* If you change the generated OpenQASM on purpose, run `UPDATE_GOLDEN=1 cargo test --test golden` and look at every difference.
+* Update the documentation in the same pull request, and [implementation-status.md](docs/development/implementation-status.md) if a feature changes.
+* New gates and new syntax need an issue first, so that we can agree on them before you write code.
+
+[docs/development/contributing.md](docs/development/contributing.md) lists which files belong to which kind of change.
+
+## Pull requests
+
+* Branch from `master`, and keep one topic per pull request.
+* Write commit messages in the imperative ("Add a hint for `&&`"), with at most 72 characters in the first line.
+* Use the standard `rustfmt` style. An `#[allow(...)]` needs a comment that explains it.
+
+Everyone follows the [code of conduct](CODE_OF_CONDUCT.md). Contributions are under the [Apache License 2.0](LICENSE).

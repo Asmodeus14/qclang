@@ -29,15 +29,19 @@ compiler/                     crate `qclang_compiler` (library + `qclang` binary
   src/statevector.rs          exact results without sampling, one branch per measurement result
   src/execution/              execution providers: local, qiskit-sim, ibm-fake, ibm
     qiskit_bridge.py          embedded Python bridge to Qiskit / IBM Quantum
+  src/program.rs              the circuit as a plain list of operations, for drawing and simulating
+  src/highlight.rs            splits source lines into tones, for an editor
   src/error.rs                CompilerError (currently unused by the pipeline)
   src/bin/qclang.rs           CLI (clap)
   tests/                      integration tests (see development/testing.md)
 runtime/                      placeholder crate, no functionality
 wasm/                         crate `qclang-wasm`: the compiler and exact simulator for JavaScript
 playground/                   static page that runs `wasm/` in a Web Worker
+pyproject.toml, python/       the package for `pip install qclang`: the program in a wheel
+benchmarks/stage3/            the bug contest against Guppy and Q# (fixed, do not change)
 examples/                     documented examples + golden .qasm files
-tests/                        original sample programs (`qclang test tests`)
-script/                       docs generators, QASM validator, legacy build script
+tests/                        original sample programs, Stage 1 and Stage 2 tests
+script/                       docs generators, QASM validator, link checker
 ```
 
 ## Design in one paragraph
@@ -78,4 +82,4 @@ cargo build --lib --no-default-features --target wasm32-unknown-unknown
 
 ## Dependencies
 
-`logos` (lexer), `clap` (CLI), `anstream`, `anstyle` and `unicode-width` (terminal output), `serde`/`serde_json` (`-f json`), `chrono` (build timestamp), `self_update` (`qclang update`), `num-complex` and `rand` (simulator). `lazy_static` and `regex` are declared in `Cargo.toml` but currently unused.
+`logos` (lexer), `clap` (CLI), `anstream`, `anstyle` and `unicode-width` (terminal output), `thiserror` (`error.rs`), `serde_json` (`-f json`), `chrono` (build timestamp), `self_update` (`qclang update`; with the TLS of Windows there, and with `rustls` elsewhere), `num-complex` and `rand` (simulator). Without the feature `cli`, only `logos`, `thiserror`, `anstyle` and `unicode-width` are left.

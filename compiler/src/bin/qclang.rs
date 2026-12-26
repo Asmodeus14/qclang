@@ -13,6 +13,7 @@ use qclang_compiler::execution::{self, ExecutionResult, Provider, RunRequest};
 use qclang_compiler::promise::PromiseCounts;
 use qclang_compiler::{CompilationResult, CompileStats, Compiler};
 use self_update::cargo_crate_version;
+use self_update::version::bump_is_greater;
 use std::ffi::OsString;
 use std::fmt::{Arguments, Display};
 use std::fs;
@@ -135,8 +136,8 @@ enum Commands {
         #[arg(long)]
         provider: Option<Provider>,
 
-        /// Device, such as ibm_brisbane or FakeSherbrooke [default: chosen by the provider]
-        #[arg(long, value_name = "NAME")]
+        /// Device, as listed by `qclang backends` [default: chosen by the provider]
+        #[arg(long, value_name = "BACKEND_NAME")]
         backend: Option<String>,
 
         /// How often to execute the circuit
@@ -227,7 +228,7 @@ enum Commands {
         #[arg(short, long)]
         tag: Option<String>,
 
-        /// Install the newest version without asking
+        /// Install the newest version, unless this one is newer
         #[arg(long)]
         latest: bool,
 
@@ -537,11 +538,8 @@ fn update(
 
     ui.status("Fetching", "the list of releases");
     let releases = fetch_releases()?;
-    let Some(newest) = releases.first() else {
-        return Err("there are no releases on GitHub".into());
-    };
     if latest {
-        return install(ui, newest, force);
+        return install_newest(ui, &releases, force);
     }
 
     let current = format!("v{}", cargo_crate_version!());
@@ -553,12 +551,12 @@ fn update(
         };
         out!("{i:>3}  {release}{mark}");
     }
-    print!("Install which one? [0] ");
+    print!("Install which one? [newest] ");
     io::stdout().flush()?;
     let mut input = String::new();
     io::stdin().read_line(&mut input)?;
     let choice: usize = match input.trim() {
-        "" => 0,
+        "" => return install_newest(ui, &releases, force),
         text => text
             .parse()
             .map_err(|_| format!("'{}' is not a number", text))?,
@@ -569,7 +567,43 @@ fn update(
     install(ui, release, force)
 }
 
-/// The tags of all releases, newest first.
+/// Install the newest release, but never replace a newer version with it.
+fn install_newest(
+    ui: Ui,
+    releases: &[String],
+    force: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let current = cargo_crate_version!();
+    let newest = newest_release(releases)?;
+    if is_newer(current, newest)? {
+        ui.status(
+            "Finished",
+            format!("qclang {current} is newer than the newest release, {newest}"),
+        );
+        return Ok(());
+    }
+    install(ui, newest, force)
+}
+
+/// The release with the highest version. GitHub lists them by date.
+fn newest_release(releases: &[String]) -> Result<&str, String> {
+    let mut newest = releases.first().ok_or("there are no releases on GitHub")?;
+    for release in releases {
+        if is_newer(release, newest)? {
+            newest = release;
+        }
+    }
+    Ok(newest)
+}
+
+/// Is version `a` higher than version `b`? Both may start with `v`.
+fn is_newer(a: &str, b: &str) -> Result<bool, String> {
+    let number = |version: &str| version.trim_start_matches('v').to_string();
+    bump_is_greater(&number(b), &number(a))
+        .map_err(|e| format!("cannot compare the versions {a} and {b}: {e}"))
+}
+
+/// The tags of all releases, latest first.
 fn fetch_releases() -> Result<Vec<String>, Box<dyn std::error::Error>> {
     let releases = self_update::backends::github::ReleaseList::configure()
         .repo_owner("Asmodeus14")
@@ -1279,4 +1313,46 @@ fn run_benchmark(ui: Ui, iterations: usize) -> bool {
         ("total", &format!("{:.2} s", total)),
     ]);
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tags(list: &[&str]) -> Vec<String> {
+        list.iter().map(|tag| tag.to_string()).collect()
+    }
+
+    #[test]
+    fn versions_are_compared_as_numbers() {
+        assert_eq!(is_newer("v0.10.0", "v0.9.9"), Ok(true));
+        assert_eq!(is_newer("0.2.2", "v0.2.1"), Ok(true));
+        assert_eq!(is_newer("0.2.2", "v0.2.2"), Ok(false));
+        assert_eq!(is_newer("0.3.0-rc.1", "0.3.0"), Ok(false));
+        assert!(is_newer("nightly", "0.2.2").is_err());
+    }
+
+    #[test]
+    fn the_newest_release_has_the_highest_version() {
+        // v0.2.10 was not published last.
+        let releases = tags(&["v0.1.9", "v0.2.9", "v0.2.10", "v0.2.1"]);
+        assert_eq!(newest_release(&releases), Ok("v0.2.10"));
+        assert!(newest_release(&[]).is_err());
+        assert!(newest_release(&tags(&["v0.2.1", "nightly"])).is_err());
+    }
+
+    // Regression: `update --latest` replaced 0.2.2, built from source, with v0.2.1.
+    #[test]
+    fn update_never_installs_an_older_release() {
+        let ui = Ui {
+            quiet: true,
+            verbose: false,
+        };
+        // Without a network: trying to download one of these would be an error.
+        let older = tags(&["v0.0.2", "v0.0.1"]);
+        assert!(install_newest(ui, &older, false).is_ok());
+        assert!(install_newest(ui, &older, true).is_ok());
+        let same = tags(&["v0.0.1", concat!("v", env!("CARGO_PKG_VERSION"))]);
+        assert!(install_newest(ui, &same, false).is_ok());
+    }
 }

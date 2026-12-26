@@ -12,19 +12,21 @@ qclang run prog.qc --provider <P> [--backend DEVICE] [--shots N]
                └─ Python bridge (qiskit_bridge.py, embedded in the binary)
                     ├─ qiskit-sim   Qiskit StatevectorSampler (ideal, local)
                     ├─ ibm-fake     transpile + SamplerV2 on a noisy local model of an IBM device
-                    └─ ibm          transpile + SamplerV2 on real IBM Quantum hardware (Qiskit Runtime)
+                    └─ ibm          transpile + SamplerV2 on IBM Quantum hardware (Qiskit Runtime, untested)
 ```
 
 ## Providers
 
 | Provider | Runs on | Noise | Needs | Status |
 |---|---|---|---|---|
-| `local` (default) | QCLang's dense statevector simulator | none | nothing | Implemented |
+| `local` | QCLang's dense statevector simulator | none | nothing | Implemented |
 | `qiskit-sim` | Qiskit `StatevectorSampler` | none | Python + `qiskit`, `qiskit-qasm3-import` | Implemented, tested; Qiskit's sampler cannot run an `if` on a measurement result, which is reported as an error |
 | `ibm-fake` | Qiskit Aer, using a calibrated model of a real IBM device | device model | + `qiskit-ibm-runtime`, `qiskit-aer` | Implemented, tested |
-| `ibm` | **real IBM Quantum hardware** | real | + `qiskit-ibm-runtime`, IBM Quantum account | Implemented. Shares its code with `ibm-fake`; not yet run against IBM's service in testing |
+| `ibm` | IBM Quantum hardware | real | + `qiskit-ibm-runtime`, IBM Quantum account | Experimental: never tried on IBM's live service. Shares most of its code with `ibm-fake` |
 
-Setup and usage for IBM hardware: **[Running on IBM Quantum hardware](ibm-quantum.md)**.
+There is no default. Without `--provider`, `qclang run` compiles the program and prints its size, but executes nothing.
+
+Setup and usage for the IBM providers: **[Execution on IBM Quantum](ibm-quantum.md)**.
 
 All providers report results the same way: `counts` maps classical-register bit strings (`c[n-1] … c[0]`, Qiskit order) to numbers of shots. `qclang run` prints them as a histogram and saves them to `<file>.counts.json`.
 

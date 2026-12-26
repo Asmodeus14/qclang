@@ -1,5 +1,7 @@
 # QCLang stabilization: final engineering report
 
+> **Historical document.** This is the report of 12 November 2026 and is not updated. Test counts, OpenQASM 2.0 output and open problems have changed since. For today, see the [implementation status](implementation-status.md), the [roadmap](ROADMAP.md) and the [changelog](../../CHANGELOG.md).
+
 | | |
 |---|---|
 | Date | 2026-11-12 |

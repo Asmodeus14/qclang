@@ -20,5 +20,5 @@
 <text x="16" y="296" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  </tspan><tspan fill="#56d4dd" font-weight="bold">|</tspan></text>
 <text x="16" y="314" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  </tspan><tspan fill="#56d4dd" font-weight="bold">=</tspan><tspan fill="#d7dde5"> </tspan><tspan fill="#d7dde5" font-weight="bold">hint:</tspan><tspan fill="#d7dde5"> use a value of type bool here, or change the type</tspan></text>
 <text x="16" y="350" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#ef6b73" font-weight="bold">error</tspan><tspan fill="#d7dde5" font-weight="bold">: could not compile `examples/invalid/type_error.qc` due to 2 errors</tspan></text>
-<text x="16" y="394" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="10.5" fill="#7f8794">exit status 1 · Captured from qclang 0.2.2 (commit 75c2a4c) on Windows 11 by script/docs/capture_cli.py</text>
+<text x="16" y="394" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="10.5" fill="#7f8794">exit status 1 · Captured from qclang 0.3.0 (commit fc50538) on Windows 11 by script/docs/capture_cli.py</text>
 </svg>

@@ -22,8 +22,9 @@ cargo test
 | `lessons.rs` | the [lessons](../../playground/README.md#lessons) of the playground: starts, steps on the way, and solutions | 5 |
 | `golden.rs` | `examples/*.qc`, `tests/golden/*.qc` and `tests/stage2/*.qc` vs. checked-in `.qasm`; structural QASM checks | 4 |
 | `ui.rs` | `tests/ui/fail/*.qc` and `examples/invalid/*.qc` must fail with the expected error | 2 (27 programs) |
+| `src/bin/qclang.rs` | which release `qclang update` chooses: versions compared as numbers, never an older one | 3 |
 | `cli.rs` | the real `qclang` binary: exit codes, formats, most commands, promises, colours, `--quiet`; every invalid program shows its place, line, caret and hint | 34 |
-| `diagnostics.rs` | the complete text of typical errors | 5 |
+| `diagnostics.rs` | the complete text of typical errors, and of the example in both READMEs for users | 6 |
 | `execution.rs` | execution providers; the Qiskit ones only if `QCLANG_PYTHON` is set | 12 |
 | `src/diagnostic.rs` | layout, tabs and wide letters, control characters, suggestions for misspelled names | 11 |
 | `src/statevector.rs` | exact simulation: `tests/teleport.qc` in all four branches, broken versions of it, measured `if`, rotations, limits | 25 |
@@ -118,6 +119,19 @@ npm test
 
 Last recorded run (2026-12-26): 52 tests passed in Chrome, Edge, Firefox 162 and WebKit 27.2 on Windows.
 
+## Python package tests
+
+`python/test_wheel.py` installs a wheel in a new virtual environment, without a network. It runs 16 commands and checks their exit status, compares `bell.qasm` with the expected file, and lets the installed `qclang` test every sample folder. With `--native`, all 16 commands must also give the same text and write the same files as a normal build.
+
+```bash
+pip install maturin
+maturin build --release --out dist
+cargo build --manifest-path compiler/Cargo.toml
+python python/test_wheel.py "dist/*.whl" --native compiler/target/debug/qclang     # qclang.exe on Windows
+```
+
+`release.yaml` does this for Windows and Linux on every version tag, and on pull requests that change the packages. The Linux wheel is built in the `manylinux2014` container of maturin, so it runs with glibc 2.17 or newer.
+
 ## Independent QASM validation
 
 `script/validate_qasm.py` uses `qiskit.qasm3.loads` (the `qiskit-qasm3-import` package) to parse every checked-in `.qasm` file. It also compares the ideal statevectors of the Bell, GHZ and register-loop examples with analytic results.
@@ -128,7 +142,7 @@ python -m venv .venv
 .venv/bin/python script/validate_qasm.py
 ```
 
-Last recorded run (2026-12-25, Qiskit 2.6.3, qiskit-qasm3-import 0.6.0): 21 files parsed, 3 statevector checks, 0 failures. The compiler itself does not depend on Qiskit, and CI does not run this script.
+Last recorded run (2026-12-26, Qiskit 2.6.3, qiskit-qasm3-import 0.6.0): 21 files parsed, 3 statevector checks, 0 failures. The compiler itself does not depend on Qiskit, and CI does not run this script.
 
 ## Full quality gate
 

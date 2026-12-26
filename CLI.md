@@ -7,10 +7,11 @@ Quick reference:
 ```bash
 qclang compile <files...> [-o DIR] [-f qasm|json|both|qir] [--show] [-O]
 qclang check   <files...> [--ast]
-qclang run     <file> [--simulate] [--no-opt]
+qclang run     <file> [--provider local|qiskit-sim|ibm-fake|ibm] [--shots N] [--simulate] [--no-opt]
 qclang test    [DIR] [-p PATTERN] [--report]
+qclang providers | backends [--provider P] | job <id>
 qclang capabilities | info | version | benchmark [-i N] | repl
 qclang update  [--latest | --tag TAG] [--force]
 ```
 
-Exit status: `0` success, `1` failure, `2` usage error.
+Exit status: `0` success, `1` failure, `2` usage error, `101` the compiler crashed (please [report it](https://github.com/Asmodeus14/qclang/issues/new/choose)).

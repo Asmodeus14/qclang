@@ -29,7 +29,7 @@ Gates: `H X Y Z S Sdg T Tdg RX(θ) RY(θ) RZ(θ) U3 CNOT SWAP Toffoli`. The fron
 
 ## Source locations
 
-Every op the builder emits is tagged with the `line:column` of the construct it came from (`QirBlock::locs`), and `QirFunction::qubit_names` maps each qubit id to its source name (`q[1]`, `anc`, `p.a`). The optimizer keeps `locs` in sync when it removes ops. The verifier uses both to report errors such as `at line 5:19: Qubit q[1] (q1) is measured more than once (first measured at line 4:42)`.
+Every op the builder emits is tagged with the `line:column` of the construct it came from (`QirBlock::locs`), and `QirFunction::qubit_names` maps each qubit id to its source name (`q[1]`, `anc`, `p.a`). The optimizer keeps `locs` in sync when it removes ops. The verifier uses both to report errors such as `qubit q[1] (q1) is measured more than once`, and to point at both measurements in the source.
 
 ## Identity of qubits and bits
 

@@ -40,11 +40,11 @@ See guiding decision 1 in [ROADMAP.md](../development/ROADMAP.md). In short: QIR
 
 **Decision.** `compiler/` and `runtime/` remain separate crates without a root workspace.
 
-**Why.** `release.yaml` packages binaries from `compiler/target/...`. A root workspace would move `target/` and break releases. Revisit when the release workflow is updated (IM-2).
+**Why.** `release.yaml` packages binaries from `compiler/target/...`. A root workspace would move `target/` and break releases. The workflow was updated in December 2026 and still relies on this path.
 
 ## D8. Hardware execution through a Python/Qiskit bridge (2026-11)
 
-**Decision.** The `qiskit-sim`, `ibm-fake` and `ibm` providers call an embedded Python script that uses the official Qiskit SDKs, instead of calling IBM's REST API from Rust. The built-in Rust simulator remains the default provider.
+**Decision.** The `qiskit-sim`, `ibm-fake` and `ibm` providers call an embedded Python script that uses the official Qiskit SDKs, instead of calling IBM's REST API from Rust. The built-in Rust simulator (`local`) stays, so that nobody needs Python to run a program.
 
 **Why.** IBM devices only accept circuits already transpiled to their native gates and qubit connectivity. Qiskit's preset pass managers do this with up-to-date device data. A Rust re-implementation would be large, would lag behind device changes, and would be hard to verify. The bridge also gives the noisy `ibm-fake` device models for free, and they exercise the exact hardware code path locally. Credentials stay with the Qiskit SDK.
 

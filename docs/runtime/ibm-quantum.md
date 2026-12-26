@@ -1,6 +1,8 @@
-# Running on IBM Quantum hardware
+# Execution on IBM Quantum
 
-`qclang run --provider ibm` sends your compiled circuit to a **real IBM quantum computer** through IBM's Qiskit Runtime service and prints the measured counts.
+> **`--provider ibm` has never been tried on IBM's live service**, because that needs an account. `--provider ibm-fake` runs on your computer and is tested. If you try the real one, please [tell us how it went](https://github.com/Asmodeus14/qclang/issues/new/choose).
+
+`qclang run --provider ibm` is meant to send your compiled circuit to an IBM quantum computer through IBM's Qiskit Runtime service and to print the measured counts.
 
 ```bash
 qclang run examples/bell.qc --provider ibm --shots 1024
@@ -65,7 +67,7 @@ Real devices only accept circuits written in their native gate set (e.g. `ecr`, 
 ```bash
 qclang backends --provider ibm                       # devices you can use, least busy first
 qclang run prog.qc --provider ibm                    # least busy device, 1024 shots, wait for results
-qclang run prog.qc --provider ibm --backend ibm_brisbane --shots 4000
+qclang run prog.qc --provider ibm --backend <backend_name> --shots 4000
 qclang run prog.qc --provider ibm --no-wait          # print the job id and return immediately
 qclang run prog.qc --provider ibm --timeout 600      # stop waiting after 10 min; the job keeps running
 qclang job <JOB_ID>                                  # status, and counts once the job is done
@@ -113,7 +115,7 @@ bits    count    prob
 ## Verification status
 
 * `ibm-fake` and `qiskit-sim` are covered by `compiler/tests/execution.rs`, run with Qiskit 2.6.3, qiskit-qasm3-import 0.6.0, qiskit-ibm-runtime 0.53.0 and qiskit-aer 0.18.4. These tests run when `QCLANG_PYTHON` is set and are skipped otherwise, including in CI.
-* The real-hardware path (`--provider ibm`) shares all of its code with `ibm-fake`, except for account lookup, device selection and job polling. It has **not** been run against IBM's service by the QCLang developers in this change, because that requires an account. The error path for missing credentials is tested.
+* The real-hardware path (`--provider ibm`) shares all of its code with `ibm-fake`, except for account lookup, device selection and job polling. It has **never** been run against IBM's service, because that requires an account. The error path for missing credentials is tested.
 
 ## Troubleshooting
 

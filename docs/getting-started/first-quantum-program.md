@@ -61,24 +61,26 @@ The built-in statevector simulator prints one sampled shot. Because the qubits a
 
 ## Break it on purpose
 
+The comments show the first line of each error.
+
 **Use after measurement**
 
 ```rust
 let ra: cbit = measure(a);
-H(a);   // error: Qubit 'a' used after measurement (measured at line …)
+H(a);   // error: qubit 'a' used after measurement
 ```
 
 **Cloning**
 
 ```rust
 let c: qubit = a;   // moves `a` into `c`
-CNOT(a, b);         // error: Use of moved quantum value 'a'
+CNOT(a, b);         // error: use of moved quantum value 'a'
 ```
 
 **Same qubit twice**
 
 ```rust
-CNOT(a, a);         // error: Qubit 'a' is passed more than once to gate CNOT
+CNOT(a, a);         // error: qubit 'a' is passed more than once to gate CNOT
 ```
 
 **Qubit measured in only one branch**
@@ -86,7 +88,7 @@ CNOT(a, a);         // error: Qubit 'a' is passed more than once to gate CNOT
 ```rust
 let ra: cbit = measure(a);
 if (ra == 1) { let rb: cbit = measure(b); }
-X(b);               // error: Qubit 'b' may have been measured
+X(b);               // error: qubit 'b' may have been measured
 ```
 
 An `if` on a measurement result is fine by itself: `if (ra == 1) { X(b); }` becomes `if (c[0] == true) { x q[1]; }`. See [Classical control flow](../language/classical-control-flow.md).

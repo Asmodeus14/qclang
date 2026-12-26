@@ -4,14 +4,18 @@ on:
   push:
     tags:
       - 'v*'
-  # Tries out a change to this file: does everything except publish.
+  # Tries out a change to the packages: does everything except publish.
   pull_request:
     paths:
       - .github/workflows/release.yaml
+      - .cargo/config.toml
+      - compiler/Cargo.lock
+      - compiler/Cargo.toml
+      - pyproject.toml
+      - python/**
 
-# FIX: Grant permission to create releases
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -34,17 +38,20 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-      
+
+      # Nothing is published without this job, so a tag with the wrong number stops here.
+      - name: Compare the tag with the version of the compiler
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\([^"]*\)".*/\1/p' compiler/Cargo.toml | head -n 1)
+          echo "The tag is $GITHUB_REF_NAME, and compiler/Cargo.toml says $version."
+          test "$GITHUB_REF_NAME" = "v$version"
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
-
-      - name: Install Linux Dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y pkg-config libssl-dev
 
       - name: Build
         working-directory: compiler
@@ -63,9 +70,103 @@ jobs:
           path: compiler/${{ matrix.asset_name }}
           if-no-files-found: error
 
-  create-release:
-    needs: build-release
+  # Packages the program for `pip install qclang`. The Linux program is built in a manylinux
+  # container, so that it runs on old systems too, whatever the runner has.
+  wheels:
+    name: Python wheel (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      MATURIN: 1.17.1
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build the program without a wheel, to compare
+        run: cargo build --locked --manifest-path compiler/Cargo.toml
+
+      # Git in the container only reads the commit of a folder that it is told to trust.
+      - name: Build the wheel on Linux
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm -v "$PWD:/io" \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/io \
+            "ghcr.io/pyo3/maturin:v$MATURIN" \
+            build --release --locked --compatibility manylinux2014 --out dist
+
+      - name: Build the wheel on Windows
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          pip install "maturin==$MATURIN"
+          maturin build --release --locked --out dist
+
+      - name: Test the wheel
+        shell: bash
+        run: |
+          native=compiler/target/debug/qclang
+          if [ "$RUNNER_OS" = Windows ]; then native=$native.exe; fi
+          python python/test_wheel.py "dist/*.whl" --native "$native"
+
+      - name: Check the page for PyPI
+        shell: bash
+        run: |
+          pip install twine
+          twine check --strict dist/*.whl
+
+      - name: Upload the wheel
+        uses: actions/upload-artifact@v7
+        with:
+          name: wheel-${{ matrix.os }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  # Uses PyPI Trusted Publishing: PyPI knows this repository, this file and the environment `pypi`,
+  # so there is no password or token. Waits for every build, so that no version is half published.
+  publish-pypi:
+    name: Publish on PyPI
+    needs: [build-release, wheels]
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/qclang/
+    permissions:
+      id-token: write
+    steps:
+      - name: Download the wheels
+        uses: actions/download-artifact@v8
+        with:
+          pattern: wheel-*
+          path: dist
+          merge-multiple: true
+
+      # A version can never be uploaded twice, so stop if the tag and Cargo.toml do not agree.
+      - name: Check the version
+        run: |
+          ls -l dist
+          ls dist/qclang-"${GITHUB_REF_NAME#v}"-*-manylinux*_x86_64.whl
+          ls dist/qclang-"${GITHUB_REF_NAME#v}"-*-win_amd64.whl
+          test "$(ls dist | wc -l)" = 2
+
+      - name: Publish
+        uses: pypa/gh-action-pypi-publish@release/v1
+
+  create-release:
+    needs: [build-release, wheels]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
       
@@ -85,81 +186,48 @@ jobs:
             artifacts/binary-ubuntu-22.04/qclang-linux-x86_64.tar.gz
             artifacts/binary-windows-latest/qclang-windows-x86_64.zip
           body: |
-            📦 **QCLang — User Installation & Usage Guide**
-            
-            This guide explains how to install and use QCLang on Windows and Linux using prebuilt binaries.
-            **Latest stable release:** ${{ github.ref_name }}
-            
-            *Note: QCLang is a systems-level tool designed for performance and safety.*
-            
-            ---
-            
-            ### 🪟 Windows Installation
-            
-            **Step 1: Download and Extract**
-            1. Download `qclang-windows-x86_64.zip` from Assets below.
-            2. Extract the ZIP to `C:\Program Files\QCLang\`.
-            3. *Note: The binary is already named `qclang.exe` inside the zip.*
-            
-            **Step 2: Add to PATH (Permanent)**
-            To run `qclang` from any terminal, add the release folder to your System Path.
-            
-            *Method A: PowerShell (Recommended)*
-            Right-click Start → Terminal (Admin) and run:
-            ```powershell
-            $folder = "C:\Program Files\QCLang"
-            $oldPath = [Environment]::GetEnvironmentVariable("Path", "Machine")
-            if ($oldPath -notlike "*$folder*") {
-                [Environment]::SetEnvironmentVariable("Path", "$oldPath;$folder", "Machine")
-                Write-Host "Success! Restart your terminal to use qclang." -ForegroundColor Green
-            }
-            ```
-            
-            **Step 3: Verify**
-            Open a new terminal window:
+            QCLang is a quantum programming language. It compiles to OpenQASM 3, and checks at build time that your functions do what you say they do.
+
+            You can try it in the browser, with five short lessons and nothing to install: https://asmodeus14.github.io/qclang/
+
+            ## Install
+
+            With Python 3.8 or newer, on Windows or Linux (x86-64):
+
             ```bash
-            qclang --version
+            pip install qclang
             ```
-            
-            ---
-            
-            ### 🐧 Linux Installation
-            
-            **Step 1: Download and Prepare**
-            ```bash
-            # Extract
-            tar -xzf qclang-linux-x86_64.tar.gz
-            
-            # Navigate (binary is already named 'qclang')
-            chmod +x qclang
-            ```
-            
-            **Step 2: Install System-Wide**
-            ```bash
-            sudo mv qclang /usr/local/bin/
-            
-            # Verify
-            qclang --version
-            ```
-            
-            ---
-            
-            ### 🧪 Basic Usage
-            
-            **1. Compile to OpenQASM**
-            Generate OpenQASM 3 code from your `.qc` source:
-            ```bash
-            qclang compile my_circuit.qc --show
-            ```
-            
-            **2. Semantic Check**
-            Validate your code (Affine Type checks, qubit ownership) without compiling:
-            ```bash
-            qclang check my_circuit.qc
-            ```
-            
-            **3. Auto-Update**
-            Run the interactive updater:
-            ```bash
-            qclang update
-            ```
+
+            Or download the program below. It is a single file and does not need Python.
+
+            * **Windows:** extract `qclang.exe` from `qclang-windows-x86_64.zip` into a folder that is on your `PATH`.
+            * **Linux** (Ubuntu 22.04 or newer; use pip on older systems):
+
+              ```bash
+              tar -xzf qclang-linux-x86_64.tar.gz
+              sudo mv qclang /usr/local/bin/
+              ```
+
+            `qclang --version` shows whether it works. For other systems, [build from source](https://github.com/Asmodeus14/qclang/blob/${{ github.ref_name }}/docs/getting-started/installation.md).
+
+            ## What it does
+
+            * **Promises.** Write `given 00 expect |00> + |11>` next to a function. The compiler simulates the function exactly on every build, and stops with the expected and the actual result if they differ. This also finds wrong phases, which percentages do not show. It works up to 20 qubits; anything larger gets a warning and is not checked. See [Promises](https://github.com/Asmodeus14/qclang/blob/${{ github.ref_name }}/docs/language/promises.md).
+            * **OpenQASM 3.** `qclang compile program.qc` writes OpenQASM 3, which Qiskit and other tools can read.
+            * **Qubit safety.** Copying a qubit, using it after its measurement and passing it twice to one gate are compile errors.
+
+            `qclang --help` lists the commands, and the [quickstart](https://github.com/Asmodeus14/qclang/blob/${{ github.ref_name }}/docs/getting-started/quickstart.md) explains a first program.
+
+            ## What you should know
+
+            * **Comparison with Guppy and Q#.** In a test with 20 real quantum bugs, chosen before any of them was tried, QCLang caught 19. Guppy and Q# caught all 20, so QCLang did not reach the pass mark that we had set. It needed 38 lines of tests, against 103 and 136, but its programs were longer. Two things were fixed afterwards: the missed bug (B01) is a compile error now, and a misleading hint (B12) is corrected. The score stays 19. See the [full results](https://github.com/Asmodeus14/qclang/blob/${{ github.ref_name }}/benchmarks/stage3/RESULTS.md).
+            * **IBM hardware is untested.** `qclang run --provider ibm` has never been tried on the live IBM Quantum service. The simulators `local`, `qiskit-sim` and `ibm-fake` work.
+            * **Missing gates.** There are no Toffoli gates and no controlled rotations yet. You can build them from `CNOT` and one-qubit gates.
+
+            ## Coming from v0.2.1
+
+            * The output is OpenQASM 3. OpenQASM 2.0 is no longer supported.
+            * Programs that v0.2.1 compiled to a wrong circuit now work or stop with an error, so some old programs need changes.
+            * `qclang` ends with exit status 1 when something fails. It used to be 0.
+
+            The [changelog](https://github.com/Asmodeus14/qclang/blob/${{ github.ref_name }}/CHANGELOG.md) lists every change.

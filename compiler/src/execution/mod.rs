@@ -69,7 +69,7 @@ impl std::str::FromStr for Provider {
 #[derive(Debug, Clone)]
 pub struct RunRequest {
     pub provider: Provider,
-    /// Device name (`ibm_brisbane`, `FakeSherbrooke`, ...). `None` picks a default:
+    /// Device name, as listed by `qclang backends`. `None` picks a default:
     /// the least busy device for `ibm`, `FakeBrisbane` for `ibm-fake`.
     pub backend: Option<String>,
     pub shots: usize,

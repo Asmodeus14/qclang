@@ -26,6 +26,10 @@ Examples of unacceptable behavior by participants include:
 
 Project maintainers are responsible for clarifying the standards of acceptable behavior and are expected to take appropriate and fair corrective action in response to any instances of unacceptable behavior.
 
+Report unacceptable behavior privately through GitHub: [open a private report](https://github.com/Asmodeus14/qclang/security/advisories/new) and start its title with "Code of conduct". Only you and the maintainers can see it. Say what happened, where and when. Do not use a public issue for this.
+
+If your report is about a maintainer, or if you do not want to contact the project, [report it to GitHub](https://docs.github.com/en/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam) instead.
+
 ## Attribution
 
 This Code of Conduct is adapted from the [Contributor Covenant][homepage], version 1.4.

@@ -13,19 +13,19 @@
 <text x="16" y="152" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">depth           3</tspan></text>
 <text x="16" y="170" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#8fd18f" font-weight="bold">     Running</tspan><tspan fill="#d7dde5"> on ibm-fake (2000 shots)</tspan></text>
 <text x="16" y="188" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">[provider] transpiling for fake_brisbane (optimization level 1)...</tspan></text>
-<text x="16" y="206" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">[provider] submitted job 3388d06e-82b2-4309-a794-b3d3a55fd093 to fake_brisbane (2000 shots)</tspan></text>
-<text x="16" y="224" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">[provider] job 3388d06e-82b2-4309-a794-b3d3a55fd093: RUNNING</tspan></text>
-<text x="16" y="242" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">[provider] job 3388d06e-82b2-4309-a794-b3d3a55fd093: DONE</tspan></text>
+<text x="16" y="206" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">[provider] submitted job 22a0d72b-bde0-470f-b88b-71da3f4a31f3 to fake_brisbane (2000 shots)</tspan></text>
+<text x="16" y="224" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">[provider] job 22a0d72b-bde0-470f-b88b-71da3f4a31f3: RUNNING</tspan></text>
+<text x="16" y="242" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">[provider] job 22a0d72b-bde0-470f-b88b-71da3f4a31f3: DONE</tspan></text>
 <text x="16" y="278" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">provider        ibm-fake</tspan></text>
 <text x="16" y="296" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">backend         fake_brisbane</tspan></text>
-<text x="16" y="314" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">job             3388d06e-82b2-4309-a794-b3d3a55fd093</tspan></text>
+<text x="16" y="314" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">job             22a0d72b-bde0-470f-b88b-71da3f4a31f3</tspan></text>
 <text x="16" y="332" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">status          DONE</tspan></text>
 <text x="16" y="350" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">device circuit  depth 8 after transpilation, operations {&quot;ecr&quot;:1,&quot;measure&quot;:2,&quot;rz&quot;:7,&quot;sx&quot;:4}</tspan></text>
 <text x="16" y="386" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">bits    count    prob   (bit order: c[n-1] ... c[0])</tspan></text>
-<text x="16" y="404" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">00        950   0.475   ███████████████████</tspan></text>
-<text x="16" y="422" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">11        904   0.452   ██████████████████</tspan></text>
-<text x="16" y="440" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">01         78   0.039   ██</tspan></text>
-<text x="16" y="458" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">10         68   0.034   █</tspan></text>
+<text x="16" y="404" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">00        959   0.479   ███████████████████</tspan></text>
+<text x="16" y="422" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">11        900   0.450   ██████████████████</tspan></text>
+<text x="16" y="440" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">01         71   0.035   █</tspan></text>
+<text x="16" y="458" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">10         70   0.035   █</tspan></text>
 <text x="16" y="476" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#8fd18f" font-weight="bold">       Saved</tspan><tspan fill="#d7dde5"> examples/bell.counts.json</tspan></text>
-<text x="16" y="520" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="10.5" fill="#7f8794">exit status 0 · Captured from qclang 0.2.2 (commit 75c2a4c) on Windows 11 by script/docs/capture_cli.py</text>
+<text x="16" y="520" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="10.5" fill="#7f8794">exit status 0 · Captured from qclang 0.3.0 (commit fc50538) on Windows 11 by script/docs/capture_cli.py</text>
 </svg>

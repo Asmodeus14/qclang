@@ -28,7 +28,7 @@ CAPTURES = [
     ("cli-help.svg", ["--help"]),
     ("cli-capabilities.svg", ["capabilities"]),
     ("cli-compile.svg", ["compile", "examples/bell.qc", "--show"]),
-    ("cli-optimize.svg", ["compile", "examples/optimization.qc", "-O", "--show", "--quiet"]),
+    ("cli-optimize.svg", ["compile", "examples/optimization.qc", "-O", "--show", "--quiet", "-o", "target/out"]),
     ("cli-semantic-error.svg", ["check", "examples/invalid/type_error.qc"]),
     ("cli-promise-error.svg", ["check", "promise_missing_correction.qc"]),
     ("cli-affine-error.svg", ["compile", "examples/invalid/use_after_measure.qc", "examples/invalid/no_cloning.qc"]),

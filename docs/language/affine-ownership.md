@@ -9,6 +9,8 @@ Two independent passes enforce the rules:
 
 ## The rules
 
+The comments in the examples show the first line of each error.
+
 ### 1. Binding moves (no cloning)
 
 Binding a quantum value to a new name, passing it to a function, returning it, or putting it in a tuple or struct **moves** it. The old name is unusable afterwards.
@@ -17,7 +19,7 @@ Binding a quantum value to a new name, passing it to a function, returning it, o
 qubit a = |0>;
 let b: qubit = a;      // `a` moves into `b`; both names denote the same physical qubit
 H(b);                  // ok
-H(a);                  // error: Use of moved quantum value 'a' (moved at line 2)
+H(a);                  // error: use of moved quantum value 'a'
 ```
 
 A gate used as a value acts in place and moves its first operand:
@@ -31,16 +33,16 @@ let b: qubit = H(a);   // H is applied to a, and a is moved into b
 A gate statement such as `H(q);` or `CNOT(a, b);` uses its operands without consuming them. A single gate may not name the same qubit twice, because that has no physical meaning and is invalid OpenQASM:
 
 ```rust
-CNOT(a, a);            // error: Qubit 'a' is passed more than once to gate CNOT
-SWAP(r[1], r[1]);      // error: the same register element twice
+CNOT(a, a);            // error: qubit 'a' is passed more than once to gate CNOT
+SWAP(r[1], r[1]);      // error: qubit 'r[1]' is passed more than once to gate SWAP
 ```
 
 ### 3. Measurement consumes
 
 ```rust
 let r: cbit = measure(q);
-X(q);                  // error: Qubit 'q' used after measurement (measured at line …)
-let s: cbit = measure(q); // error: Qubit 'q' is measured twice
+X(q);                  // error: qubit 'q' used after measurement
+let s: cbit = measure(q); // error: qubit 'q' is measured twice
 ```
 
 ### 4. Registers are tracked element by element
@@ -49,8 +51,10 @@ let s: cbit = measure(q); // error: Qubit 'q' is measured twice
 qreg q[3] = |000>;
 let r: cbit = measure(q[0]);
 H(q[1]);               // ok: a different element
-H(q);                  // error: the whole register includes the measured q[0]
+H(q);                  // error: qubit 'q' used after measurement
 ```
+
+The last line is an error because the whole register includes `q[0]`.
 
 Struct fields are tracked the same way (`measure(node.q)` leaves `node.id` usable).
 
@@ -60,7 +64,7 @@ Both arms of an `if` start from the same state. Afterwards, a value consumed on 
 
 ```rust
 if (flag) { let r: cbit = measure(q); }
-X(q);                  // error: Qubit 'q' may have been measured (in a branch at line …)
+X(q);                  // error: qubit 'q' may have been measured
 ```
 
 The checker does not evaluate conditions. This holds even when `flag` is a compile-time constant. The same rule applies to an `if` on a measurement result, where the circuit really can take either path.
@@ -81,7 +85,8 @@ A loop body runs repeatedly, so consuming a value declared *outside* the loop is
 
 ```rust
 qubit q = |0>;
-for i in range(0, 3) { let r: cbit = measure(q); }   // error: ... inside a loop
+// error: quantum value 'q' is measured inside a loop but declared outside it; ...
+for i in range(0, 3) { let r: cbit = measure(q); }
 
 for i in range(0, 3) { qubit t = |0>; let r: cbit = measure(t); }   // ok
 ```
@@ -103,7 +108,7 @@ fn drop_it(q: qubit) -> () { return; }
 
 let b: qubit = flip(a);   // use `b` from now on
 drop_it(b);
-H(b);                     // error: Use of moved quantum value 'b'
+H(b);                     // error: use of moved quantum value 'b'
 ```
 
 Registers work the same way: `let r: qreg[2] = bell(q);`.
@@ -128,7 +133,7 @@ A function may drop a qubit, but not if its gates cannot affect any result:
 ```rust
 fn apply_hadamard() {
     qubit q = |0>;
-    H(q);              // error: Qubit 'q' is dropped, so its gates have no effect
+    H(q);              // error: qubit 'q' is dropped, so its gates have no effect
 }
 ```
 

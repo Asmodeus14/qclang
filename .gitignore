@@ -12,6 +12,9 @@ dist/
 *.counts.json
 test_report.json
 
+# Drafts for issues and posts
+/drafts/
+
 # Python
 __pycache__/
 

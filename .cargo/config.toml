@@ -1,0 +1,3 @@
+# Put the C runtime into qclang.exe. Without this, it needs VCRUNTIME140.dll, which not every PC has.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

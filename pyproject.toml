@@ -1,0 +1,40 @@
+# The Python package `qclang`: the program from compiler/ in a wheel, without any Python code.
+# The version comes from compiler/Cargo.toml.
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "qclang"
+description = "A quantum programming language that checks what your code promises. Compiles to OpenQASM 3."
+readme = "python/README.md"
+requires-python = ">=3.8"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE.md"]
+authors = [{ name = "Project QCLang" }]
+keywords = ["quantum", "quantum-computing", "compiler", "openqasm", "programming-language"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Education",
+    "Intended Audience :: Science/Research",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Rust",
+    "Topic :: Scientific/Engineering :: Physics",
+    "Topic :: Software Development :: Compilers",
+]
+dynamic = ["version"]
+
+[project.urls]
+Homepage = "https://asmodeus14.github.io/qclang/"
+Documentation = "https://github.com/Asmodeus14/qclang/blob/master/docs/README.md"
+Repository = "https://github.com/Asmodeus14/qclang"
+Issues = "https://github.com/Asmodeus14/qclang/issues"
+Changelog = "https://github.com/Asmodeus14/qclang/blob/master/CHANGELOG.md"
+
+[tool.maturin]
+bindings = "bin"
+manifest-path = "compiler/Cargo.toml"
+strip = true
