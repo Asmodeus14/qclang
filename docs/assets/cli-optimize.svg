@@ -13,5 +13,5 @@
 <text x="16" y="188" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">h q[1];</tspan></text>
 <text x="16" y="206" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">c[0] = measure q[0];</tspan></text>
 <text x="16" y="224" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">c[1] = measure q[1];</tspan></text>
-<text x="16" y="268" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="10.5" fill="#7f8794">exit status 0 · Captured from qclang 0.2.2 (commit d414392) on Windows 11 by script/docs/capture_cli.py</text>
+<text x="16" y="268" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="10.5" fill="#7f8794">exit status 0 · Captured from qclang 0.3.0 (commit fc50538) on Windows 11 by script/docs/capture_cli.py</text>
 </svg>

@@ -26,5 +26,5 @@
 <text x="16" y="386" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  ibm: IBM Quantum hardware via Qiskit Runtime, never tried on the live service (needs Python, qiskit-ibm-runtime and an IBM Quantum account)</tspan></text>
 <text x="16" y="404" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5" font-weight="bold">Not supported yet</tspan></text>
 <text x="16" y="422" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  qif, loops controlled by a measurement, QIR-Alliance QIR, non-IBM hardware</tspan></text>
-<text x="16" y="466" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="10.5" fill="#7f8794">exit status 0 · Captured from qclang 0.2.2 (commit d414392) on Windows 11 by script/docs/capture_cli.py</text>
+<text x="16" y="466" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="10.5" fill="#7f8794">exit status 0 · Captured from qclang 0.3.0 (commit fc50538) on Windows 11 by script/docs/capture_cli.py</text>
 </svg>

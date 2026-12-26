@@ -10,5 +10,5 @@
 <text x="16" y="98" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#8fd18f" font-weight="bold">pass</tspan><tspan fill="#d7dde5">  type_error.qc         rejected as expected</tspan></text>
 <text x="16" y="116" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#8fd18f" font-weight="bold">pass</tspan><tspan fill="#d7dde5">  use_after_measure.qc  rejected as expected</tspan></text>
 <text x="16" y="152" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">3 passed, 0 failed</tspan></text>
-<text x="16" y="196" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="10.5" fill="#7f8794">exit status 0 · Captured from qclang 0.2.2 (commit 75c2a4c) on Windows 11 by script/docs/capture_cli.py</text>
+<text x="16" y="196" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="10.5" fill="#7f8794">exit status 0 · Captured from qclang 0.3.0 (commit fc50538) on Windows 11 by script/docs/capture_cli.py</text>
 </svg>
