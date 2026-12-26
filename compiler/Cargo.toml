@@ -37,11 +37,17 @@ anstream = { version = "0.6", optional = true }
 anstyle = "1.0"
 unicode-width = "0.2"
 serde_json = { version = "1.0", optional = true }
-self_update = { version = "0.41", optional = true, features = ["archive-zip", "archive-tar", "compression-flate2", "compression-zip-deflate"] }
 
 num-complex = { version = "0.4", optional = true }   # Complex number support
 rand = { version = "0.8", optional = true }          # Random number generation
 chrono = { version = "0.4", optional = true }
+
+# Windows has its own TLS. Elsewhere, rustls keeps the program independent of the system's OpenSSL.
+[target.'cfg(windows)'.dependencies]
+self_update = { version = "0.41", optional = true, features = ["archive-zip", "archive-tar", "compression-flate2", "compression-zip-deflate"] }
+
+[target.'cfg(not(windows))'.dependencies]
+self_update = { version = "0.41", optional = true, default-features = false, features = ["rustls", "archive-zip", "archive-tar", "compression-flate2", "compression-zip-deflate"] }
 
 [profile.release]
 lto = true
