@@ -1,0 +1,37 @@
+name: Lesson feedback
+description: Tell us where a playground lesson was unclear, too hard or wrong
+labels: [documentation]
+body:
+  - type: dropdown
+    id: lesson
+    attributes:
+      label: Which lesson?
+      options:
+        - One qubit
+        - Entanglement
+        - Teleportation
+        - Deutsch-Jozsa
+        - Grover
+        - All of them, or the page itself
+    validations:
+      required: true
+  - type: textarea
+    id: stuck
+    attributes:
+      label: Where did you get stuck, or what was unclear?
+      description: Quote the sentence or the error message if you can.
+    validations:
+      required: true
+  - type: textarea
+    id: better
+    attributes:
+      label: What would have helped?
+  - type: dropdown
+    id: background
+    attributes:
+      label: How much quantum programming did you know before?
+      options:
+        - None
+        - A little
+        - I have used Qiskit or a similar tool
+        - A lot

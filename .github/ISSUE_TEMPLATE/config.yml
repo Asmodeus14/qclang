@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/Asmodeus14/qclang/security/advisories/new
+    about: Report it privately. Do not open a public issue.
+  - name: Question or idea
+    url: https://github.com/Asmodeus14/qclang/discussions
+    about: Ask how something works, or show what you made.

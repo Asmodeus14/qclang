@@ -1,0 +1,44 @@
+name: Bug report
+description: A wrong circuit, a crash, a bad error message or a problem in the playground
+labels: [bug]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is wrong?
+      options:
+        - The compiler accepts the program, but the result is wrong
+        - The compiler rejects a correct program
+        - The compiler crashes
+        - An error message is wrong or unclear
+        - A problem in the playground
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: program
+    attributes:
+      label: Program
+      description: The smallest program that shows it. A playground link is fine too.
+      placeholder: |
+        fn main() -> int {
+            ...
+            return 0;
+        }
+      render: rust
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happens, and what did you expect?
+      description: Include the exact command and its full output, or the steps in the playground.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version and system
+      placeholder: "`qclang --version` and your operating system, or your browser"
+    validations:
+      required: true
