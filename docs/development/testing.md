@@ -12,20 +12,21 @@ cargo test
 | File | What it covers | Tests |
 |---|---|---|
 | `lexer.rs` | tokens, positions (incl. CRLF, non-ASCII columns), lexical errors | 15 |
-| `parser.rs` | precedence, associativity, declarations, control flow, recovery, EOF | 16 |
+| `parser.rs` | precedence, associativity, declarations, control flow, recovery, EOF, limits | 19 |
 | `semantics.rs` | types, scopes, mutability, calls, recursion, returns, gates, measure | 34 |
 | `affine.rs` | every ownership rule, valid and invalid; IR-verifier cases | 31 |
-| `lowering.rs` | compile-time evaluation, unrolling, function calls, `if` on measurements, rejection of unsupported constructs, IR shape, stats/depth | 57 |
-| `expect.rs` | promises: every form, broken functions, exact phase, sizes that are too large, malformed promises | 35 |
+| `lowering.rs` | compile-time evaluation, unrolling, function calls, `if` on measurements, rejection of unsupported constructs, IR shape, stats/depth | 58 |
+| `expect.rs` | promises: every form, broken functions, exact phase, sizes that are too large, malformed promises, the status of each promise | 37 |
 | `optimizer.rs` | pass behaviour + randomized statevector equivalence (2 × 200 circuits) | 13 |
 | `stage2.rs` | the [Stage 2 pass mark](#stage-2-tests): textbook programs, and broken versions of them | 3 |
+| `lessons.rs` | the [lessons](../../playground/README.md#lessons) of the playground: starts, steps on the way, and solutions | 5 |
 | `golden.rs` | `examples/*.qc`, `tests/golden/*.qc` and `tests/stage2/*.qc` vs. checked-in `.qasm`; structural QASM checks | 4 |
 | `ui.rs` | `tests/ui/fail/*.qc` and `examples/invalid/*.qc` must fail with the expected error | 2 (27 programs) |
 | `cli.rs` | the real `qclang` binary: exit codes, formats, most commands, promises, colours, `--quiet`; every invalid program shows its place, line, caret and hint | 34 |
 | `diagnostics.rs` | the complete text of typical errors | 5 |
 | `execution.rs` | execution providers; the Qiskit ones only if `QCLANG_PYTHON` is set | 12 |
 | `src/diagnostic.rs` | layout, tabs and wide letters, control characters, suggestions for misspelled names | 11 |
-| `src/statevector.rs` | exact simulation: `tests/teleport.qc` in all four branches, broken versions of it, measured `if`, rotations, limits | 24 |
+| `src/statevector.rs` | exact simulation: `tests/teleport.qc` in all four branches, broken versions of it, measured `if`, rotations, limits | 25 |
 | `src/execution/`, `src/highlight.rs`, `src/program.rs` | unit tests | 19 |
 
 Helpers are in `tests/common/`. `statevector.rs` is an **independent** simulator that parses emitted OpenQASM text. It deliberately shares no code with the compiler.
@@ -87,6 +88,36 @@ cargo test --test stage2 -- --nocapture --test-threads=1     # prints the score
 
 `cargo test` includes these tests. CI also runs them as a separate job, "Stage 2 pass mark", next to "Stage 1 score". Both write their score on the summary page of the run.
 
+## WebAssembly tests
+
+The tests in [`wasm/`](../../wasm/README.md) check the JSON for JavaScript. The same 16 tests run natively and in Node:
+
+```bash
+cd wasm
+cargo test
+cargo test --release --target wasm32-unknown-unknown
+```
+
+`parity.mjs` compares the WebAssembly bundle with a native build on every `.qc` file in the repository. All text must be the same, and numbers may differ by at most 1e-12:
+
+```bash
+node wasm/build.mjs nodejs
+node wasm/parity.mjs
+```
+
+## Playground tests
+
+They open the built page of [`playground/`](../../playground/README.md) in the installed Chrome. One of them compares what the page shows with what the compiler returns, for every `.qc` file in the repository. Others go through the five lessons: every start breaks its promises as intended, and every solution keeps them. `compiler/tests/lessons.rs` checks the same natively, so `cargo test` includes it.
+
+```bash
+cd playground
+npm ci
+npm run wasm && npm run build
+npm test
+```
+
+Last recorded run (2026-12-26): 52 tests passed in Chrome, Edge, Firefox 162 and WebKit 27.2 on Windows.
+
 ## Independent QASM validation
 
 `script/validate_qasm.py` uses `qiskit.qasm3.loads` (the `qiskit-qasm3-import` package) to parse every checked-in `.qasm` file. It also compares the ideal statevectors of the Bell, GHZ and register-loop examples with analytic results.
@@ -108,6 +139,8 @@ cargo clippy --all-targets --all-features -- -D warnings
 cargo test
 cargo build --release
 cd ../runtime && cargo build
+cd ../wasm && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+cd ../playground && npm ci && npm run wasm && npm run build && npm test
 ```
 
-CI (`.github/workflows/ci.yml`) runs these on Linux and Windows, plus `qclang test` on `tests/`, `tests/stage2/`, `examples/` and `examples/invalid/`.
+CI (`.github/workflows/ci.yml`) runs the compiler's part on Linux and Windows, plus `qclang test` on `tests/`, `tests/stage2/`, `examples/` and `examples/invalid/`. A separate job on Linux, "WebAssembly and playground", runs the WebAssembly tests, `parity.mjs` and the playground tests in Chrome. The other browsers are only tested by hand.

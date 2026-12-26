@@ -99,4 +99,4 @@ fn main() -> int {
 * **Recursion is an error**, directly or through other functions, even if a condition would end it. Use a loop.
 * A `return` can depend on a measurement result. If the branches return different values, the result is a run-time value. If they return different qubits, that is an error.
 * A function cannot have the name of a gate, in upper or lower case, or `measure`.
-* A program can make at most 100,000 calls, nested up to 64 deep.
+* A program can make at most 100,000 calls, nested up to 64 deep. A call inside other calls also fails if the statements and expressions around them add up to more than 3,000 levels, or 1,000 in a browser.

@@ -11,6 +11,7 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | Lexer with accurate positions and error reporting | Implemented | `lexer.rs` | `tests/lexer.rs` | ASCII identifiers only; no string escapes; `t.0.1` lexes `0.1` as a float |
 | Parser with recovery | Implemented | `parser.rs` | `tests/parser.rs` | indexing only on names; no postfix after a struct literal |
 | `^`, `++`, `--` operators | Not implemented | `lexer.rs` | — | lexed, rejected by the parser |
+| Limits on nesting and expression length | Implemented | `parser.rs`, `MAX_CALL_NESTING` in the builder | `tests/parser.rs`, `tests/lowering.rs`, `wasm/tests/api.rs` | 200 levels, 1,000 operators |
 | Tuple destructuring | Not implemented | `parser.rs` | `tests/parser.rs` | reported as unsupported |
 | Primitive types, arrays, tuples, structs, aliases | Implemented | `semantics/` | `tests/semantics.rs` | no generics; arrays only of classical types |
 | Type checking (conditions, calls, returns, gates) | Implemented | `semantics/analyzer.rs` | `tests/semantics.rs`, `tests/ui` | |
@@ -80,6 +81,9 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | CLI: compile, check, run, test, info, capabilities, version, benchmark, repl | Implemented | `bin/qclang.rs` | `tests/cli.rs` | `repl` is single-line |
 | Diagnostics with source lines, carets and hints | Implemented | `diagnostic.rs` | `diagnostic.rs`, `tests/cli.rs` | |
 | CLI: update | Implemented (untested) | `bin/qclang.rs` | — | needs network; not exercised by tests |
-| CI for tests | Implemented | `.github/workflows/ci.yml` | — | runs on every branch and pull request, with separate jobs for the Stage 1 score and the Stage 2 pass mark |
+| CI for tests | Implemented | `.github/workflows/ci.yml` | — | runs on every branch and pull request, with separate jobs for the Stage 1 score, the Stage 2 pass mark, and WebAssembly with the playground |
 | Release workflow | Implemented | `.github/workflows/release.yaml` | — | uses archived `actions-rs/toolchain` |
-| LSP, syntax highlighting, package manager | Planned | — | — | |
+| WebAssembly build (`check_and_compile`, `simulate`) | Implemented | `wasm/` | `wasm/tests/api.rs`, `wasm/parity.mjs` | needs its own build step |
+| Playground in the browser | Implemented | `playground/`, `.github/workflows/pages.yml` | `playground/tests/` | CI tests it in Chrome only |
+| Five lessons in the playground | Implemented | `playground/src/lessons/` | `lessons.rs`, `playground/tests/` | |
+| LSP, editor plugins, package manager | Planned | — | — | |

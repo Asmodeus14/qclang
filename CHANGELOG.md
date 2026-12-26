@@ -28,6 +28,7 @@ A stabilization pass: the compiler now either produces a correct circuit or reje
 - `if (r == 1) { c = 1; }` and the same assignment in a `while` were ignored with only a warning. They are now errors.
 
 ### Fixed (type safety and diagnostics)
+- Very deeply nested code and very long expressions overflowed the stack. They are now errors: at most 200 levels, and 1,000 operators in one expression.
 - The hint for a wrong global phase suggested leaving out `exactly`, which can hide a real mistake. It now says when the phase matters.
 - Affine ownership was not enforced at all: the ownership checker existed but was never called. Cloning, use after measurement, double measurement and duplicate gate operands are now errors, including across branches and loops. The IR verifier re-checks linearity on the unrolled circuit.
 - A qubit moved out of a register through a computed index (`q[i]`) could still be used. It is now tracked exactly.
@@ -59,6 +60,10 @@ A stabilization pass: the compiler now either produces a correct circuit or reje
 - The experimental simulator honours `|1>` initialisation and supports Y, Z, S, T, RX, RY, RZ and SWAP.
 
 ### Added
+- **Playground.** `playground/` is a static page to write, check and run QCLang in the browser: an editor that marks errors and promises, exact probabilities and amplitudes with their phases, the OpenQASM 3 code, and links that contain the program. See [playground/README.md](playground/README.md).
+- **Five lessons in the playground.** One qubit, entanglement, teleportation, Deutsch-Jozsa and Grover: repair a program until its promises are kept. The scratchpad and every lesson keep their own program.
+- **WebAssembly build.** `wasm/` compiles the compiler, the promise checker and the exact simulator for JavaScript, without a server. `check_and_compile` returns OpenQASM, diagnostics with positions and the status of every promise. `simulate` returns the exact probabilities and states. See [wasm/README.md](wasm/README.md).
+- The library has a feature `cli`, on by default. Without it, it needs no operating system.
 - **Diagnostics with source lines.** Every error and warning shows `file:line:column`, the source line with a caret, related places such as where a qubit was measured, and a hint. Broken promises also show the expected and the actual result. `Compiler::build` returns them as `Diagnostic` values.
 - `--color=auto|always|never`. stdout and stderr are looked at separately, so `2> log.txt` never contains colour codes, and `NO_COLOR` is respected.
 - `--quiet` prints only warnings, errors and results.
@@ -66,13 +71,14 @@ A stabilization pass: the compiler now either produces a correct circuit or reje
 - `-> type` can be left out for a function that returns nothing.
 - **Execution providers** (`qclang run --provider ...`): `local` (built-in simulator, multi-shot counts), `qiskit-sim` (Qiskit ideal simulation), `ibm-fake` (noisy local models of IBM devices) and **`ibm` (real IBM Quantum hardware via Qiskit Runtime)**. New commands `qclang job <id>`, `qclang backends` and `qclang providers`. Results are printed as a histogram and saved to `<file>.counts.json`. The Qiskit-based providers use an embedded Python bridge; see `docs/runtime/ibm-quantum.md`.
 - Source locations in the IR: every op records the `line:column` it was lowered from, and qubits keep their source names, so IR verification errors point at the program (`at line 5:19: Qubit q[1] (q1) is measured more than once (first measured at line 4:42)`).
-- 308 Rust tests: lexer, parser, semantics, affine ownership, lowering, promises, optimizer (including randomized statevector-equivalence tests), golden QASM, invalid programs and CLI.
+- 327 Rust tests: lexer, parser, semantics, affine ownership, lowering, promises, optimizer (including randomized statevector-equivalence tests), golden QASM, invalid programs, CLI and the lessons.
 - `statevector.rs` follows every measurement result exactly, including `if` on a measured bit. It can check each branch on its own or add up probabilities over all of them, and it now simulates `RX`, `RY` and `RZ`. Promises are checked with it.
 - `examples/` with golden outputs, and `script/validate_qasm.py` (Qiskit-based OpenQASM validation).
 - A reorganised `docs/` tree with generated diagrams and captured CLI output.
 - `tests/stage1/`: 16 feature tests compared exactly with hand-written Qiskit circuits, and 6 unsafe programs that must be rejected.
 - `tests/stage2/`: a Bell pair, teleportation and Deutsch-Jozsa with promises. 16 broken versions, and all 84 ways to remove, replace or turn round a single gate, must stop the build.
 - CI workflow (`.github/workflows/ci.yml`) for Linux and Windows, on every branch and pull request.
+- CI job for the WebAssembly build and the playground, and a workflow (`.github/workflows/pages.yml`) that publishes the playground on GitHub Pages from `master`.
 
 ### Removed
 - The `qclang-test` demo binary (`src/main.rs`) and the unused legacy IR (`src/ir.rs`).

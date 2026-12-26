@@ -3,6 +3,8 @@ target/
 /compiler/target/
 /runtime/target/
 /runtime/Cargo.lock
+/wasm/pkg/
+/wasm/pkg-node/
 dist/
 
 # Local artifacts produced by `qclang compile -f json|qir` and `qclang test --report`
@@ -15,3 +17,6 @@ __pycache__/
 
 # Made by benchmarks/stage3/reproduce.py
 /benchmarks/stage3/.reproduce/
+
+# Playground
+/playground/node_modules/

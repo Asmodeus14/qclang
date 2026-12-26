@@ -1,0 +1,58 @@
+name: Pages
+
+# Publishes the playground at https://asmodeus14.github.io/qclang/
+#
+# Needs one setting in the repository: Settings, Pages, Source: "GitHub Actions".
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deployment at a time. A newer push waits for the one that is running.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and test the page
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build
+        uses: ./.github/actions/build-playground
+
+      # In a folder named /qclang/, as on GitHub Pages. A page that fails is not published.
+      - name: Page and lesson tests
+        working-directory: playground
+        run: npm test
+
+      - name: Upload the page
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: playground/dist
+
+  deploy:
+    name: Deploy
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      # Stops with an explanation if Pages is not set up in the repository.
+      - name: Check the Pages setting
+        uses: actions/configure-pages@v6
+
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v5

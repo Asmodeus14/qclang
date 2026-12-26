@@ -22,7 +22,7 @@
 //! one is always reported as a warning.
 
 use crate::ast::{
-    Decimal, Expect, Expr, Function, Given, Percentage, Program, Promise, Term, Type,
+    Decimal, Expect, Expr, Function, Given, Percentage, Program, Promise, Span, Term, Type,
 };
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::qir::analysis::QirAnalyzer;
@@ -37,12 +37,42 @@ use crate::statevector::{
 };
 use std::collections::BTreeMap;
 
+/// How one promise turned out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PromiseStatus {
+    Kept,
+    /// The function does something else.
+    Broken,
+    /// Too large to simulate. There is a warning.
+    Unchecked,
+    /// It could not be checked, because the function does not compile with the given values or the
+    /// promise makes no sense for it. There is an error.
+    Invalid,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PromiseReport {
+    pub function: String,
+    pub span: Span,
+    pub status: PromiseStatus,
+}
+
 /// How the promises of a program turned out. A broken one is an error.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PromiseCounts {
     pub kept: usize,
     /// Too large to simulate. Each one has a warning.
     pub unchecked: usize,
+}
+
+impl PromiseCounts {
+    pub fn of(reports: &[PromiseReport]) -> Self {
+        let count = |status| reports.iter().filter(|r| r.status == status).count();
+        Self {
+            kept: count(PromiseStatus::Kept),
+            unchecked: count(PromiseStatus::Unchecked),
+        }
+    }
 }
 
 impl std::fmt::Display for PromiseCounts {
@@ -468,23 +498,23 @@ struct Difference {
 
 /// Check every promise of a program that passed all earlier phases.
 ///
-/// A promise that is too large to check adds to `warnings`.
+/// Every promise adds to `reports`, and one that is too large to check also to `warnings`.
 pub fn check_program(
     program: &Program,
     types: &TypeRegistry,
     warnings: &mut Vec<Diagnostic>,
-) -> Result<PromiseCounts, Vec<Diagnostic>> {
-    let mut counts = PromiseCounts::default();
+    reports: &mut Vec<PromiseReport>,
+) -> Result<(), Vec<Diagnostic>> {
     let mut errors = Vec::new();
     for function in &program.functions {
         for promise in &function.promises {
             let (span, name) = (&promise.span, &function.name);
-            match (Check { program, types }).promise(function, promise) {
-                Ok(()) => counts.kept += 1,
+            let status = match (Check { program, types }).promise(function, promise) {
+                Ok(()) => PromiseStatus::Kept,
                 Err(Problem::Unchecked(reason, hint)) => {
-                    counts.unchecked += 1;
                     let message = format!("the promise of '{}' was not checked: {}", name, reason);
                     warnings.push(Diagnostic::warning(Phase::Promise, span, message, hint));
+                    PromiseStatus::Unchecked
                 }
                 Err(Problem::Broken(difference)) => {
                     let message = format!("'{}' does not do what it promises", name);
@@ -492,22 +522,32 @@ pub fn check_program(
                     error.hint = Some(difference.hint());
                     error.notes = difference.notes();
                     errors.push(error);
+                    PromiseStatus::Broken
                 }
                 Err(Problem::Refused(reason, hint)) => {
                     errors.push(Diagnostic::error(Phase::Promise, span, reason, hint));
+                    PromiseStatus::Invalid
                 }
-                Err(Problem::Invalid(list)) => errors.extend(list.into_iter().map(|e| {
-                    let detail = format!(
-                        "\n  while checking the promise of '{}' at line {}:{}",
-                        name, span.line, span.column
-                    );
-                    e.relate(span, "found while checking this promise", detail)
-                })),
-            }
+                Err(Problem::Invalid(list)) => {
+                    errors.extend(list.into_iter().map(|e| {
+                        let detail = format!(
+                            "\n  while checking the promise of '{}' at line {}:{}",
+                            name, span.line, span.column
+                        );
+                        e.relate(span, "found while checking this promise", detail)
+                    }));
+                    PromiseStatus::Invalid
+                }
+            };
+            reports.push(PromiseReport {
+                function: name.clone(),
+                span: span.clone(),
+                status,
+            });
         }
     }
     if errors.is_empty() {
-        Ok(counts)
+        Ok(())
     } else {
         Err(errors)
     }

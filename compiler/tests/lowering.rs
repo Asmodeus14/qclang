@@ -313,6 +313,25 @@ fn inlining_is_bounded() {
     err(&src, "nested more than 64 deep");
 }
 
+#[test]
+fn code_around_nested_calls_is_bounded() {
+    // Regression: 60 calls that each stand in a long sum overflowed the stack.
+    let program = |terms: usize| {
+        let sum = " + 1".repeat(terms);
+        let mut src: String = (0..60)
+            .map(|i| format!("fn f{i}(n: int) -> int {{ return f{}(n){sum}; }}\n", i + 1))
+            .collect();
+        src += "fn f60(n: int) -> int { return n; } fn main() -> int { let x: int = f0(1); return 0; }";
+        src
+    };
+    let check = move || {
+        ok(&program(10));
+        err(&program(900), "nested too deeply inside other calls");
+    };
+    let thread = std::thread::Builder::new().stack_size(64 << 20);
+    thread.spawn(check).unwrap().join().expect("no crash");
+}
+
 // ---------------------------------------------------------- value conversions
 
 #[test]

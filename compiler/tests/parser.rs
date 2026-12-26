@@ -221,3 +221,94 @@ fn main() -> int { return 0; }",
     assert!(errors[0].message.contains("at top level"));
     assert_eq!(program.functions.len(), 1);
 }
+
+// --------------------------------------------------------------------- limits
+
+/// The errors of `body` in `main`. The command line has a stack of 64 MB, a test only 2 MB.
+fn errors_in_main(body: String) -> Vec<ParseError> {
+    let parse = move || parse(&format!("fn main() -> int {{\n{body}\nreturn 0; }}")).1;
+    let thread = std::thread::Builder::new().stack_size(64 << 20);
+    thread.spawn(parse).unwrap().join().expect("no crash")
+}
+
+#[test]
+fn nesting_is_limited() {
+    // Regression: 10,000 brackets overflowed the stack.
+    let around = |open: &str, inner: &str, close: &str, n: usize| {
+        format!("{}{}{}", open.repeat(n), inner, close.repeat(n))
+    };
+    type Case = Box<dyn Fn(usize) -> String>;
+    let cases: Vec<(&str, Case)> = vec![
+        (
+            "brackets",
+            Box::new(move |n| format!("let x: int = {};", around("(", "1", ")", n))),
+        ),
+        (
+            "signs",
+            Box::new(move |n| format!("let x: int = {};", around("- ", "1", "", n))),
+        ),
+        (
+            "types",
+            Box::new(move |n| format!("let x: {} = 1;", around("(", "int", ")", n))),
+        ),
+        ("blocks", Box::new(move |n| around("{ ", "", "} ", n))),
+        ("if", Box::new(move |n| around("if (true) { ", "", "} ", n))),
+        (
+            "if without braces",
+            Box::new(move |n| around("if (true) ", "x;", "", n)),
+        ),
+        (
+            "else if",
+            Box::new(move |n| around("if (true) { } else ", "{ }", "", n)),
+        ),
+        (
+            "assignments",
+            Box::new(move |n| around("x = ", "1;", "", n)),
+        ),
+        (
+            "arguments",
+            Box::new(move |n| format!("{};", around("f(", "1", ")", n))),
+        ),
+    ];
+    for (name, case) in cases {
+        let errors = errors_in_main(case(190));
+        assert!(errors.is_empty(), "{}: {:?}", name, errors);
+        for n in [210, 5_000] {
+            let errors = errors_in_main(case(n));
+            // One error, and nothing about the rest of the program.
+            assert_eq!(errors.len(), 1, "{}: {:?}", name, errors);
+            let message = "This is nested more than 200 levels deep";
+            assert_eq!(errors[0].message, message, "{}", name);
+            assert_eq!(errors[0].line, 2, "{}", name);
+        }
+    }
+}
+
+#[test]
+fn the_length_of_an_expression_is_limited() {
+    let sum = |n: usize| format!("let x: int = 1{};", " + 1".repeat(n));
+    assert!(errors_in_main(sum(1000)).is_empty());
+    // Every expression counts on its own.
+    assert!(errors_in_main(sum(900).repeat(3)).is_empty());
+    for body in [
+        sum(1001),
+        sum(5_000),
+        format!("let x: bool = true{};", " & true".repeat(1001)),
+        format!("let x: int = s{};", ".a".repeat(1001)),
+        // It is the sum of the inner expressions that makes the tree.
+        format!("let x: int = (1{0}){0};", " + 1".repeat(501)),
+    ] {
+        let errors = errors_in_main(body);
+        assert_eq!(errors.len(), 1, "{:?}", errors);
+        let message = "This expression has more than 1000 operators";
+        assert_eq!(errors[0].message, message);
+    }
+}
+
+#[test]
+fn errors_before_a_limit_are_kept() {
+    let deep = format!("let y: int = {}1;", "(".repeat(300));
+    let errors = errors_in_main(format!("let x: int = ;\n{}", deep));
+    let lines: Vec<usize> = errors.iter().map(|e| e.line).collect();
+    assert_eq!(lines, [2, 3], "{:?}", errors);
+}

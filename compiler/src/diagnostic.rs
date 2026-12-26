@@ -147,13 +147,23 @@ impl Diagnostic {
     /// Show the problem with its source lines, in colour. Print it through `anstream`, which
     /// removes the colours where they are not wanted.
     pub fn render(&self, source: &str, file: &str) -> String {
+        self.show(source, file, |style| style)
+    }
+
+    /// Like [`Diagnostic::render`], without colours.
+    pub fn render_plain(&self, source: &str, file: &str) -> String {
+        self.show(source, file, |_| Style::new())
+    }
+
+    fn show(&self, source: &str, file: &str, paint: fn(Style) -> Style) -> String {
         let (word, color) = match self.severity {
-            Severity::Error => ("error", ERROR),
-            Severity::Warning => ("warning", WARNING),
+            Severity::Error => ("error", paint(ERROR)),
+            Severity::Warning => ("warning", paint(WARNING)),
         };
+        let (bold, frame) = (paint(BOLD), paint(FRAME));
         let tag = self.phase.tag();
         let message = tidy(&self.message);
-        let mut out = format!("{color}{word}[{tag}]{color:#}{BOLD}: {message}{BOLD:#}\n");
+        let mut out = format!("{color}{word}[{tag}]{color:#}{bold}: {message}{bold:#}\n");
 
         let mut gutter = 0;
         if let Some(span) = &self.span {
@@ -167,9 +177,9 @@ impl Diagnostic {
             marks.sort_by_key(|(mark, label)| (mark.line, label.is_some(), mark.column));
             gutter = marks.last().map_or(0, |(m, _)| m.line.to_string().len());
 
-            let bar = format!("{:gutter$} {FRAME}|{FRAME:#}", "");
+            let bar = format!("{:gutter$} {frame}|{frame:#}", "");
             out += &format!(
-                "{:gutter$}{FRAME}-->{FRAME:#} {}:{}:{}\n{bar}\n",
+                "{:gutter$}{frame}-->{frame:#} {}:{}:{}\n{bar}\n",
                 "",
                 clean(file),
                 place.line,
@@ -179,17 +189,17 @@ impl Diagnostic {
             for (mark, label) in marks {
                 if shown != Some(mark.line) {
                     if shown.is_some_and(|line| line + 1 < mark.line) {
-                        out += &format!("{FRAME}...{FRAME:#}\n");
+                        out += &format!("{frame}...{frame:#}\n");
                     }
                     let text = clean(map.line(mark.line));
                     let space = if text.is_empty() { "" } else { " " };
-                    out += &format!("{FRAME}{:>gutter$} |{FRAME:#}{space}{text}\n", mark.line);
+                    out += &format!("{frame}{:>gutter$} |{frame:#}{space}{text}\n", mark.line);
                     shown = Some(mark.line);
                 }
                 let (indent, width) = map.cells(&mark);
                 let (sign, style) = match label {
                     None => ("^", color),
-                    Some(_) => ("-", FRAME),
+                    Some(_) => ("-", frame),
                 };
                 let label = label.map(|l| format!(" {l}")).unwrap_or_default();
                 let line = sign.repeat(width);
@@ -206,13 +216,13 @@ impl Diagnostic {
         let width = notes.iter().map(|(name, _)| name.len()).max().unwrap_or(0) + 1;
         for (name, text) in notes {
             let style = match name {
-                "expected" => GOOD,
-                "actual" => ERROR,
-                _ => BOLD,
+                "expected" => paint(GOOD),
+                "actual" => paint(ERROR),
+                _ => bold,
             };
             let name = format!("{name}:");
             out += &format!(
-                "{:gutter$} {FRAME}={FRAME:#} {style}{name:width$}{style:#} {text}\n",
+                "{:gutter$} {frame}={frame:#} {style}{name:width$}{style:#} {text}\n",
                 ""
             );
         }
@@ -286,16 +296,16 @@ fn cells(text: &str) -> usize {
 }
 
 /// A part of one line. Lines and columns count from 1, in characters.
-#[derive(Clone)]
-struct Mark {
-    line: usize,
-    column: usize,
-    /// In bytes, from the start of the source.
-    range: Range<usize>,
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mark {
+    pub line: usize,
+    pub column: usize,
+    /// In bytes, from the start of the source. Empty where something is missing.
+    pub range: Range<usize>,
 }
 
 /// Finds the text that a [`Span`] covers.
-pub(crate) struct SourceMap<'a> {
+pub struct SourceMap<'a> {
     source: &'a str,
     /// Where each line starts.
     lines: Vec<usize>,
@@ -306,7 +316,7 @@ pub(crate) struct SourceMap<'a> {
 }
 
 impl<'a> SourceMap<'a> {
-    pub(crate) fn new(source: &'a str) -> Self {
+    pub fn new(source: &'a str) -> Self {
         let (mut tokens, mut errors) = (Vec::new(), Vec::new());
         for (token, range) in Token::lexer(source).spanned() {
             match token {
@@ -348,7 +358,8 @@ impl<'a> SourceMap<'a> {
     }
 
     /// What to underline: everything in the span, up to the end of its first line.
-    fn mark(&self, span: &Span) -> Mark {
+    /// The part of a span that is underlined.
+    pub fn mark(&self, span: &Span) -> Mark {
         let line = self.line_range(span.line);
         let start = self.offset(span.line, span.column);
         let first = self.token_at(start).map_or(start, |token| token.end);
@@ -433,7 +444,7 @@ mod tests {
     use super::*;
 
     fn plain(diagnostic: &Diagnostic, source: &str) -> String {
-        anstream::adapter::strip_str(&diagnostic.render(source, "x.qc")).to_string()
+        diagnostic.render_plain(source, "x.qc")
     }
 
     fn at(line: usize, column: usize, end: usize) -> Diagnostic {
@@ -550,10 +561,8 @@ mod tests {
         let mut d = at(1, 5, 0);
         d.message = "bad \u{1b}[31m".to_string();
         d.notes.push(("actual", "\u{1b}]0;title\u{7}".to_string()));
-        let text = d.render("/*\u{1b}[2J\u{202e}*/", "x\u{1b}.qc");
-        assert!(!anstream::adapter::strip_str(&text)
-            .to_string()
-            .contains('\u{1b}'));
+        let text = d.render_plain("/*\u{1b}[2J\u{202e}*/", "x\u{1b}.qc");
+        assert!(!text.contains('\u{1b}'));
         for part in ["bad \u{fffd}[31m", "\u{fffd}[2J\u{fffd}*/", "x\u{fffd}.qc"] {
             assert!(text.contains(part), "{:?}", text);
         }

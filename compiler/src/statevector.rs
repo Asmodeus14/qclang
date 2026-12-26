@@ -82,7 +82,8 @@ impl Amplitude {
             im: self.re * o.im + self.im * o.re,
         }
     }
-    pub(crate) fn norm_sqr(self) -> f64 {
+    /// The square of its size: how likely its result is.
+    pub fn norm_sqr(self) -> f64 {
         self.re * self.re + self.im * self.im
     }
     pub(crate) fn conj(self) -> C {
@@ -331,6 +332,16 @@ impl Run<'_> {
 }
 
 impl Branch {
+    /// The qubits that were not measured, in ascending order, and their state with length 1. In a
+    /// label, the first of these qubits is the digit on the left.
+    pub fn remaining(&self) -> (Vec<usize>, Vec<Amplitude>) {
+        let mut order: Vec<usize> = (0..self.qubits.len()).collect();
+        order.sort_unstable_by_key(|place| self.qubits[*place]);
+        let state = (0..self.state.len()).map(|label| self.state[spread(label, &order)]);
+        let state = state.collect();
+        (order.iter().map(|k| self.qubits[*k]).collect(), state)
+    }
+
     fn position(&self, qubit: usize) -> Option<usize> {
         self.qubits.iter().position(|q| *q == qubit)
     }
@@ -1205,6 +1216,23 @@ fn main() -> int {
         assert!(close(p[0b01], 1.0), "{:?}", p);
         let p = probabilities(&branches, &[Wire::Qubit(1), Wire::Qubit(2), Wire::Qubit(0)]);
         assert!(close(p.unwrap()[0b100], 1.0));
+    }
+
+    #[test]
+    fn what_remains_is_in_order_and_has_length_one() {
+        let branches = run(
+            "fn main() -> int { qubit a = |1>; qubit b = |0>; qubit c = |1>; H(b);
+             cbit m = measure(b); return 0; }",
+        );
+        assert_eq!(branches.len(), 2);
+        for branch in &branches {
+            let (qubits, state) = branch.remaining();
+            assert_eq!(qubits, [0, 2]);
+            assert!(close(state[0b11].norm_sqr(), 1.0), "{:?}", state);
+        }
+        let branch = run("fn main() -> int { qubit a = |1>; qubit b = |0>; return 0; }").remove(0);
+        // `a` is the digit on the left.
+        assert!(close(branch.remaining().1[0b10].norm_sqr(), 1.0));
     }
 
     #[test]

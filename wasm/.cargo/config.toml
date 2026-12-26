@@ -1,0 +1,4 @@
+# `cargo test --release --target wasm32-unknown-unknown` runs the tests in Node. Without `--release`,
+# the stack of Node is too small for the deepest programs.
+[target.wasm32-unknown-unknown]
+runner = "wasm-bindgen-test-runner"
