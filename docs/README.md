@@ -1,11 +1,11 @@
 # QCLang documentation
 
-Everything here describes the `master` branch (version 0.3.0, not released yet). The latest release, v0.2.1, is older and works differently.
+Everything here describes the `master` branch. The latest release is [v0.3.0](https://github.com/Asmodeus14/qclang/releases/tag/v0.3.0).
 Where a feature is parsed but not compiled, or is only planned, the page says so.
 
 ## Getting started
 - [Playground](https://asmodeus14.github.io/qclang/): write and run programs in the browser, with five lessons
-- [Installation](getting-started/installation.md): build the command line program from source; with the next release also `pip install qclang`
+- [Installation](getting-started/installation.md): `pip install qclang`, a download, or a build from source
 - [Quickstart](getting-started/quickstart.md): compile and inspect your first program in two minutes
 - [Your first quantum program](getting-started/first-quantum-program.md): a guided walk through a Bell-pair program and its errors
 

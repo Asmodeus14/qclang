@@ -15,7 +15,7 @@ A QCLang program denotes **one quantum circuit**: the sequence of allocations, g
 qclang run prog.qc --provider local --shots 1000       # built-in simulator
 qclang run prog.qc --provider qiskit-sim                # Qiskit ideal simulator
 qclang run prog.qc --provider ibm-fake                  # noisy model of an IBM device
-qclang run prog.qc --provider ibm                       # IBM Quantum hardware (experimental)
+qclang run prog.qc --provider ibm                       # IBM Quantum hardware (never tried on the live service)
 ```
 
 See [Runtime architecture](runtime-architecture.md) for what each provider does and [Execution on IBM Quantum](ibm-quantum.md) for setup.
