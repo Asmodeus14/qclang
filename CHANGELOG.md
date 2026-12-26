@@ -7,7 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-A stabilization pass: the compiler now either produces a correct circuit or rejects the program with an error that names the problem. The [report of November 2026](docs/development/FINAL_REPORT.md) describes the first half of this work.
+The compiler now either produces a correct circuit or stops with an error that names the problem. It also checks what your functions promise, runs in the browser, and has a Python package.
+
+In short, in the order of the [stages](docs/development/ROADMAP.md#stages):
+
+1. **Correct results.** Many programs used to compile to a wrong circuit without a warning. They now work or are rejected, and the output is OpenQASM 3. The [report of November 2026](docs/development/FINAL_REPORT.md) describes the first half of this work.
+2. **Promises.** `given 00 expect |00> + |11>` next to a function says what it does, and every build checks it with an exact simulation.
+3. **Bug contest.** QCLang caught 19 of 20 real quantum bugs; Guppy and Q# caught all 20. QCLang did not reach its pass mark. See [RESULTS.md](benchmarks/stage3/RESULTS.md).
+4. **Playground.** The compiler and five lessons run [in the browser](https://asmodeus14.github.io/qclang/).
+5. **Packages.** `pip install qclang`, and a single program to download for Windows and Linux.
+
+### Coming from 0.2.1
+- The output is OpenQASM 3. Tools that only read OpenQASM 2.0 cannot use it.
+- The compiler rejects many programs that 0.2.1 accepted, because it compiled them to a wrong circuit. Qubit ownership is enforced for the first time.
+- `qclang` ends with status `1` when something fails, so scripts and CI notice it.
+- `-f json`, `-f qir` and `-f both` write what their names say. They used to write only OpenQASM.
+- If you install with pip, update with `pip install --upgrade qclang` and not with `qclang update`.
 
 ### Fixed (silent miscompilations)
 - `RX`/`RY`/`RZ` always emitted angle `0`; angles are now evaluated at compile time.
@@ -40,6 +55,7 @@ A stabilization pass: the compiler now either produces a correct circuit or reje
 - Parser recovery no longer skips the following function. Tuple destructuring and top-level statements are reported instead of silently discarded.
 - The spurious "return statement checking not implemented" warning is gone.
 - `qclang update --latest` could replace a newer program, built from source, with an older release. It now compares versions as numbers and never goes back. `--tag` can still install any release.
+- The help for `--backend` gave `ibm_brisbane` as an example. It now points to `qclang backends`, which lists the devices that you can use.
 
 ### Changed
 - A function that drops a qubit whose gates cannot affect any measured or returned result is now an error: `qubit 'q' is dropped, so its gates have no effect`. `main` is not checked. See [docs/language/affine-ownership.md](docs/language/affine-ownership.md#9-gates-need-a-purpose).
@@ -55,7 +71,7 @@ A stabilization pass: the compiler now either produces a correct circuit or reje
 - `run` reports real circuit depth (previously the gate count).
 - The CLI has a plain, `cargo`-like look without the banner, the progress bars and the boxes. Progress, warnings and errors go to stderr, and results to stdout. `--show` prints exactly the generated code. `--no-color` and `--silent` still work.
 - `qclang test` in a directory without programs, a cancelled hardware job and a failing program piped into `qclang repl` say why they failed and exit with status `1`.
-- On Linux, the program no longer needs OpenSSL, and building it no longer needs `pkg-config` and `libssl-dev`. On Windows, it no longer needs the Visual C++ runtime (`VCRUNTIME140.dll`).
+- On Linux, `qclang update` uses `rustls`. The program no longer needs OpenSSL, and building it no longer needs `pkg-config` and `libssl-dev`. On Windows, it no longer needs the Visual C++ runtime (`VCRUNTIME140.dll`).
 - `info` reports the correct license (Apache-2.0) and the host architecture.
 - One version source (`Cargo.toml`) for the library and the CLI.
 - The optimizer iterates gate cancellation and dead-qubit elimination to a fixed point; nested pairs such as `H X X H` cancel.
@@ -64,7 +80,7 @@ A stabilization pass: the compiler now either produces a correct circuit or reje
 ### Added
 - **Playground.** `playground/` is a static page to write, check and run QCLang in the browser: an editor that marks errors and promises, exact probabilities and amplitudes with their phases, the OpenQASM 3 code, and links that contain the program. See [playground/README.md](playground/README.md).
 - **Five lessons in the playground.** One qubit, entanglement, teleportation, Deutsch-Jozsa and Grover: repair a program until its promises are kept. The scratchpad and every lesson keep their own program.
-- **Python package.** `pip install qclang` will install the program from PyPI, starting with the next release. The wheels for Windows and Linux (x86-64) contain no Python code.
+- **Python package.** `pip install qclang` will install the program from PyPI, starting with the next release. The wheels for Windows and Linux (x86-64) contain the same program as the download and no Python code. The Linux wheel needs glibc 2.17 or newer.
 - **WebAssembly build.** `wasm/` compiles the compiler, the promise checker and the exact simulator for JavaScript, without a server. `check_and_compile` returns OpenQASM, diagnostics with positions and the status of every promise. `simulate` returns the exact probabilities and states. See [wasm/README.md](wasm/README.md).
 - The library has a feature `cli`, on by default. Without it, it needs no operating system.
 - **Diagnostics with source lines.** Every error and warning shows `file:line:column`, the source line with a caret, related places such as where a qubit was measured, and a hint. Broken promises also show the expected and the actual result. `Compiler::build` returns them as `Diagnostic` values.
@@ -92,7 +108,7 @@ A stabilization pass: the compiler now either produces a correct circuit or reje
 ### Fixed (repository)
 - The `runtime` crate manifest referenced a non-existent package name and did not build.
 - `.gitignore` did not ignore `target/`, and `build.rs` watched the wrong `.git` path.
-- The release workflow uses maintained actions, builds the Linux program for Ubuntu 22.04 and newer, and can be tried in a pull request.
+- The release workflow uses maintained actions, builds the Linux program for Ubuntu 22.04 and newer, and can be tried in a pull request. It publishes on PyPI without a stored password, and only if every build succeeds and the tag matches the version.
 - Issue forms, a pull request template and `SECURITY.md`, and a way to report a problem privately.
 
 ## [0.2.1] - 2026-01-30
@@ -148,9 +164,9 @@ A stabilization pass: the compiler now either produces a correct circuit or reje
 - Fixed semantic error hints for immutable variable assignment.
 - Resolved issue where `measure()` return type was not correctly inferred as `cbit`.
 
-## [0.3.0] - Previous Release
+## Before 0.1.4
 - Initial Parser and Lexer implementation.
 - Basic AST structure.
 - OpenQASM 2.0 code generation backbone.
 
-> *Note:* this entry predates 0.1.4 despite its higher number. It appears to be mislabelled and is kept for history.
+> *Correction:* this entry was labelled `[0.3.0] - Previous Release`, although it is older than 0.1.4. There was no release 0.3.0 at that time.
