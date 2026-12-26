@@ -10,7 +10,7 @@ The project moves in stages, and each one has to pass its tests before the next 
 | 2. Promises | `given ... expect ...` stops [every broken textbook program](../../tests/stage2/README.md) | Done |
 | 3. Bug contest | [20 real bugs in QCLang, Guppy and Q#](../../benchmarks/stage3/RESULTS.md) | Done. QCLang caught 19, the others 20, so its pass mark was not reached |
 | 4. Playground | The compiler, the simulator and five lessons [in the browser](https://asmodeus14.github.io/qclang/) | Done |
-| 5. Release | `pip install qclang`, documentation, starter issues and a new release | In progress |
+| 5. Release | `pip install qclang`, documentation and a new release | Done: [v0.3.0](https://github.com/Asmodeus14/qclang/releases/tag/v0.3.0) |
 
 The rest of this page is the plan for the compiler. [implementation-status.md](implementation-status.md) describes where it stands. The plan is organised by time horizon. Each task has an ID, objective, technical explanation, dependencies, affected areas, acceptance criteria, complexity (S/M/L/XL) and testing requirements. The first concrete batch is [NEXT_STEPS.md](NEXT_STEPS.md).
 

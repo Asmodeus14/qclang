@@ -49,17 +49,21 @@ error[promise]: 'bell' does not do what it promises
 
 ## Installation
 
-The [playground](https://asmodeus14.github.io/qclang/) needs no installation. For the command line, build QCLang from source with a recent stable [Rust](https://rustup.rs/):
+The [playground](https://asmodeus14.github.io/qclang/) needs no installation. For the command line on Windows or Linux (x86-64), with Python 3.8 or newer:
+
+```bash
+pip install qclang
+```
+
+Without Python, download the program from [GitHub Releases](https://github.com/Asmodeus14/qclang/releases/latest). It is a single file.
+
+On other systems, or for the newest code, build it with a recent stable [Rust](https://rustup.rs/):
 
 ```bash
 git clone https://github.com/Asmodeus14/qclang.git
 cd qclang
 cargo install --path compiler      # installs the `qclang` binary
 ```
-
-**`pip install qclang` is not available yet.** The package is ready and will be on PyPI with the next release.
-
-> **Do not use the download on GitHub Releases yet.** The latest release, v0.2.1, is much older than this page: it writes OpenQASM 2.0 and does not know promises. The next release will replace it.
 
 See [Installation](docs/getting-started/installation.md) for details.
 
@@ -123,7 +127,7 @@ The last two need Python and Qiskit. There is also `--provider ibm`, which sends
 
 ## Status
 
-This table describes the `master` branch (version 0.3.0, not released yet).
+This table describes version 0.3.0.
 
 | Area | Status |
 |---|---|
@@ -163,7 +167,7 @@ The full table is in [docs/development/implementation-status.md](docs/developmen
 
 ## Roadmap
 
-The compiler, the promises, the bug contest and the playground are done. Now QCLang gets ready for its first proper release: `pip install qclang`, starter issues and a new download. After that come more gates, named registers in the output and a stronger optimizer. See the [roadmap](docs/development/ROADMAP.md).
+The compiler, the promises, the bug contest, the playground and the release of [v0.3.0](https://github.com/Asmodeus14/qclang/releases/tag/v0.3.0) are done. Next come more gates, named registers in the output and a stronger optimizer. See the [roadmap](docs/development/ROADMAP.md).
 
 ## Contributing
 

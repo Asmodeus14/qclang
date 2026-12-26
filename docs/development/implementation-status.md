@@ -1,6 +1,6 @@
 # Implementation status
 
-Last checked on 2026-12-26 against `master` (version 0.3.0, not released yet). A feature is marked **Implemented** only if it is lowered correctly end-to-end *and* covered by tests.
+Last checked on 2026-12-26 against `master` (version 0.3.0). A feature is marked **Implemented** only if it is lowered correctly end-to-end *and* covered by tests.
 
 Legend: **Implemented** · **Partially implemented** · **Experimental** · **Planned** · **Not implemented**
 
@@ -80,9 +80,9 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | `runtime` crate | Not implemented | `runtime/` | builds in CI | placeholder; execution lives in `compiler/src/execution/` |
 | CLI: compile, check, run, test, info, capabilities, version, benchmark, repl | Implemented | `bin/qclang.rs` | `tests/cli.rs` | `repl` is single-line |
 | Diagnostics with source lines, carets and hints | Implemented | `diagnostic.rs` | `diagnostic.rs`, `tests/cli.rs` | |
-| CLI: update | Implemented | `bin/qclang.rs` | the choice of the release, in `bin/qclang.rs` | the download itself is only tested by hand (2026-12-26, Windows) |
+| CLI: update | Implemented | `bin/qclang.rs` | the choice of the release, in `bin/qclang.rs` | the download itself is only tested by hand (2026-12-26, Windows and Linux) |
 | CI for tests | Implemented | `.github/workflows/ci.yml` | — | runs on every branch and pull request, with separate jobs for the Stage 1 score, the Stage 2 pass mark, and WebAssembly with the playground |
-| Python package (`pip install qclang`) | Implemented, not published yet | `pyproject.toml`, `python/` | `python/test_wheel.py` | wheels for Windows and Linux on x86-64; no source package |
+| Python package (`pip install qclang`) | Implemented, on [PyPI](https://pypi.org/project/qclang/) | `pyproject.toml`, `python/` | `python/test_wheel.py` | wheels for Windows and Linux on x86-64; no source package |
 | Release workflow | Implemented | `.github/workflows/release.yaml` | a pull request that changes the packages builds everything without publishing | the Linux archive, but not the wheel, needs GitHub's `ubuntu-22.04`, which goes away in April 2027 ([#9](https://github.com/Asmodeus14/qclang/issues/9)) |
 | WebAssembly build (`check_and_compile`, `simulate`) | Implemented | `wasm/` | `wasm/tests/api.rs`, `wasm/parity.mjs` | needs its own build step |
 | Playground in the browser | Implemented | `playground/`, `.github/workflows/pages.yml` | `playground/tests/` | CI tests it in Chrome only |

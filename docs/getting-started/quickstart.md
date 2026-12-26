@@ -1,8 +1,10 @@
 # Quickstart
 
 ```bash
-cargo install --path compiler
+pip install qclang
 ```
+
+This works on Windows and Linux (x86-64). [Installation](installation.md) has the other ways.
 
 ## 1. Write a program
 
