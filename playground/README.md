@@ -2,6 +2,8 @@
 
 Learn QCLang in five short lessons or write your own programs, check their promises and see the exact quantum state, all in the browser. The compiler and the simulator are the WebAssembly module of [`wasm/`](../wasm/README.md), so there is no server and no program leaves the computer.
 
+It is online at [asmodeus14.github.io/qclang](https://asmodeus14.github.io/qclang/).
+
 ## Preview
 
 Needs Node 20.19 or newer, and the two tools for the [WebAssembly build](../wasm/README.md#build).
@@ -69,3 +71,9 @@ npx playwright-core install firefox webkit    # WebKit is the engine of Safari
 BROWSER=firefox npm test
 BROWSER=webkit npm test
 ```
+
+## Publishing
+
+`.github/workflows/pages.yml` builds the page on every push to `master`, runs these tests and publishes `dist/` on GitHub Pages. If a test fails, the last published page stays online. The workflow can also be started by hand in the Actions tab.
+
+A fork has to turn Pages on once: Settings, Pages, Source: "GitHub Actions".

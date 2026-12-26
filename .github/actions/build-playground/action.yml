@@ -1,0 +1,35 @@
+# CI and the deployment both build the page with this, so the published page is built like the
+# tested one.
+name: Build the playground
+description: Builds the compiler for WebAssembly and the page into playground/dist (Linux only)
+
+runs:
+  using: composite
+  steps:
+    - name: Install Rust
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        components: rustfmt, clippy
+        targets: wasm32-unknown-unknown
+
+    - name: Install Node
+      uses: actions/setup-node@v7
+      with:
+        node-version: 24
+
+    # The tool must have the same version as the library in Cargo.lock.
+    - name: Install wasm-bindgen
+      shell: bash
+      run: |
+        version=$(grep -A1 '^name = "wasm-bindgen"' wasm/Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
+        name="wasm-bindgen-$version-x86_64-unknown-linux-musl"
+        curl -LsSf --retry 3 "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$version/$name.tar.gz" | tar xz -C "$RUNNER_TEMP"
+        echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
+
+    - name: Build the page
+      shell: bash
+      working-directory: playground
+      run: |
+        npm ci
+        npm run wasm
+        npm run build

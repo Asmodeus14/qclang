@@ -78,6 +78,7 @@ A stabilization pass: the compiler now either produces a correct circuit or reje
 - `tests/stage1/`: 16 feature tests compared exactly with hand-written Qiskit circuits, and 6 unsafe programs that must be rejected.
 - `tests/stage2/`: a Bell pair, teleportation and Deutsch-Jozsa with promises. 16 broken versions, and all 84 ways to remove, replace or turn round a single gate, must stop the build.
 - CI workflow (`.github/workflows/ci.yml`) for Linux and Windows, on every branch and pull request.
+- CI job for the WebAssembly build and the playground, and a workflow (`.github/workflows/pages.yml`) that publishes the playground on GitHub Pages from `master`.
 
 ### Removed
 - The `qclang-test` demo binary (`src/main.rs`) and the unused legacy IR (`src/ir.rs`).

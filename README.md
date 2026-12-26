@@ -45,7 +45,7 @@ fn main() -> int {
 | `qif`, loops controlled by a measurement | Rejected with an error (planned) |
 | QIR-Alliance QIR, non-IBM hardware | Not implemented |
 | WebAssembly build of the compiler and exact simulator | Implemented in [`wasm/`](wasm/README.md) |
-| Playground in the browser, with five lessons | Implemented in [`playground/`](playground/README.md); not online yet |
+| Playground in the browser, with five lessons | Implemented in [`playground/`](playground/README.md), published at [asmodeus14.github.io/qclang](https://asmodeus14.github.io/qclang/) |
 | `runtime/` crate | Placeholder (execution lives in `compiler/src/execution/`) |
 
 The full table is in [docs/development/implementation-status.md](docs/development/implementation-status.md).

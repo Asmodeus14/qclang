@@ -143,4 +143,4 @@ cd ../wasm && cargo fmt --check && cargo clippy --all-targets -- -D warnings && 
 cd ../playground && npm ci && npm run wasm && npm run build && npm test
 ```
 
-CI (`.github/workflows/ci.yml`) runs these on Linux and Windows, plus `qclang test` on `tests/`, `tests/stage2/`, `examples/` and `examples/invalid/`.
+CI (`.github/workflows/ci.yml`) runs the compiler's part on Linux and Windows, plus `qclang test` on `tests/`, `tests/stage2/`, `examples/` and `examples/invalid/`. A separate job on Linux, "WebAssembly and playground", runs the WebAssembly tests, `parity.mjs` and the playground tests in Chrome. The other browsers are only tested by hand.

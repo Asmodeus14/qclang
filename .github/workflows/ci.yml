@@ -102,3 +102,36 @@ jobs:
         run: |
           echo "## Stage 2 pass mark" >> "$GITHUB_STEP_SUMMARY"
           STAGE2_SUMMARY="$GITHUB_STEP_SUMMARY" cargo test --test stage2 -- --nocapture --test-threads=1
+
+  # Tests the compiler as WebAssembly, and the page with its lessons in Chrome.
+  # pages.yml publishes the same page from master.
+  playground:
+    name: WebAssembly and playground
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build
+        uses: ./.github/actions/build-playground
+
+      - name: Format and Clippy
+        working-directory: wasm
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+
+      - name: WebAssembly tests
+        working-directory: wasm
+        run: |
+          cargo test
+          cargo test --release --target wasm32-unknown-unknown
+
+      - name: Same results as the native compiler
+        run: |
+          node wasm/build.mjs nodejs
+          node wasm/parity.mjs
+
+      - name: Page and lesson tests
+        working-directory: playground
+        run: npm test
