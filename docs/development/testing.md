@@ -16,7 +16,7 @@ cargo test
 | `semantics.rs` | types, scopes, mutability, calls, recursion, returns, gates, measure | 34 |
 | `affine.rs` | every ownership rule, valid and invalid; IR-verifier cases | 25 |
 | `lowering.rs` | compile-time evaluation, unrolling, function calls, `if` on measurements, rejection of unsupported constructs, IR shape, stats/depth | 57 |
-| `expect.rs` | promises: every form, broken functions, exact phase, sizes that are too large, malformed promises | 34 |
+| `expect.rs` | promises: every form, broken functions, exact phase, sizes that are too large, malformed promises | 35 |
 | `optimizer.rs` | pass behaviour + randomized statevector equivalence (2 × 200 circuits) | 13 |
 | `stage2.rs` | the [Stage 2 pass mark](#stage-2-tests): textbook programs, and broken versions of them | 3 |
 | `golden.rs` | `examples/*.qc`, `tests/golden/*.qc` and `tests/stage2/*.qc` vs. checked-in `.qasm`; structural QASM checks | 4 |

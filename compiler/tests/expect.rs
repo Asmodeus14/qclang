@@ -500,6 +500,45 @@ fn the_global_phase_only_matters_for_exactly() {
     );
 }
 
+/// Regression: the hint said to leave out `exactly`. In this Toffoli, `RX(pi/2)` stands in for the
+/// square root of `X`, so |011> and |111> get an extra `-i` and the other inputs do not. Without
+/// `exactly`, the promises hold and hide the mistake.
+#[test]
+fn the_hint_for_a_wrong_global_phase_does_not_hide_the_mistake() {
+    let toffoli = |promise: &str| {
+        format!(
+            "fn crx(angle: float, q: qreg[3], c: int, t: int) -> qreg[3] {{
+                H(q[t]); RZ(angle / 2.0, q[t]); CNOT(q[c], q[t]);
+                RZ(-angle / 2.0, q[t]); CNOT(q[c], q[t]); H(q[t]);
+                return q;
+            }}
+            fn toffoli(q: qreg[3]) -> qreg[3] {} {{
+                let a: qreg[3] = crx(1.5707963267948966, q, 1, 0);
+                CNOT(a[2], a[1]);
+                let b: qreg[3] = crx(-1.5707963267948966, a, 1, 0);
+                CNOT(b[2], b[1]);
+                return crx(1.5707963267948966, b, 2, 0);
+            }}",
+            promise
+        )
+    };
+    kept(&toffoli("given 011 expect |111> given 110 expect |110>"));
+    kept(&toffoli("given 110 expect exactly |110>"));
+
+    let errors = build(&toffoli("given 011 expect exactly |111>")).unwrap_err();
+    assert_eq!(errors.len(), 1, "{}", errors.join("\n"));
+    for part in [
+        "actual:   -i|111>",
+        "Only the global phase is different",
+        "inside a controlled gate",
+        "other inputs",
+    ] {
+        assert!(errors[0].contains(part), "no '{}' in:\n{}", part, errors[0]);
+    }
+    let text = errors[0].to_lowercase();
+    assert!(!text.contains("leave out"), "{}", errors[0]);
+}
+
 #[test]
 fn exactly_needs_a_function_that_fits_into_a_controlled_gate() {
     let helper = |undo: &str| {
