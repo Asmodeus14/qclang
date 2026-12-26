@@ -1,6 +1,6 @@
 # Playground
 
-Write QCLang in the browser, check its promises and see the exact quantum state. The compiler and the simulator are the WebAssembly module of [`wasm/`](../wasm/README.md), so there is no server and no program leaves the computer.
+Learn QCLang in five short lessons or write your own programs, check their promises and see the exact quantum state, all in the browser. The compiler and the simulator are the WebAssembly module of [`wasm/`](../wasm/README.md), so there is no server and no program leaves the computer.
 
 ## Preview
 
@@ -21,9 +21,20 @@ npm run preview    # http://localhost:4173
 ## What it does
 
 - **Run**, or Ctrl+Enter (⌘ Enter on a Mac), checks the promises, compiles and simulates. The output is shown even if a promise is broken. During a long run the button says **Stop**.
-- **Copy link** copies the address. It always contains the current program, compressed, after the `#`. Browsers do not send that part to the server.
-- **Reset** brings the example back and can be undone.
+- **Copy link** copies the address. It contains the lesson and the current program, compressed, after the `#`. Browsers do not send that part to the server.
+- **Reset** brings the example or the start of the lesson back and can be undone.
 - Numbers are exact where they have a short form (`1/√2`, `6.25%`). All others start with `≈`.
+
+## Lessons
+
+One qubit, entanglement, teleportation, Deutsch-Jozsa and Grover. Each has a short explanation and a program whose promises are already written, but not kept. The student repairs the program until they are. The solutions need only `H`, `X`, `Z` and `CNOT`.
+
+- **Show solution** opens the solution next to the program, with the new lines marked. The program changes only with **Put it in the editor**, which can be undone.
+- A lesson is complete when all of its promises are there and kept.
+- The scratchpad and every lesson have their own program and their own undo history. They stay in this browser (`localStorage`) after a reload.
+- If a program from a link takes the place of someone's own, the page keeps that one and offers to bring it back.
+
+The programs are in `src/lessons/<id>/start.qc` and `solution.qc`, the texts in `src/lessons.ts`. `compiler/tests/lessons.rs` checks that every start breaks exactly the promises that it should, and that every solution keeps all of them. The page tests check the same in the browser.
 
 ## How it works
 
@@ -34,7 +45,9 @@ npm run preview    # http://localhost:4173
 | `src/results.ts` | Shows a run: the verdict, errors, promises, probabilities and states |
 | `src/editor.ts`, `src/language.ts` | The editor ([CodeMirror](https://codemirror.net)), its marks and its colours |
 | `src/numbers.ts` | Percentages, amplitudes and phases as text |
-| `src/link.ts` | Programs in links |
+| `src/link.ts` | Lessons and programs in links |
+| `src/lessons.ts`, `src/lessonview.ts` | The lessons, and how the page shows them |
+| `src/drafts.ts` | What someone has written, for each lesson and the scratchpad |
 | `src/main.ts` | Connects these with the buttons |
 
 Black and white are for the page itself. Blue always means quantum: gates and states in the code, probabilities and phases in the result. Green, red, amber and grey only show how a check ended, always with a sign and a word.
@@ -48,7 +61,7 @@ npm run build
 npm test
 ```
 
-They open `dist/` in the installed Chrome, in a folder like on GitHub Pages: all statuses, links, stopping, crashes, the deepest programs that the compiler accepts, a small screen. Every `.qc` file of the repository must show the same as the compiler returns. For other browsers:
+They open `dist/` in the installed Chrome, in a folder like on GitHub Pages: all statuses, links, stopping, crashes, the deepest programs that the compiler accepts, a small screen, and the lessons with their starts, solutions and saved programs. Every `.qc` file of the repository must show the same as the compiler returns. For other browsers:
 
 ```bash
 BROWSER=msedge npm test

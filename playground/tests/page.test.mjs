@@ -66,13 +66,14 @@ after(async () => {
 const link = (source) =>
   `${server.page}#code=${deflateRawSync(Buffer.from(source)).toString("base64url")}`;
 
-/** Firefox logs this on any page that uses its CompressionStream, even an empty one. */
-const FIREFOX = /execution of microtasks on this page was reordered/;
+/** Firefox logs the first on any page that uses its CompressionStream, even an empty one, and the
+ * second when CodeMirror moves its line numbers while the code scrolls. */
+const FIREFOX = /execution of microtasks on this page was reordered|scroll-linked positioning effect/;
 
 /** Runs `body` with a page on which any error or any contact with another site fails the test. */
 async function visit(address, body, { expected = [], ...options } = {}) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, ...options });
-  context.setDefaultTimeout(10_000);
+  context.setDefaultTimeout(20_000);
   const page = await context.newPage();
   const wrong = [];
   page.on("pageerror", (error) => wrong.push(`error: ${error.message}`));
@@ -98,9 +99,13 @@ async function visit(address, body, { expected = [], ...options } = {}) {
 const ended = (page) => page.waitForFunction(() => document.querySelector("#heard").textContent !== "");
 const verdict = (page) => page.textContent(".verdict");
 const texts = (page, selector) => page.locator(selector).allTextContents();
-// The editor only has the lines that are in view, so this is for short programs.
+// The editor only has the lines that are in view, so this is for short programs. It finds out which
+// ones those are in the frame after a change.
 const program = (page) =>
-  page.evaluate(() => [...document.querySelectorAll(".cm-line")].map((line) => line.textContent).join("\n"));
+  page.evaluate(async () => {
+    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+    return [...document.querySelectorAll(".cm-line")].map((line) => line.textContent).join("\n");
+  });
 async function type(page, text) {
   await page.click(".cm-content");
   await page.keyboard.press("ControlOrMeta+a");
@@ -110,7 +115,8 @@ async function type(page, text) {
 const waitFor = (page, text) =>
   page.waitForFunction((text) => document.querySelector(".verdict")?.textContent === text, text);
 
-const all = { concurrency: 4, timeout: 60_000 };
+// The limit is for all tests of a group together, on a slow computer.
+const all = { concurrency: 4, timeout: 240_000 };
 
 test("the playground", all, async (t) => {
   const it = (title, body) => t.test(title, body);
@@ -449,6 +455,368 @@ test("the playground", all, async (t) => {
         await page.keyboard.press("Escape");
         await page.keyboard.press("Tab");
         assert.equal(await page.evaluate(() => document.activeElement.closest(".cm-editor") === null), true);
+      })),
+  ];
+  await Promise.all(tests);
+});
+
+// What each start does wrong is worked out by hand, as in compiler/tests/lessons.rs.
+const QUARTERS = "00: 25%, 01: 25%, 10: 25%, 11: 25%";
+const LESSONS = [
+  {
+    id: "one-qubit",
+    title: "One qubit",
+    badges: ["broken", "broken", "kept", "broken"],
+    actual: ["|0>", "|0>", "|0> + |1>"],
+  },
+  {
+    id: "entanglement",
+    title: "Entanglement",
+    badges: ["broken", "broken", "broken", "broken"],
+    actual: ["00: 50%, 10: 50%", "|00> + |10>", "00: 100%", "|00>"],
+  },
+  {
+    id: "teleportation",
+    title: "Teleportation",
+    badges: ["broken", "broken", "broken"],
+    actual: ["|1>", "|0>", "|0> (50%) or |1> (50%)"],
+  },
+  {
+    id: "deutsch-jozsa",
+    title: "Deutsch-Jozsa",
+    badges: ["broken", "broken", "broken", "broken"],
+    actual: [QUARTERS, QUARTERS, QUARTERS, QUARTERS],
+  },
+  {
+    id: "grover",
+    title: "Grover",
+    badges: ["broken", "kept", "broken", "broken", "broken"],
+    actual: [QUARTERS, "|11>", "|10>", "|00>"],
+  },
+].map((lesson) => {
+  const [start, solution] = ["start", "solution"].map((name) => read(`playground/src/lessons/${lesson.id}/${name}.qc`));
+  const broken = lesson.badges.filter((badge) => badge === "broken").length;
+  return { ...lesson, start, solution, broken: `${broken} of ${lesson.badges.length} promises broken` };
+});
+const [ONE_QUBIT, ENTANGLEMENT, TELEPORTATION, , GROVER] = LESSONS;
+const lessonLink = ({ id }, source) => `${source ? link(source) : server.page}`.replace(/#|$/, source ? `#lesson=${id}&` : `#lesson=${id}`);
+const open = (page, title) => page.getByRole("button", { name: title }).click();
+const current = (page) => page.textContent(".places [aria-current]");
+const complete = (page) => page.locator(".places .icon").count();
+const hash = (page) => new URL(page.url()).hash;
+/** The editor holds a whole lesson only if the window is tall. */
+const tall = { viewport: { width: 1280, height: 2000 } };
+
+test("the lessons", all, async (t) => {
+  const it = (title, body) => t.test(title, body);
+  const tests = [
+    ...LESSONS.map((lesson, i) =>
+      it(`${lesson.title}: the start breaks its promises, the solution keeps them`, () =>
+        visit(lessonLink(lesson), async (page) => {
+          await ended(page);
+          assert.equal(await current(page), `${i + 1}${lesson.title}`);
+          assert.equal(await page.title(), `${lesson.title} - QCLang playground`);
+          assert.equal(await program(page), lesson.start);
+          assert.equal(await verdict(page), lesson.broken);
+          assert.deepEqual(await texts(page, ".badge"), lesson.badges);
+          const actual = page.locator(".promises dt:text-is('Actual') + dd");
+          assert.deepEqual(await actual.allTextContents(), lesson.actual);
+          assert.equal(await page.locator(".problems").count(), 0, "no other errors");
+          assert.equal(await complete(page), 0);
+
+          // The solution is out of sight until someone asks for it, and does not touch the program.
+          assert.equal(await page.isVisible("#tab-solution"), false);
+          assert.equal((await page.textContent("body")).includes(lesson.solution), false);
+          await page.click("text=Show solution");
+          assert.equal(await page.textContent("#solution pre"), `${lesson.solution}\n`);
+          assert.equal(await page.isVisible("#solution pre"), true);
+          assert.equal(await program(page), lesson.start);
+          await page.click("text=Hide solution");
+          assert.equal(await page.isVisible("#tab-solution"), false);
+          assert.equal(await page.isVisible("#solution"), false);
+          assert.equal(await page.isVisible("#result"), true);
+
+          await page.click("text=Show solution");
+          await page.click("text=Put it in the editor");
+          await waitFor(page, `All ${lesson.badges.length} promises kept`);
+          assert.equal(await program(page), lesson.solution);
+          assert.deepEqual(new Set(await texts(page, ".badge")), new Set(["kept"]));
+          assert.equal(await page.locator(".problems").count(), 0);
+          assert.match(await page.textContent(".news"), i < 4 ? /^Lesson complete/ : /^That was the last lesson/);
+          assert.match(await page.textContent("#heard"), /Lesson complete$/);
+          assert.equal(await complete(page), 1);
+          await page.click("text=Undo");
+          await waitFor(page, lesson.broken);
+          assert.equal(await program(page), lesson.start);
+          assert.equal(await complete(page), 1, "it stays complete");
+        }, tall)),
+    ),
+
+    it("explains each lesson in at most 8 lines", async () => {
+      for (const width of [1100, 1280]) {
+        await visit(server.page, async (page) => {
+          await ended(page);
+          for (const { title } of LESSONS) {
+            await open(page, title);
+            const lines = await page.evaluate(() =>
+              [...document.querySelectorAll("#lesson p")]
+                .map((p) => p.getBoundingClientRect().height / parseFloat(getComputedStyle(p).lineHeight))
+                .reduce((a, b) => a + b),
+            );
+            assert.ok(lines > 2 && lines < 8.5, `${title}: ${lines} lines at ${width}`);
+          }
+        }, { viewport: { width, height: 800 } });
+      }
+    }),
+
+    it("leads from one lesson to the next, and then to the scratchpad", () =>
+      visit(lessonLink(ONE_QUBIT), async (page) => {
+        for (const [i, lesson] of LESSONS.entries()) {
+          await waitFor(page, lesson.broken);
+          assert.equal(await current(page), `${i + 1}${lesson.title}`);
+          assert.equal(hash(page), `#lesson=${lesson.id}`);
+          await type(page, lesson.solution);
+          await page.keyboard.press("ControlOrMeta+Enter");
+          await page.click(".next");
+        }
+        await waitFor(page, "All 3 promises kept");
+        assert.equal(await current(page), "Scratchpad");
+        assert.equal(await page.isVisible("#lesson"), false);
+        assert.equal(hash(page), "");
+        assert.equal(await complete(page), 5);
+      })),
+
+    it("keeps the program of every lesson and of the scratchpad", () =>
+      visit(server.page, async (page) => {
+        await ended(page);
+        const mine = { Scratchpad: main("    // scratch"), Entanglement: main("    // lesson 2"), Grover: main("    // lesson 5") };
+        const all = async (when) => {
+          for (const [title, source] of Object.entries(mine)) {
+            await open(page, title);
+            assert.equal(await program(page), source, `${title} ${when}`);
+          }
+        };
+        for (const [title, source] of Object.entries(mine)) {
+          await open(page, title);
+          await type(page, source);
+        }
+        await all("after switching");
+        await open(page, "One qubit");
+        assert.equal(await program(page), ONE_QUBIT.start);
+        await page.keyboard.press("ControlOrMeta+z");
+        await page.click(".cm-content");
+        await page.keyboard.press("ControlOrMeta+z");
+        assert.equal(await program(page), ONE_QUBIT.start, "undo stays in the lesson");
+        await open(page, "Entanglement");
+        await page.click(".cm-content");
+        await page.keyboard.press("ControlOrMeta+z");
+        assert.equal(await program(page), ENTANGLEMENT.start, "undo still works after switching");
+        await type(page, mine.Entanglement);
+        await page.reload();
+        await ended(page);
+        assert.equal(await current(page), "2Entanglement");
+        await all("after a reload");
+        assert.equal(await page.locator("#notice p").count(), 0);
+        // A new visit, without anything in the address.
+        await page.goto("about:blank");
+        await page.goto(server.page);
+        await ended(page);
+        await all("on a new visit");
+      }, { ...tall, expected: [/about:blank/] })),
+
+    it("goes back and forward between lessons", () =>
+      visit(server.page, async (page) => {
+        await ended(page);
+        await open(page, "Teleportation");
+        await waitFor(page, TELEPORTATION.broken);
+        await type(page, main("    // mine"));
+        await open(page, "Grover");
+        await page.goBack();
+        await waitFor(page, "Valid, with no promises to check");
+        assert.equal(await current(page), "3Teleportation");
+        assert.equal(await program(page), main("    // mine"));
+        await page.goBack();
+        await waitFor(page, "All 3 promises kept");
+        assert.equal(await current(page), "Scratchpad");
+        assert.equal(await program(page), STARTER);
+        await page.goForward();
+        await page.goForward();
+        await waitFor(page, GROVER.broken);
+        assert.equal(await current(page), "5Grover");
+      })),
+
+    it("resets a lesson, and undoes that", () =>
+      visit(lessonLink(ENTANGLEMENT), async (page) => {
+        await ended(page);
+        assert.equal(await page.textContent("#reset"), "Reset lesson");
+        assert.equal(await page.isDisabled("#reset"), true);
+        const mine = ENTANGLEMENT.start.replace("// Connect a and b here.", "CNOT(a, b);");
+        await type(page, mine);
+        await page.keyboard.press("ControlOrMeta+Enter");
+        await waitFor(page, "2 of 4 promises broken");
+        await page.click("#reset");
+        await waitFor(page, ENTANGLEMENT.broken);
+        assert.equal(await program(page), ENTANGLEMENT.start);
+        await page.waitForFunction(() => location.hash === "#lesson=entanglement");
+        await page.click("text=Undo");
+        await waitFor(page, "2 of 4 promises broken");
+        assert.equal(await program(page), mine);
+        await open(page, "Scratchpad");
+        assert.equal(await page.textContent("#reset"), "Reset");
+      }, tall)),
+
+    it("shares a lesson with its program", async () => {
+      let address;
+      await visit(lessonLink(ENTANGLEMENT), async (page) => {
+        await ended(page);
+        await type(page, ENTANGLEMENT.solution);
+        await page.waitForFunction(() => location.hash.includes("&code="));
+        address = page.url();
+      });
+      assert.equal(address.includes("#lesson=entanglement&code="), true);
+      await visit(address, async (page) => {
+        await ended(page);
+        assert.equal(await current(page), "2Entanglementcomplete");
+        assert.equal(await verdict(page), "All 4 promises kept");
+        assert.equal(await program(page), ENTANGLEMENT.solution);
+        await page.click("#reset");
+        await waitFor(page, ENTANGLEMENT.broken);
+      }, tall);
+    }),
+
+    it("never loses a program to one from a link", () =>
+      visit(server.page, async (page) => {
+        await ended(page);
+        const [mine, first, second] = ["mine", "first", "second"].map((name) => main(`    // ${name}`));
+        const follow = async (source) => {
+          await page.evaluate((address) => (location.href = address), link(source));
+          await page.waitForFunction((text) => document.querySelector(".cm-content").textContent.includes(text), source.split("\n")[1]);
+        };
+        await type(page, mine);
+        await follow(first);
+        // Looking at it changes nothing.
+        assert.match(await page.textContent("#notice"), /took the place of yours/);
+        await page.click("text=Bring mine back");
+        assert.equal(await program(page), mine);
+        assert.equal(await page.locator("#notice p").count(), 0);
+        await page.waitForFunction((address) => location.hash !== "" && location.href !== address, link(first));
+        // Changing it does, and then another one comes.
+        await follow(first);
+        await page.click(".cm-content");
+        await page.keyboard.press("ControlOrMeta+Home");
+        await page.keyboard.insertText("// changed\n");
+        await follow(second);
+        await page.click(".cm-content");
+        await page.keyboard.press("ControlOrMeta+Home");
+        await page.keyboard.insertText("// changed\n");
+        await page.waitForFunction(() => location.hash !== "");
+        await page.reload();
+        await ended(page);
+        assert.equal(await program(page), `// changed\n${second}`);
+        await page.click("text=Bring mine back");
+        assert.equal(await program(page), `// changed\n${first}`);
+        assert.match(await page.textContent("#notice"), /older program of yours/);
+        await page.click("text=Bring mine back");
+        assert.equal(await program(page), mine);
+        assert.equal(await page.locator("#notice p").count(), 0);
+      })),
+
+    it("keeps what was typed right before a reload", () =>
+      visit(lessonLink(GROVER), async (page) => {
+        await ended(page);
+        await type(page, main("    // one"));
+        await page.waitForFunction(() => location.hash.includes("&code="));
+        await type(page, main("    // two"));
+        // At once, not only when the new program is in the address.
+        await page.waitForURL(({ hash }) => hash === "#lesson=grover");
+        await page.reload();
+        await ended(page);
+        assert.equal(await program(page), main("    // two"));
+        assert.equal(await page.locator("#notice p").count(), 0);
+      })),
+
+    it("is not complete without the promises of the lesson", () =>
+      visit(lessonLink(ONE_QUBIT), async (page) => {
+        await ended(page);
+        const cheat = ONE_QUBIT.start.split("\n").filter((line) => !/^ +given/.test(line)).join("\n");
+        await type(page, cheat);
+        await page.keyboard.press("ControlOrMeta+Enter");
+        await waitFor(page, "Valid, with no promises to check");
+        assert.match(await page.textContent(".news"), /promise of this lesson is missing or changed/);
+        assert.equal(await complete(page), 0);
+      })),
+
+    it("says so if there is no such lesson", () =>
+      visit(`${server.page}#lesson=shor`, async (page) => {
+        await ended(page);
+        assert.match(await page.textContent("#notice"), /no such lesson/);
+        assert.equal(await current(page), "Scratchpad");
+        assert.equal(await verdict(page), "All 3 promises kept");
+      })),
+
+    it("works in a browser that stores nothing", () =>
+      visit("about:blank", async (page) => {
+        await page.addInitScript(() => {
+          Object.defineProperty(globalThis, "localStorage", {
+            get() {
+              throw new DOMException("denied", "SecurityError");
+            },
+          });
+        });
+        await page.goto(lessonLink(GROVER));
+        await ended(page);
+        await type(page, main("    // mine"));
+        await open(page, "Scratchpad");
+        await waitFor(page, "All 3 promises kept");
+        await open(page, "Grover");
+        assert.equal(await program(page), main("    // mine"));
+      }, { expected: [/about:blank/] })),
+
+    it("fits a small screen", () =>
+      visit(lessonLink(TELEPORTATION), async (page) => {
+        await ended(page);
+        const fits = async () => {
+          const [content, screen] = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
+          assert.equal(content, screen, "no sideways scrolling");
+          const box = await page.locator(".places [aria-current]").boundingBox();
+          assert.ok(box.x >= 0 && box.x + box.width <= 360, `the lesson is in view: ${JSON.stringify(box)}`);
+        };
+        await fits();
+        await page.click("text=Show solution");
+        await page.waitForFunction(() => document.querySelector("#solution").getBoundingClientRect().top < 400);
+        await fits();
+        await page.click("text=Put it in the editor");
+        await page.click(".next");
+        await waitFor(page, "4 of 4 promises broken");
+        assert.equal(await page.evaluate(() => scrollY), 0, "the next lesson starts at the top");
+        await fits();
+        await open(page, "Grover");
+        await fits();
+      }, { viewport: { width: 360, height: 740 } })),
+
+    it("can be used without a mouse", () =>
+      visit(server.page, async (page) => {
+        await ended(page);
+        const focused = () => page.evaluate(() => document.activeElement.textContent);
+        await page.getByRole("button", { name: "One qubit" }).focus();
+        await page.keyboard.press("Enter");
+        await waitFor(page, ONE_QUBIT.broken);
+        assert.equal(await focused(), "1One qubit");
+        await page.focus("#toggle-solution");
+        await page.keyboard.press("Enter");
+        assert.equal(await focused(), "Hide solution");
+        assert.equal(await page.getAttribute("#toggle-solution", "aria-expanded"), "true");
+        await page.focus("#tab-solution");
+        await page.keyboard.press("ArrowRight");
+        assert.equal(await focused(), "Result");
+        await page.keyboard.press("ArrowLeft");
+        assert.equal(await focused(), "Solution");
+        await page.focus("#solution .copy");
+        await page.keyboard.press("Enter");
+        await waitFor(page, "All 4 promises kept");
+        await page.focus(".next");
+        await page.keyboard.press("Enter");
+        assert.equal(await focused(), "2Entanglement");
       })),
   ];
   await Promise.all(tests);

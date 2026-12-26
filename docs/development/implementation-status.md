@@ -85,4 +85,5 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | Release workflow | Implemented | `.github/workflows/release.yaml` | — | uses archived `actions-rs/toolchain` |
 | WebAssembly build (`check_and_compile`, `simulate`) | Implemented | `wasm/` | `wasm/tests/api.rs`, `wasm/parity.mjs` | needs its own build step; not in CI yet |
 | Playground in the browser | Implemented | `playground/` | `playground/tests/` | not online and not in CI yet |
+| Five lessons in the playground | Implemented | `playground/src/lessons/` | `lessons.rs`, `playground/tests/` | the page tests are not in CI yet |
 | LSP, editor plugins, package manager | Planned | — | — | |

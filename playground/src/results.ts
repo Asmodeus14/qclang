@@ -326,11 +326,19 @@ function failure(end: End, checked: boolean, actions: Actions): HTMLElement | nu
   return null;
 }
 
-export function showResult(panel: HTMLElement, run: Run, stale: boolean, actions: Actions): void {
+/** `news` stands right below the verdict. */
+export function showResult(
+  panel: HTMLElement,
+  run: Run,
+  stale: boolean,
+  actions: Actions,
+  news: HTMLElement | null,
+): void {
   const { status, text } = verdict(run);
   const parts: (HTMLElement | null)[] = [
     h("p", { class: "verdict" }, status && icon(status), text),
     h("p", { class: "stale", ...(stale ? {} : { hidden: "" }) }, "The program has changed since this run."),
+    news,
     run.end && failure(run.end, run.check !== null, actions),
   ];
   if (run.check) {

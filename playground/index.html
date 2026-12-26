@@ -6,7 +6,7 @@
     <title>QCLang playground</title>
     <meta
       name="description"
-      content="Write QCLang, check its promises and see the exact quantum state, all in the browser."
+      content="Learn QCLang in five short lessons, or write your own programs. Promises are checked and quantum states computed exactly, all in the browser."
     />
     <!-- Links carry other people's code, so the page can only load and contact its own files. -->
     <meta
@@ -33,8 +33,10 @@
         <button type="button" id="run" class="run">Run</button>
       </div>
     </header>
+    <nav class="places" id="places" aria-label="Lessons"></nav>
     <main>
       <section class="code" aria-label="Program">
+        <div id="lesson" class="lesson" hidden></div>
         <div id="notice" class="notice" role="status"></div>
         <div id="editor"></div>
       </section>
@@ -42,9 +44,11 @@
         <div class="tabs" role="tablist" aria-label="Result">
           <button type="button" role="tab" id="tab-result" aria-controls="result" aria-selected="true">Result</button>
           <button type="button" role="tab" id="tab-qasm" aria-controls="qasm" aria-selected="false" tabindex="-1">OpenQASM 3</button>
+          <button type="button" role="tab" id="tab-solution" aria-controls="solution" aria-selected="false" tabindex="-1" hidden>Solution</button>
         </div>
         <div class="panel" role="tabpanel" id="result" aria-labelledby="tab-result" tabindex="0"></div>
         <div class="panel" role="tabpanel" id="qasm" aria-labelledby="tab-qasm" tabindex="0" hidden></div>
+        <div class="panel" role="tabpanel" id="solution" aria-labelledby="tab-solution" tabindex="0" hidden></div>
       </section>
     </main>
     <p id="heard" class="heard" role="status"></p>

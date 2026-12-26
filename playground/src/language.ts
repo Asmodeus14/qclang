@@ -2,7 +2,7 @@
 // stand out, everything else is plain. Gates and qubit states share the blue of the results.
 import { HighlightStyle, StreamLanguage, syntaxHighlighting } from "@codemirror/language";
 import type { StreamParser } from "@codemirror/language";
-import { Tag, tags } from "@lezer/highlight";
+import { Tag, highlightCode, tags } from "@lezer/highlight";
 
 /** Every word of `lexer.rs`. A test compares the two lists. */
 export const KEYWORDS = new Set(
@@ -68,13 +68,25 @@ const parser: StreamParser<State> = {
   tokenTable: { quantum },
 };
 
-export const qclang = [
-  StreamLanguage.define(parser),
-  syntaxHighlighting(
-    HighlightStyle.define([
-      { tag: tags.keyword, class: "keyword" },
-      { tag: tags.comment, class: "comment" },
-      { tag: quantum, class: "quantum" },
-    ]),
-  ),
-];
+const language = StreamLanguage.define(parser);
+const colours = HighlightStyle.define([
+  { tag: tags.keyword, class: "keyword" },
+  { tag: tags.comment, class: "comment" },
+  { tag: quantum, class: "quantum" },
+]);
+
+/** For the editor. */
+export const qclang = [language, syntaxHighlighting(colours)];
+
+/** The lines of a program, each as pieces of text with the class of their colour. */
+export function highlight(source: string): { text: string; colour: string }[][] {
+  const lines: { text: string; colour: string }[][] = [[]];
+  highlightCode(
+    source,
+    language.parser.parse(source),
+    colours,
+    (text, colour) => lines.at(-1)!.push({ text, colour }),
+    () => lines.push([]),
+  );
+  return lines;
+}

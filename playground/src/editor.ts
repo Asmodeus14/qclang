@@ -1,7 +1,7 @@
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { bracketMatching, indentOnInput, indentUnit } from "@codemirror/language";
 import { ChangeSet, EditorState, Prec, RangeSet, StateEffect, StateField } from "@codemirror/state";
-import type { Range } from "@codemirror/state";
+import type { Extension, Range } from "@codemirror/state";
 import {
   Decoration,
   EditorView,
@@ -111,51 +111,69 @@ export interface Events {
 
 export class Editor {
   readonly #view: EditorView;
+  readonly #extensions: Extension[];
+  /** The other programs, each with its own history for undo. */
+  readonly #others = new Map<string, EditorState>();
+  #place: string;
   /** What was typed since the run that the marks belong to, to find their places again. */
   #typed: ChangeSet;
   /** The same for the run that is going on. */
   #typing: ChangeSet;
 
-  constructor(parent: HTMLElement, source: string, events: Events) {
+  constructor(parent: HTMLElement, place: string, source: string, events: Events) {
     const run = () => {
       events.run();
       return true;
     };
-    const state = EditorState.create({
-      doc: source,
-      extensions: [
-        gutter({
-          class: "signs",
-          markers: (view) => view.state.field(marksField).signs,
-          initialSpacer: () => new Sign("kept", ""),
-        }),
-        lineNumbers(),
-        history(),
-        drawSelection(),
-        indentOnInput(),
-        indentUnit.of("    "),
-        bracketMatching(),
-        highlightActiveLine(),
-        qclang,
-        marksField,
-        Prec.highest(keymap.of([{ key: "Mod-Enter", run }])),
-        keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
-        EditorView.contentAttributes.of({
-          "aria-label": "QCLang program. Press Escape, then Tab, to leave the editor.",
-          spellcheck: "false",
-          autocapitalize: "off",
-          autocorrect: "off",
-        }),
-        EditorView.updateListener.of((update) => {
-          if (!update.docChanged) return;
-          this.#typed = this.#typed.compose(update.changes);
-          this.#typing = this.#typing.compose(update.changes);
-          events.change();
-        }),
-      ],
-    });
+    this.#extensions = [
+      gutter({
+        class: "signs",
+        markers: (view) => view.state.field(marksField).signs,
+        initialSpacer: () => new Sign("kept", ""),
+      }),
+      lineNumbers(),
+      history(),
+      drawSelection(),
+      indentOnInput(),
+      indentUnit.of("    "),
+      bracketMatching(),
+      highlightActiveLine(),
+      qclang,
+      marksField,
+      Prec.highest(keymap.of([{ key: "Mod-Enter", run }])),
+      keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
+      EditorView.contentAttributes.of({
+        "aria-label": "QCLang program. Press Escape, then Tab, to leave the editor.",
+        spellcheck: "false",
+        autocapitalize: "off",
+        autocorrect: "off",
+      }),
+      EditorView.updateListener.of((update) => {
+        if (!update.docChanged) return;
+        this.#typed = this.#typed.compose(update.changes);
+        this.#typing = this.#typing.compose(update.changes);
+        events.change();
+      }),
+    ];
+    this.#place = place;
+    const state = this.#new(source);
     this.#typed = this.#typing = ChangeSet.empty(state.doc.length);
     this.#view = new EditorView({ parent, state });
+  }
+
+  #new(source: string): EditorState {
+    return EditorState.create({ doc: source, extensions: this.#extensions });
+  }
+
+  /** Go to the program of another place. Undo never leads from one place to another. */
+  open(place: string, source: string): void {
+    this.#others.set(this.#place, this.#view.state);
+    const before = this.#others.get(place);
+    const state = before?.doc.toString() === source ? before : this.#new(source);
+    this.#place = place;
+    this.#typed = this.#typing = ChangeSet.empty(state.doc.length);
+    this.#view.setState(state);
+    this.#view.dispatch({ effects: EditorView.scrollIntoView(0) });
   }
 
   get source(): string {

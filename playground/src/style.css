@@ -27,7 +27,7 @@ body {
 
 body {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
   margin: 0;
   color: var(--ink);
   background: #fff;
@@ -147,6 +147,80 @@ button {
   opacity: 0.75;
 }
 
+/* The scratchpad and the lessons */
+
+.places {
+  position: relative;
+  display: flex;
+  overflow-x: auto;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--line);
+  scrollbar-width: none;
+}
+
+.places ol {
+  display: flex;
+  position: relative;
+  gap: 24px;
+  margin: 0 0 0 24px;
+  padding: 0 0 0 24px;
+  list-style: none;
+}
+
+.places ol::before {
+  content: "";
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: 0;
+  border-left: 1px solid var(--line);
+}
+
+.place-button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 0 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--soft);
+  white-space: nowrap;
+}
+
+.place-button:hover {
+  color: var(--ink);
+}
+
+.place-button[aria-current] {
+  color: var(--ink);
+  border-bottom-color: var(--ink);
+}
+
+.place-button:focus-visible {
+  outline-offset: -3px;
+}
+
+.lesson {
+  position: relative;
+  padding: 14px 20px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.lesson p {
+  max-width: 78ch;
+}
+
+.lesson .task {
+  margin-top: 6px;
+  font-weight: 650;
+}
+
+.lesson code {
+  white-space: nowrap;
+}
+
 /* Code to the left, result to the right */
 
 main {
@@ -187,7 +261,8 @@ main {
 .notice button,
 .place,
 .more,
-.again {
+.again,
+.next {
   padding: 0;
   border: 0;
   background: none;
@@ -199,7 +274,8 @@ main {
 .notice button:hover,
 .place:hover,
 .more:hover,
-.again:hover {
+.again:hover,
+.next:hover {
   text-decoration-color: currentColor;
 }
 
@@ -435,6 +511,10 @@ mark {
   margin: 30px 0 2px;
   font-size: 16px;
   font-weight: 650;
+}
+
+.news {
+  margin-top: 6px;
 }
 
 .failure {
@@ -699,6 +779,27 @@ dd {
   line-height: 1.65;
 }
 
+.line {
+  display: block;
+  position: relative;
+  padding-left: 2ch;
+}
+
+.line.new {
+  background: #dfe8f8;
+}
+
+/* Not only a colour */
+.line.new::before {
+  content: "+";
+  position: absolute;
+  left: 0.4ch;
+}
+
+#solution .qasm {
+  margin-top: 12px;
+}
+
 .copy {
   float: right;
   min-width: 72px;
@@ -744,6 +845,12 @@ dd {
 
   .run kbd {
     display: none;
+  }
+
+  .places,
+  .lesson {
+    padding-right: 14px;
+    padding-left: 14px;
   }
 
   main {

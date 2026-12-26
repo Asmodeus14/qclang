@@ -19,6 +19,7 @@ cargo test
 | `expect.rs` | promises: every form, broken functions, exact phase, sizes that are too large, malformed promises, the status of each promise | 37 |
 | `optimizer.rs` | pass behaviour + randomized statevector equivalence (2 × 200 circuits) | 13 |
 | `stage2.rs` | the [Stage 2 pass mark](#stage-2-tests): textbook programs, and broken versions of them | 3 |
+| `lessons.rs` | the [lessons](../../playground/README.md#lessons) of the playground: starts, steps on the way, and solutions | 5 |
 | `golden.rs` | `examples/*.qc`, `tests/golden/*.qc` and `tests/stage2/*.qc` vs. checked-in `.qasm`; structural QASM checks | 4 |
 | `ui.rs` | `tests/ui/fail/*.qc` and `examples/invalid/*.qc` must fail with the expected error | 2 (27 programs) |
 | `cli.rs` | the real `qclang` binary: exit codes, formats, most commands, promises, colours, `--quiet`; every invalid program shows its place, line, caret and hint | 34 |
@@ -106,7 +107,7 @@ node wasm/parity.mjs
 
 ## Playground tests
 
-They open the built page of [`playground/`](../../playground/README.md) in the installed Chrome. One of them compares what the page shows with what the compiler returns, for every `.qc` file in the repository:
+They open the built page of [`playground/`](../../playground/README.md) in the installed Chrome. One of them compares what the page shows with what the compiler returns, for every `.qc` file in the repository. Others go through the five lessons: every start breaks its promises as intended, and every solution keeps them. `compiler/tests/lessons.rs` checks the same natively, so `cargo test` includes it.
 
 ```bash
 cd playground
@@ -115,7 +116,7 @@ npm run wasm && npm run build
 npm test
 ```
 
-Last recorded run (2026-12-26): 30 tests passed in Chrome, Edge, Firefox 162 and WebKit 27.2 on Windows.
+Last recorded run (2026-12-26): 52 tests passed in Chrome, Edge, Firefox 162 and WebKit 27.2 on Windows.
 
 ## Independent QASM validation
 

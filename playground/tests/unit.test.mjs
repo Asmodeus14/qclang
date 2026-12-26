@@ -1,6 +1,6 @@
-// The parts that need no page: numbers, links and the words of the language.
+// The parts that need no page: numbers, links, lessons and the words of the language.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { runnerImport } from "vite";
@@ -9,7 +9,9 @@ const load = async (name) => {
   const file = fileURLToPath(new URL(`../src/${name}`, import.meta.url));
   return (await runnerImport(file, { configFile: false, logLevel: "error" })).module;
 };
-const [numbers, link, language] = await Promise.all(["numbers.ts", "link.ts", "language.ts"].map(load));
+const [numbers, link, language, lessons] = await Promise.all(
+  ["numbers.ts", "link.ts", "language.ts", "lessons.ts"].map(load),
+);
 
 test("percentages are exact or say that they are not", () => {
   const { percent } = numbers;
@@ -84,15 +86,21 @@ test("phases go from 0 up to 360 degrees", () => {
   for (const [re, im, degrees] of cases) assert.equal(phase(re, im) % 360, degrees % 360, `${re} ${im}`);
 });
 
-test("a link holds the program and nothing else is accepted", async () => {
-  const { fromHash, toHash, MAX_SOURCE } = link;
+test("a link holds the lesson and the program, and nothing else is accepted", async () => {
+  const { fromHash, MAX_SOURCE } = link;
+  const toHash = (source) => link.toHash({ lesson: null, source });
   for (const source of ["", "a", "fn main() -> int {\n\treturn 0;\n}\n", "// Grüße, 量子, 🐈 |01>\n".repeat(300)]) {
     const hash = await toHash(source);
     assert.match(hash, /^#code=[\w-]*$/);
-    assert.equal(await fromHash(hash), source);
+    assert.deepEqual(await fromHash(hash), { lesson: null, source });
+    const both = await link.toHash({ lesson: "one-qubit", source });
+    assert.equal(both, hash.replace("#", "#lesson=one-qubit&"));
+    assert.deepEqual(await fromHash(both), { lesson: "one-qubit", source });
   }
-  assert.equal(await fromHash(""), null);
-  assert.equal(await fromHash("#result"), null);
+  assert.equal(await toHash(null), "");
+  assert.equal(await link.toHash({ lesson: "grover", source: null }), "#lesson=grover");
+  assert.deepEqual(await fromHash("#lesson=grover"), { lesson: "grover", source: null });
+  for (const none of ["", "#result"]) assert.deepEqual(await fromHash(none), { lesson: null, source: null });
   const good = await toHash("fn main() -> int { return 0; }");
   for (const bad of ["#code=", "#code=%%%", "#code=AAAA", good.slice(0, -6), await toHash("x".repeat(MAX_SOURCE + 1))]) {
     await assert.rejects(fromHash(bad), undefined, bad.slice(0, 40));
@@ -108,4 +116,57 @@ test("the highlighter knows the words of the compiler", () => {
   assert.deepEqual([...language.KEYWORDS].sort(), words.sort());
   const gates = lexer.match(/fn is_gate_name[^}]*?matches!\(([^}]*)\)/s)[1].matchAll(/"([a-z]+)"/g);
   assert.deepEqual([...language.GATES].sort(), [...gates].map((match) => match[1]).sort());
+});
+
+test("there are five lessons in order, each with its own programs", () => {
+  const { LESSONS, promisesOf } = lessons;
+  const titles = ["One qubit", "Entanglement", "Teleportation", "Deutsch-Jozsa", "Grover"];
+  assert.deepEqual(LESSONS.map(({ title }) => title), titles);
+  const folder = new URL("../src/lessons/", import.meta.url);
+  assert.deepEqual(LESSONS.map(({ id }) => id).sort(), readdirSync(folder).sort());
+  for (const lesson of LESSONS) {
+    for (const file of ["start", "solution"]) {
+      const text = readFileSync(new URL(`${lesson.id}/${file}.qc`, folder), "utf8").replaceAll("\r\n", "\n");
+      assert.equal(lesson[file], text, `${lesson.id}/${file}.qc`);
+    }
+    assert.ok(promisesOf(lesson.start).length >= 3, lesson.id);
+    assert.equal(`${lesson.text}${lesson.task}`.split("`").length % 2, 1, `${lesson.id}: a backtick is missing`);
+  }
+});
+
+test("a lesson is complete only with all of its promises", () => {
+  const { LESSONS, promisesOf, solves } = lessons;
+  const lesson = LESSONS[0];
+  const texts = promisesOf(lesson.start);
+  assert.equal(texts.length, 4);
+  const check = (texts, status = "kept", ok = true) => ({ ok, promises: texts.map((text) => ({ text, status })) });
+  assert.equal(solves(lesson, check(texts)), true);
+  assert.equal(solves(lesson, check(texts.toReversed())), true, "in any order");
+  assert.equal(solves(lesson, check(["given 0 expect 0: 100%", ...texts])), true, "more promises");
+  assert.equal(solves(lesson, check(texts.map((text) => text.replace(" expect", "\n        expect")))), true, "other spaces");
+  assert.equal(solves(lesson, check([])), false);
+  assert.equal(solves(lesson, check(texts.slice(1))), false);
+  assert.equal(solves(lesson, check([...texts.slice(1), texts[1]])), false, "one promise twice");
+  assert.equal(solves(lesson, check(texts, "kept", false)), false, "another error");
+  for (const status of ["broken", "skipped", "invalid", "unchecked"]) {
+    assert.equal(solves(lesson, check(texts, status)), false, status);
+  }
+});
+
+test("a solution shows which lines are new", () => {
+  const { LESSONS, newLines } = lessons;
+  const marked = (before, after) => after.split("\n").filter((_, i) => newLines(before, after)[i]).join("|");
+  assert.equal(marked("a\nb\nc", "a\nx\nb\nc\ny"), "x|y");
+  assert.equal(marked("a\nb", "a\nb"), "");
+  assert.equal(marked("", "a"), "a");
+  assert.equal(marked("a\na", "a\na\na"), "a");
+  const expected = [
+    "X(q);|H(q);|Z(q);",
+    "CNOT(a, b);|H(a);|CNOT(a, b);|X(b);",
+    "if (m2 == 1) {|X(bob);|}|if (m1 == 1) {|Z(bob);|}",
+    "H(out);|H(asked.0);|H(asked.1);",
+    "H(b);|H(b);|X(a);|X(b);|X(m.0);|X(m.1);",
+  ];
+  const added = LESSONS.map(({ start, solution }) => marked(start, solution).replace(/ {2,}/g, ""));
+  assert.deepEqual(added, expected);
 });
