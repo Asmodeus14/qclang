@@ -5,7 +5,7 @@ All notable changes to the **QCLang** project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.3.0] - Unreleased
+## [0.3.0] - 2026-12-26
 
 The compiler now either produces a correct circuit or stops with an error that names the problem. It also checks what your functions promise, runs in the browser, and has a Python package.
 
