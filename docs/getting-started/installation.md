@@ -1,8 +1,10 @@
 # Installation
 
+To try QCLang without installing anything, use the [playground](https://asmodeus14.github.io/qclang/).
+
 ## From source (recommended)
 
-Requirements: a recent stable Rust toolchain (`rustup`, `cargo`). QCLang 0.2.2 is developed and tested with Rust 1.99.
+You need a recent stable [Rust](https://rustup.rs/) toolchain (`rustup`, `cargo`). CI tests the newest stable version. On Linux, install the [build dependencies](#linux-build-dependencies) first.
 
 ```bash
 git clone https://github.com/Asmodeus14/qclang.git
@@ -31,22 +33,22 @@ sudo apt-get install -y pkg-config libssl-dev
 
 ## Prebuilt binaries
 
+> **Do not use v0.2.1**, the latest release. It writes OpenQASM 2.0, does not know promises and accepts
+> programs that the current compiler rejects. Build from source until the next release.
+
 Tagged releases on [GitHub Releases](https://github.com/Asmodeus14/qclang/releases) include
 `qclang-linux-x86_64.tar.gz` and `qclang-windows-x86_64.zip`, built by
 `.github/workflows/release.yaml`. Extract the archive and put the `qclang` binary on your `PATH`.
 
-> Releases are built from tags. A release older than the current source does not include the
-> fixes described in [FINAL_REPORT.md](../development/FINAL_REPORT.md).
-
 ## Updating
 
 ```bash
-qclang update            # interactive: choose a release
-qclang update --latest   # newest release
-qclang update --tag v0.2.1
+qclang update              # choose a release from a list
+qclang update --latest     # the newest release
+qclang update --tag <TAG>  # this release, even if it is older
 ```
 
-`update` downloads a release binary from GitHub and replaces the running executable. It needs network access and write permission to the install location.
+`update` downloads a release binary from GitHub and replaces the running executable. It needs network access and write permission to the install location. If your version is newer than every release, as after a build from source, `--latest` changes nothing.
 
 ## Optional: Qiskit for validating output
 

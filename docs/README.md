@@ -1,10 +1,11 @@
 # QCLang documentation
 
-Everything here describes **QCLang 0.2.2** as it is implemented in this repository.
+Everything here describes the `master` branch (version 0.2.2, not released yet). The latest release, v0.2.1, is older and works differently.
 Where a feature is parsed but not compiled, or is only planned, the page says so.
 
 ## Getting started
-- [Installation](getting-started/installation.md): build from source or use a release binary
+- [Playground](https://asmodeus14.github.io/qclang/): write and run programs in the browser, with five lessons
+- [Installation](getting-started/installation.md): build the command line program from source
 - [Quickstart](getting-started/quickstart.md): compile and inspect your first program in two minutes
 - [Your first quantum program](getting-started/first-quantum-program.md): a guided walk through a Bell-pair program and its errors
 
@@ -25,20 +26,27 @@ Where a feature is parsed but not compiled, or is only planned, the page says so
 
 ## Runtime
 - [Runtime architecture](runtime/runtime-architecture.md): execution providers (built-in simulator, Qiskit, IBM devices)
-- [Running on IBM Quantum hardware](runtime/ibm-quantum.md): setup, usage, costs, troubleshooting
+- [Execution on IBM Quantum](runtime/ibm-quantum.md): local models of IBM devices, and the untested path to real hardware
 - [Execution model](runtime/execution-model.md): what a compiled program means, and how to run it elsewhere
 
 ## CLI
 - [Commands](cli/commands.md): every `qclang` subcommand and flag
 - [Configuration](cli/configuration.md): environment, colour, exit codes
 
+## Browser
+- [The page and its lessons](../playground/README.md): how the playground works, and how to change it
+- [WebAssembly build](../wasm/README.md): the compiler and the exact simulator for JavaScript
+
+## Bug contest
+- [Results](../benchmarks/stage3/RESULTS.md): 20 real quantum bugs in QCLang, Guppy and Q#. QCLang caught 19, the others all 20
+- [Rules](../benchmarks/stage3/README.md): how the bugs were chosen, and one command that repeats everything
+
 ## Development
-- [Initial audit](development/INITIAL_AUDIT.md): the state of the repository before stabilization
-- [Final report](development/FINAL_REPORT.md): what the stabilization pass changed and verified
 - [Implementation status](development/implementation-status.md): a feature-by-feature table
 - [Testing](development/testing.md): test suites, golden files, QASM validation
 - [Contributing](development/contributing.md): workflow and conventions
 - [Roadmap](development/ROADMAP.md) and [next steps](development/NEXT_STEPS.md)
+- History, not updated: the [audit](development/INITIAL_AUDIT.md) and the [report](development/FINAL_REPORT.md) of November 2026
 
 ## Research notes
 - [Design decisions](research/design-decisions.md)

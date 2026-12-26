@@ -11,7 +11,7 @@ Global options, accepted by every command:
 | `--color <WHEN>` | `auto` (default), `always` or `never` |
 | `-h`, `--help` / `-V`, `--version` | Help / version |
 
-Exit status: `0` on success, `1` if any input or operation fails, `2` for wrong usage. See [Configuration](configuration.md).
+Exit status: `0` on success, `1` if any input or operation fails, `2` for wrong usage, `101` if the compiler crashes. See [Configuration](configuration.md).
 
 ---
 
@@ -59,7 +59,7 @@ Runs the whole compiler without writing files. It reports the same errors and wa
     Finished 1 file in 0.02s, 3 promises kept
 ```
 
- `--ast` also prints the AST of every file that parses.
+`--ast` also prints the AST of every file that parses.
 
 ![check with errors](../assets/cli-semantic-error.svg)
 
@@ -77,8 +77,8 @@ Compiles one file (optimizations **on** unless `--no-opt`), writes `<INPUT>.qasm
 
 | Option | Description |
 |---|---|
-| `--provider <P>` | `local` (built-in simulator), `qiskit-sim` (Qiskit ideal), `ibm-fake` (noisy model of an IBM device), `ibm` (**real IBM Quantum hardware**). See [Runtime architecture](../runtime/runtime-architecture.md) |
-| `--backend <NAME>` | Device, e.g. `ibm_brisbane` or `FakeSherbrooke`. Default: least busy device (`ibm`), `FakeBrisbane` (`ibm-fake`) |
+| `--provider <P>` | `local` (built-in simulator), `qiskit-sim` (Qiskit ideal), `ibm-fake` (noisy model of an IBM device), `ibm` (IBM Quantum hardware, never tried on the live service). See [Runtime architecture](../runtime/runtime-architecture.md) |
+| `--backend <BACKEND_NAME>` | Device, as listed by [`qclang backends`](#backends). Default: least busy device (`ibm`), `FakeBrisbane` (`ibm-fake`) |
 | `--shots <N>` | Number of shots (default 1024) |
 | `--optimization-level <0-3>` | Qiskit transpiler level for device providers (default 1) |
 | `--no-wait` | Submit and return with the job id (`ibm`); fetch the result later with `qclang job` |
@@ -86,7 +86,7 @@ Compiles one file (optimizations **on** unless `--no-opt`), writes `<INPUT>.qasm
 | `--simulate` | Print a one-shot measurement log from the built-in simulator |
 | `--no-opt` | Disable QCLang's optimizer |
 
-Results are saved to `<INPUT>.counts.json`. Bit strings are `c[n-1] … c[0]` (classical bit 0 is rightmost). Hardware setup: [Running on IBM Quantum hardware](../runtime/ibm-quantum.md).
+Results are saved to `<INPUT>.counts.json`. Bit strings are `c[n-1] … c[0]` (classical bit 0 is rightmost). Setup for the Qiskit providers: [Execution on IBM Quantum](../runtime/ibm-quantum.md).
 
 ## `job`
 
@@ -152,5 +152,12 @@ Reads one complete program per line (e.g. `fn main() -> int { qubit q = |0>; H(q
 ```bash
 qclang update [--latest | --tag <TAG>] [--force]
 ```
+
+| Option | Description |
+|---|---|
+| none | Shows all releases and asks which one to install |
+| `--latest` | Installs the release with the highest version, unless the current version is newer |
+| `-t, --tag <TAG>` | Installs this release, even if it is older |
+| `-f, --force` | Installs the release again if it is the current version. `--latest` still never goes back to an older one |
 
 Downloads a release binary from GitHub Releases and replaces the current executable. It needs network access. On Linux, installing to a system directory may need `sudo`; on Windows, an elevated terminal.

@@ -1,62 +1,68 @@
-<img width="849" height="383" alt="QCLang banner" src="https://github.com/user-attachments/assets/fdf3d4da-0f6c-4186-9a69-a7a67f8a8ad0" />
-
 # QCLang
 
-**A small, statically typed quantum programming language whose compiler enforces the no-cloning theorem at compile time and emits OpenQASM 3.**
+**A quantum programming language that checks what your code promises.** Write next to a function what it should do. The compiler simulates it exactly on every build, and stops if it does something else.
 
-![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)
-![Version](https://img.shields.io/badge/version-0.2.2-green.svg)
-![Target](https://img.shields.io/badge/target-OpenQASM%203-6b4fd8.svg)
+**[Try it in your browser](https://asmodeus14.github.io/qclang/)**, with five short lessons and nothing to install.
 
-QCLang combines Rust-flavoured syntax with an **affine type discipline for qubits**: a qubit can be moved but never copied, and a measured qubit is consumed. The compiler checks this before any circuit is produced. Classical code such as loops, conditionals and arithmetic runs *at compile time*, and the result is a flat, verified quantum circuit.
+[![CI](https://github.com/Asmodeus14/qclang/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Asmodeus14/qclang/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/Asmodeus14/qclang?label=latest%20release)](https://github.com/Asmodeus14/qclang/releases)
+![Output: OpenQASM 3](https://img.shields.io/badge/output-OpenQASM%203-6b4fd8.svg)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+
+This function should make a Bell pair, but the two qubits of its `CNOT` are swapped:
 
 ```rust
-fn main() -> int {
-    qubit q = |0>;
-    let r: cbit = measure(q);
-    X(q);                     // error: Qubit 'q' used after measurement (measured at line 3)
-    return 0;
+fn bell(q: qreg[2]) -> qreg[2]
+    given 00 expect |00> + |11>
+{
+    H(q[0]);
+    CNOT(q[1], q[0]);
+    return q;
 }
+
+fn main() -> int { return 0; }
 ```
 
-## Why it is interesting
+`qclang check bell.qc` finds it before anything runs:
 
-* **Quantum safety in the type system.** Cloning a qubit, using it after measurement, measuring it twice, or passing the same qubit twice to one gate are all compile-time errors. Branches and loops are taken into account. See [Affine ownership](docs/language/affine-ownership.md).
-* **Two-layer checking.** An AST-level ownership checker gives source-located errors. An IR verifier then re-checks linearity *exactly* on the unrolled circuit, which catches cases such as `measure(q[i])` in two loops.
-* **Honest compilation.** Anything the compiler cannot lower faithfully yet (`qif`, loops that repeat gates until a measurement gives some result) is rejected with an error that names the construct. Nothing is silently dropped.
-* **Promises that are checked.** `given 00 expect 00: 50%, 11: 50%` states what a function does. Every build simulates it exactly and fails if it does something else. `given any` covers all inputs in one check. See [Promises](docs/language/promises.md).
-* **Verified optimizations.** `-O` performs inverse-gate cancellation and dead-qubit elimination. Both passes are tested for equivalence with an independent statevector simulator on randomized circuits.
-* **Runs on real quantum hardware.** `qclang run prog.qc --provider ibm` transpiles the circuit for an IBM Quantum device, submits it and prints the measured counts. `--provider ibm-fake` previews the same run on a noisy local model of the device.
+```text
+error[promise]: 'bell' does not do what it promises
+ --> bell.qc:2:5
+  |
+2 |     given 00 expect |00> + |11>
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = given:    00
+  = expected: |00> + |11>
+  = actual:   |00> + |10>
+  = hint:     look for a missing, extra or swapped gate in the function, or correct the promise
+```
 
-## Current status (v0.2.2)
+**How good is it?** We ran [20 real quantum bugs through three languages](benchmarks/stage3/RESULTS.md), and chose all 20 before testing any. QCLang caught 19, Guppy and Q# caught all 20. QCLang found its 19 at compile time and needed 38 lines of tests, against 103 and 136. The bug it missed is an error today, but the score stays 19.
 
-| Area | Status |
-|---|---|
-| Lexer, parser, type checker | Implemented |
-| Affine ownership checking | Implemented (AST + IR level) |
-| Compile-time evaluation, loop unrolling, constant `if` | Implemented |
-| `if`/`else` on a measurement result | Implemented as a real OpenQASM 3 `if`; tests one bit at a time |
-| User function calls | Implemented by inlining; recursion is an error |
-| Promises (`given ... expect ...`) | Implemented: percentages, exact states, `same as` another function; up to 20 qubits |
-| OpenQASM 3 backend: `h x y z s t rx ry rz cx swap` | Implemented; output validated with Qiskit through `qiskit-qasm3-import` |
-| Optimizer (`-O`) | Implemented: 2 passes |
-| Execution: built-in simulator, Qiskit simulator, noisy IBM device models | Implemented (`qclang run --provider local\|qiskit-sim\|ibm-fake`) |
-| Execution on real IBM Quantum hardware | Implemented (`--provider ibm`; needs Python, Qiskit and an IBM Quantum account) |
-| `qif`, loops controlled by a measurement | Rejected with an error (planned) |
-| QIR-Alliance QIR, non-IBM hardware | Not implemented |
-| WebAssembly build of the compiler and exact simulator | Implemented in [`wasm/`](wasm/README.md) |
-| Playground in the browser, with five lessons | Implemented in [`playground/`](playground/README.md), published at [asmodeus14.github.io/qclang](https://asmodeus14.github.io/qclang/) |
-| `runtime/` crate | Placeholder (execution lives in `compiler/src/execution/`) |
+## What it checks
 
-The full table is in [docs/development/implementation-status.md](docs/development/implementation-status.md).
+* **Promises.** `given 00 expect 00: 50%, 11: 50%` states percentages, `|00> + |11>` an exact state, and `same as` another function. `given any` covers every input in one check. This works up to 20 qubits; anything larger gets a warning. See [Promises](docs/language/promises.md).
+* **Qubit safety.** A qubit can be moved but never copied, and measuring it uses it up. Copying a qubit, using it after its measurement, measuring it twice and passing it twice to one gate are all errors, also across branches and loops. See [Affine ownership](docs/language/affine-ownership.md).
+* **Nothing is dropped silently.** What the compiler cannot translate faithfully, such as `qif` or a loop that a measurement controls, is an error that names the construct.
+* **Optimizations are tested.** `-O` cancels gates and removes qubits without effect. Both passes are compared with an independent simulator on random circuits.
 
-## Architecture
+## Installation
 
-<p align="center"><img src="docs/assets/compiler-pipeline.svg" alt="QCLang compilation pipeline" width="640"></p>
+The [playground](https://asmodeus14.github.io/qclang/) needs no installation. For the command line, build QCLang from source with a recent stable [Rust](https://rustup.rs/):
 
-"QIR" in the source tree (`compiler/src/qir/`) is QCLang's **own internal IR**. It is *not* the QIR Alliance / LLVM Quantum Intermediate Representation. See [Compiler architecture](docs/compiler/architecture.md).
+```bash
+sudo apt-get install -y pkg-config libssl-dev     # only on Linux (Debian, Ubuntu)
+git clone https://github.com/Asmodeus14/qclang.git
+cd qclang
+cargo install --path compiler      # installs the `qclang` binary
+```
 
-## Example: a Bell pair
+> **Do not use the download on GitHub Releases yet.** The latest release, v0.2.1, is much older than this page: it writes OpenQASM 2.0 and does not know promises. The next release will replace it.
+
+See [Installation](docs/getting-started/installation.md) for details.
+
+## A first program
 
 [`examples/bell.qc`](examples/bell.qc):
 
@@ -75,28 +81,14 @@ fn main() -> int {
 }
 ```
 
-## Installation
-
-From source (requires a recent stable Rust toolchain):
-
 ```bash
-git clone https://github.com/Asmodeus14/qclang.git
-cd qclang
-cargo install --path compiler      # installs the `qclang` binary
-```
-
-Prebuilt Linux and Windows binaries for tagged versions are on [GitHub Releases](https://github.com/Asmodeus14/qclang/releases). See [Installation](docs/getting-started/installation.md).
-
-## Compiling
-
-```bash
+qclang check   examples/bell.qc            # finds errors, writes no files
 qclang compile examples/bell.qc --show     # writes examples/bell.qasm
 qclang compile examples/bell.qc -O         # with optimizations
 qclang compile examples/bell.qc -f json    # statistics + QASM as JSON
-qclang check   examples/invalid/*.qc       # same errors as compile, writes no files
 ```
 
-Generated OpenQASM (this is the exact content of [`examples/bell.qasm`](examples/bell.qasm)):
+The OpenQASM 3 code (this is the exact content of [`examples/bell.qasm`](examples/bell.qasm)):
 
 ```qasm
 // Generated by QCLang (OpenQASM 3 backend)
@@ -114,51 +106,70 @@ c[1] = measure q[1];
 
 <p align="center"><img src="docs/assets/bell-circuit.svg" alt="Bell circuit drawn from the compiled QASM" width="420"></p>
 
+Mistakes with qubits are shown with both places in the source:
+
 <p align="center"><img src="docs/assets/cli-affine-error.svg" alt="Real qclang output for two affine-ownership errors" width="720"></p>
 
-## Running it
+## Running a program
 
 ```bash
 qclang run examples/bell.qc --provider local --shots 1000      # built-in simulator
-qclang run examples/bell.qc --provider ibm-fake                # noisy model of an IBM device (local)
-qclang run examples/bell.qc --provider ibm                     # real IBM Quantum hardware
+qclang run examples/bell.qc --provider qiskit-sim              # Qiskit's ideal simulator
+qclang run examples/bell.qc --provider ibm-fake                # Qiskit's noisy model of an IBM device
 ```
 
-The hardware providers go through Qiskit (Python), which transpiles the circuit to the device's native gates. See [Running on IBM Quantum hardware](docs/runtime/ibm-quantum.md) for setup (`pip install qiskit qiskit-qasm3-import qiskit-ibm-runtime` and an IBM Quantum account).
+The last two need Python and Qiskit. There is also `--provider ibm`, which sends the circuit to IBM Quantum through Qiskit Runtime. **It has never been tried on IBM's live service**, so treat it as experimental. Other tools that read OpenQASM 3 can run the `.qasm` files directly. See [Execution on IBM Quantum](docs/runtime/ibm-quantum.md) for the setup.
+
+## Status
+
+This table describes the `master` branch (version 0.2.2, not released yet).
+
+| Area | Status |
+|---|---|
+| Lexer, parser, type checker | Implemented |
+| Affine ownership checking | Implemented, on the source and again on the unrolled circuit |
+| Promises (`given ... expect ...`) | Implemented: percentages, exact states, `same as` another function; up to 20 qubits |
+| Classical code | Runs at compile time: arithmetic, loops, constant `if` |
+| `if`/`else` on a measurement result | Implemented as a real OpenQASM 3 `if`; tests one bit at a time |
+| Functions | Implemented by inlining; recursion is an error |
+| Gates | `H X Y Z S T RX RY RZ CNOT SWAP`. No Toffoli and no controlled rotations yet; you can build them from these |
+| OpenQASM 3 output | Implemented; checked with Qiskit through `qiskit-qasm3-import` |
+| Simulators and noisy IBM device models | Implemented (`qclang run --provider local\|qiskit-sim\|ibm-fake`) |
+| IBM Quantum hardware (`--provider ibm`) | Experimental: never tried on the live service |
+| [WebAssembly build](wasm/README.md) and [playground](playground/README.md) | Implemented, [online](https://asmodeus14.github.io/qclang/) |
+| `qif`, loops controlled by a measurement | Rejected with an error |
+| QIR-Alliance QIR, hardware of other vendors | Not implemented |
+
+The full table is in [docs/development/implementation-status.md](docs/development/implementation-status.md).
+
+## How it works
+
+<p align="center"><img src="docs/assets/compiler-pipeline.svg" alt="QCLang compilation pipeline" width="640"></p>
+
+"QIR" in the source tree (`compiler/src/qir/`) is QCLang's **own internal IR**. It is *not* the QIR Alliance / LLVM Quantum Intermediate Representation. See [Compiler architecture](docs/compiler/architecture.md).
 
 ## Documentation
 
 | | |
 |---|---|
 | [Getting started](docs/getting-started/quickstart.md) | Install, compile, first program |
-| [Language](docs/language/syntax.md) | Syntax, types, affine ownership, control flow, gates |
+| [Language](docs/language/syntax.md) | Syntax, types, promises, affine ownership, control flow, gates |
 | [Compiler](docs/compiler/architecture.md) | Pipeline, IR, optimizations, code generation |
 | [CLI](docs/cli/commands.md) | Every `qclang` command and flag |
-| [IBM Quantum](docs/runtime/ibm-quantum.md) | Running programs on real quantum hardware |
-| [Development](docs/development/testing.md) | Testing, contributing, audit, status, roadmap |
+| [Bug contest](benchmarks/stage3/README.md) | How the 20 bugs were chosen, and how to repeat the test |
+| [Development](docs/development/testing.md) | Testing, contributing, status, roadmap |
 | [Documentation index](docs/README.md) | Everything else |
 
 ## Roadmap
 
-The next batch of work is defined in [NEXT_STEPS.md](docs/development/NEXT_STEPS.md):
-
-1. ~~Source spans in the IR~~ (done).
-2. Named registers in the output.
-3. ~~Function inlining with ownership transfer~~ (done).
-4. ~~Classical feed-forward (`if (c == 1)`)~~ (done).
-5. More gates and constants.
-6. An IR text format with golden tests.
-7. A commutation-aware optimizer.
-8. ~~An OpenQASM 3 emitter~~ (done; it replaced the OpenQASM 2.0 one).
-
-The longer-term research plan is in [ROADMAP.md](docs/development/ROADMAP.md).
+The compiler, the promises, the bug contest and the playground are done. Now QCLang gets ready for its first proper release: `pip install qclang`, starter issues and a new download. After that come more gates, named registers in the output and a stronger optimizer. See the [roadmap](docs/development/ROADMAP.md).
 
 ## Contributing
 
-Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and the [testing guide](docs/development/testing.md). Before opening a PR, run:
+Contributions are welcome, and so are bug reports and feedback on the lessons. [CONTRIBUTING.md](CONTRIBUTING.md) explains the setup and every test. For the compiler, run this before you open a pull request:
 
 ```bash
-cd compiler && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+cd compiler && cargo fmt --check && cargo clippy --all-targets --all-features -- -D warnings && cargo test
 ```
 
 ## License

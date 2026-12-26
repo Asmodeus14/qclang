@@ -1,6 +1,18 @@
 # QCLang roadmap
 
-This roadmap starts from the state described in [FINAL_REPORT.md](FINAL_REPORT.md) and [implementation-status.md](implementation-status.md). It is organised by time horizon. Each task has an ID, objective, technical explanation, dependencies, affected areas, acceptance criteria, complexity (S/M/L/XL) and testing requirements. The first concrete batch is [NEXT_STEPS.md](NEXT_STEPS.md).
+## Stages
+
+The project moves in stages, and each one has to pass its tests before the next begins.
+
+| Stage | Goal | State |
+|---|---|---|
+| 1. Correct | Right results or a clear error: [16 feature tests against Qiskit, 6 unsafe programs](../../tests/stage1/README.md) | Done |
+| 2. Promises | `given ... expect ...` stops [every broken textbook program](../../tests/stage2/README.md) | Done |
+| 3. Bug contest | [20 real bugs in QCLang, Guppy and Q#](../../benchmarks/stage3/RESULTS.md) | Done. QCLang caught 19, the others 20, so its pass mark was not reached |
+| 4. Playground | The compiler, the simulator and five lessons [in the browser](https://asmodeus14.github.io/qclang/) | Done |
+| 5. Release | `pip install qclang`, documentation, starter issues and a new release | In progress |
+
+The rest of this page is the plan for the compiler. [implementation-status.md](implementation-status.md) describes where it stands. The plan is organised by time horizon. Each task has an ID, objective, technical explanation, dependencies, affected areas, acceptance criteria, complexity (S/M/L/XL) and testing requirements. The first concrete batch is [NEXT_STEPS.md](NEXT_STEPS.md).
 
 ## Guiding decisions
 
@@ -13,7 +25,7 @@ This roadmap starts from the state described in [FINAL_REPORT.md](FINAL_REPORT.m
 
 | Project | Relevance |
 |---|---|
-| [OpenQASM 3](https://openqasm.com/) (3.1 released) | current and only target; `stdgates.inc` gate set. Not used yet: `if`/`while` on measurement results, classical types, subroutines, `switch` |
+| [OpenQASM 3](https://openqasm.com/) (3.1 released) | current and only target; `stdgates.inc` gate set. `if` on a measured bit is used. Not used yet: `while` on measurement results, classical types, subroutines, `switch` |
 | [QIR Alliance spec](https://github.com/qir-alliance/qir-spec) (Base and Adaptive profiles, v1.0) | LLVM-based IR accepted by several hardware providers; Adaptive profile allows mid-circuit classical control |
 | [Qiskit](https://github.com/Qiskit/qiskit) | `qasm3` import (`qiskit-qasm3-import`) used for validation and execution; transpiler as a reference for routing/basis translation |
 | [Cirq](https://github.com/quantumlib/Cirq) | Moment-based circuit model; QASM import |
@@ -23,14 +35,16 @@ This roadmap starts from the state described in [FINAL_REPORT.md](FINAL_REPORT.m
 
 ## Immediate priorities (stabilisation follow-ups)
 
-### IM-1 Source spans through lowering
+### IM-1 Source spans through lowering (done)
+* Delivered as `QirBlock::locs` and `QirFunction::qubit_names`; see [NEXT_STEPS.md](NEXT_STEPS.md#1-spans-in-the-ir-done).
 * **Objective:** IR verifier and lowering errors point at `line:column`, as front-end errors do.
 * **Technical:** add `span: Span` to `QirOp` (or a side table keyed by op index). Thread `Expr::span()` through `QirBuilder`, and fix synthetic spans in `parser.rs` (`position` counts tokens, not bytes).
 * **Dependencies:** none. **Affected:** `ast.rs`, `parser.rs`, `qir/operations.rs`, `qir/builder.rs`, `qir/analysis.rs`.
 * **Acceptance:** every `IR verification error` includes a source line. `affine.rs` IR-level tests assert line numbers.
 * **Complexity:** M. **Tests:** update `tests/affine.rs`, `tests/ui`.
 
-### IM-2 Observe CI on GitHub and fix the release workflow
+### IM-2 Observe CI on GitHub and fix the release workflow (done)
+* Delivered in December 2026. CI runs on Linux and Windows. A pull request that changes `release.yaml` builds both archives without publishing. Still open: the Linux build must leave `ubuntu-22.04` before 23 March 2027 ([#9](https://github.com/Asmodeus14/qclang/issues/9)).
 * **Objective:** green CI on Linux and Windows. The release workflow should use the maintained `dtolnay/rust-toolchain`.
 * **Affected:** `.github/workflows/*.yml`.
 * **Acceptance:** CI passes on a PR. A test tag builds both release archives.
@@ -69,7 +83,8 @@ This roadmap starts from the state described in [FINAL_REPORT.md](FINAL_REPORT.m
 * **Complexity:** L. **Tests:** lowering, golden, Qiskit-based teleportation check.
 
 ### ST-4 Gate set and constants
-* **Objective:** add `Sdg`, `Tdg`, `CZ`, `CCX` (Toffoli), `U(θ,φ,λ)`, and a built-in `PI` constant.
+* **Objective:** add `Sdg`, `Tdg`, `CZ`, `CCX` (Toffoli), controlled rotations, `U(θ,φ,λ)`, and a built-in `PI` constant.
+* **Why:** eleven of the 20 programs in the [bug contest](../../benchmarks/stage3/RESULTS.md) had to build a Toffoli or a controlled rotation from `CNOT` and one-qubit gates.
 * **Dependencies:** none. **Affected:** see the "New gate" row in [contributing.md](contributing.md).
 * **Acceptance:** each gate has lowering, golden and equivalence coverage. Cancellation rules include `S·Sdg` and `CZ·CZ`.
 * **Complexity:** S. **Tests:** as listed.

@@ -22,8 +22,9 @@ cargo test
 | `lessons.rs` | the [lessons](../../playground/README.md#lessons) of the playground: starts, steps on the way, and solutions | 5 |
 | `golden.rs` | `examples/*.qc`, `tests/golden/*.qc` and `tests/stage2/*.qc` vs. checked-in `.qasm`; structural QASM checks | 4 |
 | `ui.rs` | `tests/ui/fail/*.qc` and `examples/invalid/*.qc` must fail with the expected error | 2 (27 programs) |
+| `src/bin/qclang.rs` | which release `qclang update` chooses: versions compared as numbers, never an older one | 3 |
 | `cli.rs` | the real `qclang` binary: exit codes, formats, most commands, promises, colours, `--quiet`; every invalid program shows its place, line, caret and hint | 34 |
-| `diagnostics.rs` | the complete text of typical errors | 5 |
+| `diagnostics.rs` | the complete text of typical errors, and of the example in the top-level README | 6 |
 | `execution.rs` | execution providers; the Qiskit ones only if `QCLANG_PYTHON` is set | 12 |
 | `src/diagnostic.rs` | layout, tabs and wide letters, control characters, suggestions for misspelled names | 11 |
 | `src/statevector.rs` | exact simulation: `tests/teleport.qc` in all four branches, broken versions of it, measured `if`, rotations, limits | 25 |
@@ -128,7 +129,7 @@ python -m venv .venv
 .venv/bin/python script/validate_qasm.py
 ```
 
-Last recorded run (2026-12-25, Qiskit 2.6.3, qiskit-qasm3-import 0.6.0): 21 files parsed, 3 statevector checks, 0 failures. The compiler itself does not depend on Qiskit, and CI does not run this script.
+Last recorded run (2026-12-26, Qiskit 2.6.3, qiskit-qasm3-import 0.6.0): 21 files parsed, 3 statevector checks, 0 failures. The compiler itself does not depend on Qiskit, and CI does not run this script.
 
 ## Full quality gate
 

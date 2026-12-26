@@ -6,7 +6,7 @@ description = "A quantum systems programming language compiler"
 authors = ["QCLang Team"]
 license = "Apache-2.0"
 repository = "https://github.com/Asmodeus14/qclang"
-readme = "README.md"
+readme = "../README.md"
 keywords = ["quantum", "compiler", "programming-language", "qasm"]
 categories = ["science", "development-tools"]
 

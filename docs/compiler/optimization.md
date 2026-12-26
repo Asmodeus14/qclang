@@ -29,7 +29,9 @@ Iterating with cancellation matters: in [`compiler/tests/golden/optimization.O.q
 
 ## Example
 
-![qclang compile examples/optimization.qc -O --show](../assets/cli-optimize.svg)
+![qclang compile examples/optimization.qc -O --show -o target/out](../assets/cli-optimize.svg)
+
+`-o target/out` keeps the checked-in [`examples/optimization.qasm`](../../examples/optimization.qasm), which `qclang test examples` compares with the code *without* `-O`.
 
 `examples/optimization.qc` has `H X X H` on `a`, `H` on `b` and `X` on an unmeasured `scratch` qubit. With `-O` only `h q[1]` and the two measurements remain.
 

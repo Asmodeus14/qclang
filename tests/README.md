@@ -15,7 +15,7 @@ the result with the sibling `*.qasm` file. A file whose first line is
 |---|---|
 | `basic.qc` | Compiles. Purely classical, so the output declares no registers. |
 | `bell_state.qc` | Compiles. The `if (r1 == r2)` on measurement results is classical post-processing and produces a warning; it is not part of the QASM. |
-| `optimization_test.qc` | Compiles. Try `qclang compile tests/optimization_test.qc -O --show`. |
+| `optimization_test.qc` | Compiles. Try `qclang compile tests/optimization_test.qc -O --show -o target/out`. Without `-o`, the optimized code would replace `optimization_test.qasm`, and `qclang test tests` would fail. |
 | `registers.qc` | Compiles. Only even-indexed qubits receive `x`. |
 | `test_sim.qc` | Compiles. Also runs with `qclang run tests/test_sim.qc --simulate`. |
 | `structs.qc` | Compiles. A function prepares a qubit and returns it inside a struct. |
