@@ -60,6 +60,7 @@ A stabilization pass: the compiler now either produces a correct circuit or reje
 - The experimental simulator honours `|1>` initialisation and supports Y, Z, S, T, RX, RY, RZ and SWAP.
 
 ### Added
+- **Playground.** `playground/` is a static page to write, check and run QCLang in the browser: an editor that marks errors and promises, exact probabilities and amplitudes with their phases, the OpenQASM 3 code, and links that contain the program. See [playground/README.md](playground/README.md).
 - **WebAssembly build.** `wasm/` compiles the compiler, the promise checker and the exact simulator for JavaScript, without a server. `check_and_compile` returns OpenQASM, diagnostics with positions and the status of every promise. `simulate` returns the exact probabilities and states. See [wasm/README.md](wasm/README.md).
 - The library has a feature `cli`, on by default. Without it, it needs no operating system.
 - **Diagnostics with source lines.** Every error and warning shows `file:line:column`, the source line with a caret, related places such as where a qubit was measured, and a hint. Broken promises also show the expected and the actual result. `Compiler::build` returns them as `Diagnostic` values.

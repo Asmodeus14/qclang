@@ -34,6 +34,7 @@ compiler/                     crate `qclang_compiler` (library + `qclang` binary
   tests/                      integration tests (see development/testing.md)
 runtime/                      placeholder crate, no functionality
 wasm/                         crate `qclang-wasm`: the compiler and exact simulator for JavaScript
+playground/                   static page that runs `wasm/` in a Web Worker
 examples/                     documented examples + golden .qasm files
 tests/                        original sample programs (`qclang test tests`)
 script/                       docs generators, QASM validator, legacy build script

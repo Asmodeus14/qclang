@@ -1,0 +1,111 @@
+// The parts that need no page: numbers, links and the words of the language.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { runnerImport } from "vite";
+
+const load = async (name) => {
+  const file = fileURLToPath(new URL(`../src/${name}`, import.meta.url));
+  return (await runnerImport(file, { configFile: false, logLevel: "error" })).module;
+};
+const [numbers, link, language] = await Promise.all(["numbers.ts", "link.ts", "language.ts"].map(load));
+
+test("percentages are exact or say that they are not", () => {
+  const { percent } = numbers;
+  assert.equal(percent(0.5000000000000001), "50%");
+  assert.equal(percent(0.9999999999999998), "100%");
+  assert.equal(percent(1 / 16), "6.25%");
+  assert.equal(percent(1 / 1024), "≈ 0.10%");
+  assert.equal(percent(1 / 3), "≈ 33.33%");
+  assert.equal(percent(0.00001), "0.001%");
+  assert.equal(percent(1 / 2 ** 20), "< 0.01%");
+  assert.equal(percent(1 - 1 / 2 ** 20), "> 99.99%");
+});
+
+test("amplitudes are written as in a book", () => {
+  const { amplitude } = numbers;
+  const r = Math.SQRT1_2;
+  const cases = [
+    [1, 0, "1"],
+    [-1, 0, "−1"],
+    [0, 1, "i"],
+    [0, -1, "−i"],
+    [0, 0, "0"],
+    [r, 1e-17, "1/√2"],
+    [-r, 0, "−1/√2"],
+    [0, -r, "−i/√2"],
+    [0.5, 0.5, "(1 + i)/2"],
+    [-0.5, -0.5, "(−1 − i)/2"],
+    [r, 0.5, "1/√2 + i/2"],
+    [r / 2, 0, "1/(2√2)"],
+    [(3 * r) / 2, 0, "3/(2√2)"],
+    [0.75, 0, "3/4"],
+    [Math.sqrt(3) / 2, 0, "√3/2"],
+    [0.5, Math.sqrt(3) / 2, "(1 + i√3)/2"],
+    [Math.cos(Math.PI / 8), 0, "≈ 0.9239"],
+    [0, -Math.sin(Math.PI / 8), "≈ −0.3827i"],
+    [0.8535533905932737, -0.35355339059327373, "≈ 0.8536 − 0.3536i"],
+  ];
+  for (const [re, im, text] of cases) assert.equal(amplitude(re, im), text, `${re} ${im}`);
+});
+
+test("an amplitude in exact form has that value", () => {
+  // Read the text back, for every product of the gates' numbers.
+  const value = (text) => {
+    const js = text
+      .replaceAll("−", "-")
+      .replace(/√(\d+)/g, "Math.sqrt($1)")
+      .replace(/(\d)Math/g, "$1*Math")
+      .replace(/(\d)i/g, "$1*i")
+      .replaceAll("iMath", "I*Math")
+      .replace(/\bi\b/g, "I");
+    return (I) => Function("I", `return ${js}`)(I);
+  };
+  const parts = [0];
+  for (let n = 1; n <= 64; n++) for (let m = 0; m <= 8; m++) parts.push(Math.sqrt(n / 2 ** m));
+  let exact = 0;
+  for (const re of parts) {
+    for (const im of [0, 0.5, -Math.SQRT1_2, re]) {
+      if (re * re + im * im > 1 || (re === 0 && im === 0)) continue;
+      const text = numbers.amplitude(re, im);
+      assert.ok(!text.startsWith("≈"), text);
+      const [at0, at1] = [value(text)(0), value(text)(1)];
+      assert.ok(Math.abs(at0 - re) < 1e-9 && Math.abs(at1 - at0 - im) < 1e-9, `${re} ${im} ${text}`);
+      exact++;
+    }
+  }
+  assert.ok(exact > 500);
+});
+
+test("phases go from 0 up to 360 degrees", () => {
+  const { phase } = numbers;
+  const cases = [[1, 0, 0], [1, -1e-17, 0], [0, 1, 90], [-1, 0, 180], [-1, -1e-17, 180], [0, -1, 270], [1, 1, 45], [1, -1, 315]];
+  for (const [re, im, degrees] of cases) assert.equal(phase(re, im) % 360, degrees % 360, `${re} ${im}`);
+});
+
+test("a link holds the program and nothing else is accepted", async () => {
+  const { fromHash, toHash, MAX_SOURCE } = link;
+  for (const source of ["", "a", "fn main() -> int {\n\treturn 0;\n}\n", "// Grüße, 量子, 🐈 |01>\n".repeat(300)]) {
+    const hash = await toHash(source);
+    assert.match(hash, /^#code=[\w-]*$/);
+    assert.equal(await fromHash(hash), source);
+  }
+  assert.equal(await fromHash(""), null);
+  assert.equal(await fromHash("#result"), null);
+  const good = await toHash("fn main() -> int { return 0; }");
+  for (const bad of ["#code=", "#code=%%%", "#code=AAAA", good.slice(0, -6), await toHash("x".repeat(MAX_SOURCE + 1))]) {
+    await assert.rejects(fromHash(bad), undefined, bad.slice(0, 40));
+  }
+  // A short link that unpacks to a huge text must not fill the memory.
+  await assert.rejects(fromHash(await toHash("x".repeat(20_000_000))));
+});
+
+test("the highlighter knows the words of the compiler", () => {
+  const lexer = readFileSync(new URL("../../compiler/src/lexer.rs", import.meta.url), "utf8");
+  const words = [...lexer.matchAll(/#\[token\("([a-z]+)"\)\]/g)].map((match) => match[1]);
+  assert.ok(words.length > 20);
+  assert.deepEqual([...language.KEYWORDS].sort(), words.sort());
+  const gates = lexer.match(/fn is_gate_name[^}]*?matches!\(([^}]*)\)/s)[1].matchAll(/"([a-z]+)"/g);
+  assert.deepEqual([...language.GATES].sort(), [...gates].map((match) => match[1]).sort());
+});

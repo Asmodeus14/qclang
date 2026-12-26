@@ -104,6 +104,19 @@ node wasm/build.mjs nodejs
 node wasm/parity.mjs
 ```
 
+## Playground tests
+
+They open the built page of [`playground/`](../../playground/README.md) in the installed Chrome. One of them compares what the page shows with what the compiler returns, for every `.qc` file in the repository:
+
+```bash
+cd playground
+npm ci
+npm run wasm && npm run build
+npm test
+```
+
+Last recorded run (2026-12-26): 30 tests passed in Chrome, Edge, Firefox 162 and WebKit 27.2 on Windows.
+
 ## Independent QASM validation
 
 `script/validate_qasm.py` uses `qiskit.qasm3.loads` (the `qiskit-qasm3-import` package) to parse every checked-in `.qasm` file. It also compares the ideal statevectors of the Bell, GHZ and register-loop examples with analytic results.
@@ -126,6 +139,7 @@ cargo test
 cargo build --release
 cd ../runtime && cargo build
 cd ../wasm && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+cd ../playground && npm ci && npm run wasm && npm run build && npm test
 ```
 
 CI (`.github/workflows/ci.yml`) runs these on Linux and Windows, plus `qclang test` on `tests/`, `tests/stage2/`, `examples/` and `examples/invalid/`.

@@ -17,3 +17,6 @@ __pycache__/
 
 # Made by benchmarks/stage3/reproduce.py
 /benchmarks/stage3/.reproduce/
+
+# Playground
+/playground/node_modules/

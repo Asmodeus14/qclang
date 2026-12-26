@@ -83,4 +83,6 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | CLI: update | Implemented (untested) | `bin/qclang.rs` | — | needs network; not exercised by tests |
 | CI for tests | Implemented | `.github/workflows/ci.yml` | — | runs on every branch and pull request, with separate jobs for the Stage 1 score and the Stage 2 pass mark |
 | Release workflow | Implemented | `.github/workflows/release.yaml` | — | uses archived `actions-rs/toolchain` |
-| LSP, syntax highlighting, package manager | Planned | — | — | |
+| WebAssembly build (`check_and_compile`, `simulate`) | Implemented | `wasm/` | `wasm/tests/api.rs`, `wasm/parity.mjs` | needs its own build step; not in CI yet |
+| Playground in the browser | Implemented | `playground/` | `playground/tests/` | not online and not in CI yet |
+| LSP, editor plugins, package manager | Planned | — | — | |
