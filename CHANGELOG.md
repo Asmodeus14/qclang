@@ -5,7 +5,7 @@ All notable changes to the **QCLang** project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.3.0] - Unreleased
 
 The compiler now either produces a correct circuit or stops with an error that names the problem. It also checks what your functions promise, runs in the browser, and has a Python package.
 
@@ -80,7 +80,7 @@ In short, in the order of the [stages](docs/development/ROADMAP.md#stages):
 ### Added
 - **Playground.** `playground/` is a static page to write, check and run QCLang in the browser: an editor that marks errors and promises, exact probabilities and amplitudes with their phases, the OpenQASM 3 code, and links that contain the program. See [playground/README.md](playground/README.md).
 - **Five lessons in the playground.** One qubit, entanglement, teleportation, Deutsch-Jozsa and Grover: repair a program until its promises are kept. The scratchpad and every lesson keep their own program.
-- **Python package.** `pip install qclang` will install the program from PyPI, starting with the next release. The wheels for Windows and Linux (x86-64) contain the same program as the download and no Python code. The Linux wheel needs glibc 2.17 or newer.
+- **Python package.** `pip install qclang` installs the program from PyPI, from this version on. The wheels for Windows and Linux (x86-64) contain the same program as the download and no Python code. The Linux wheel needs glibc 2.17 or newer.
 - **WebAssembly build.** `wasm/` compiles the compiler, the promise checker and the exact simulator for JavaScript, without a server. `check_and_compile` returns OpenQASM, diagnostics with positions and the status of every promise. `simulate` returns the exact probabilities and states. See [wasm/README.md](wasm/README.md).
 - The library has a feature `cli`, on by default. Without it, it needs no operating system.
 - **Diagnostics with source lines.** Every error and warning shows `file:line:column`, the source line with a caret, related places such as where a qubit was measured, and a hint. Broken promises also show the expected and the actual result. `Compiler::build` returns them as `Diagnostic` values.
@@ -127,7 +127,7 @@ In short, in the order of the [stages](docs/development/ROADMAP.md#stages):
   - Added `qclang benchmark` to measure compiler throughput.
 - **CI/CD**: automated release pipeline now builds, renames, and packages binaries for Windows (`.zip`) and Linux (`.tar.gz`) automatically.
 
-> *Correction (2026-11):* in this release `qclang test` printed a fixed table of results without running anything, and `run` only simulated H/X/CNOT. See [Unreleased].
+> *Correction (2026-11):* in this release `qclang test` printed a fixed table of results without running anything, and `run` only simulated H/X/CNOT. See [0.3.0].
 
 ### Changed
 - **Compiler Backend**:
@@ -158,7 +158,7 @@ In short, in the order of the [stages](docs/development/ROADMAP.md#stages):
   - *Fix*: Using a qubit after `measure()` is now correctly blocked.
 - **Parser**: Updated gate application syntax to forbid assignment (e.g., `q = H(q)` is now invalid; use `H(q)`).
 
-> *Correction:* use after `measure()` was **not** blocked: the ownership checker was never invoked. It is enforced as of [Unreleased].
+> *Correction:* use after `measure()` was **not** blocked: the ownership checker was never invoked. It is enforced as of [0.3.0].
 
 ### Fixed
 - Fixed semantic error hints for immutable variable assignment.

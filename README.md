@@ -123,7 +123,7 @@ The last two need Python and Qiskit. There is also `--provider ibm`, which sends
 
 ## Status
 
-This table describes the `master` branch (version 0.2.2, not released yet).
+This table describes the `master` branch (version 0.3.0, not released yet).
 
 | Area | Status |
 |---|---|

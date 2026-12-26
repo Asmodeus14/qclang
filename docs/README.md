@@ -1,6 +1,6 @@
 # QCLang documentation
 
-Everything here describes the `master` branch (version 0.2.2, not released yet). The latest release, v0.2.1, is older and works differently.
+Everything here describes the `master` branch (version 0.3.0, not released yet). The latest release, v0.2.1, is older and works differently.
 Where a feature is parsed but not compiled, or is only planned, the page says so.
 
 ## Getting started

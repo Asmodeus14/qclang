@@ -10,7 +10,7 @@ You need a recent stable [Rust](https://rustup.rs/) toolchain (`rustup`, `cargo`
 git clone https://github.com/Asmodeus14/qclang.git
 cd qclang
 cargo install --path compiler
-qclang --version          # qclang 0.2.2
+qclang --version          # qclang 0.3.0
 ```
 
 The repository has **no Cargo workspace at the root**. The compiler crate lives in `compiler/`, so either pass `--path compiler` or `cd compiler` first.
