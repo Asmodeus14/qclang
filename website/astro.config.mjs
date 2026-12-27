@@ -22,6 +22,7 @@ export default defineConfig({
         alt: "",
       },
       favicon: "/favicon.svg",
+      routeMiddleware: "./src/route-data.mjs",
       customCss: [
         "@fontsource-variable/atkinson-hyperlegible-next/wght.css",
         "@fontsource-variable/atkinson-hyperlegible-mono/wght.css",

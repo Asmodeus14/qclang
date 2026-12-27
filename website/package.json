@@ -2,7 +2,7 @@
   "name": "qclang-website",
   "private": true,
   "version": "0.1.0",
-  "description": "The QCLang documentation at https://asmodeus14.github.io/qclang/docs/",
+  "description": "The home page of QCLang and its documentation, at https://asmodeus14.github.io/qclang/",
   "license": "Apache-2.0",
   "type": "module",
   "engines": {
@@ -13,6 +13,7 @@
     "dev": "npm run sync && astro dev",
     "build": "npm run sync && astro build",
     "preview": "astro preview",
+    "site": "node scripts/build-site.mjs",
     "test": "node --test tests/site.test.mjs"
   },
   "dependencies": {

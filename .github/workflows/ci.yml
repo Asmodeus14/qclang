@@ -126,5 +126,5 @@ jobs:
         working-directory: playground
         run: npm test
 
-      - name: Documentation site
+      - name: Whole site, with the home page and the documentation
         uses: ./.github/actions/build-site

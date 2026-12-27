@@ -9,7 +9,7 @@ export default defineConfig(() => {
     throw new Error("The compiler is not built yet. Run this first: npm run wasm");
   }
   return {
-    // Relative, so that dist/ works in any folder of a site, such as /qclang/ on GitHub Pages.
+    // Relative, so that dist/ works in any folder of a site, such as /qclang/playground/ on GitHub Pages.
     base: "./",
     build: { target: "es2022", license: { fileName: "licenses.md" } },
     worker: { format: "es" },

@@ -55,7 +55,7 @@ let server;
 
 before(async () => {
   assert.ok(existsSync(new URL("playground/dist/index.html", ROOT)), "build the page first: npm run build");
-  server = await serve();
+  server = await serve(new URL("playground/dist/", ROOT), "/qclang/playground/");
   browser = await (chromium ? playwright.chromium.launch({ channel: name }) : playwright[name].launch());
 });
 after(async () => {

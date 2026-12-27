@@ -2,7 +2,7 @@
 
 Learn QCLang in five short lessons or write your own programs, check their promises and see the exact quantum state, all in the browser. The compiler and the simulator are the WebAssembly module of [`wasm/`](../wasm/README.md), so there is no server and no program leaves the computer.
 
-It is online at [asmodeus14.github.io/qclang](https://asmodeus14.github.io/qclang/).
+It is online at [asmodeus14.github.io/qclang/playground](https://asmodeus14.github.io/qclang/playground/).
 
 ## Preview
 
@@ -18,7 +18,7 @@ npm run preview    # http://localhost:4173
 
 `npm run dev` shows changes to `src/` at once.
 
-`dist/` contains only static files with relative addresses, so it works in any folder of any web server, such as `/qclang/` on GitHub Pages. It does not work when opened as a file, because browsers do not allow workers there.
+`dist/` contains only static files with relative addresses, so it works in any folder of any web server, such as `/qclang/playground/` on GitHub Pages. The links in its header, to the home page and the documentation, only work there. It does not work when opened as a file, because browsers do not allow workers there.
 
 ## What it does
 
@@ -72,8 +72,14 @@ BROWSER=firefox npm test
 BROWSER=webkit npm test
 ```
 
+`tests/site.test.mjs` tests this page together with the home page and the documentation: how they lead to each other, the choice of light or dark, addresses that do not exist, and old links. Until December 2026 the playground was at `/qclang/`, so the home page forwards every address with `#code=` or `#lesson=` to it. First [put the site together](../website/README.md#the-whole-site), then:
+
+```bash
+npm run test:site
+```
+
 ## Publishing
 
-`.github/workflows/pages.yml` builds the page on every push to `master`, runs these tests and publishes `dist/` on GitHub Pages. If a test fails, the last published page stays online. The workflow can also be started by hand in the Actions tab.
+`.github/workflows/pages.yml` builds the page on every push to `master`, runs these tests and publishes it with the rest of the site on GitHub Pages. If a test fails, the last published page stays online. The workflow can also be started by hand in the Actions tab.
 
 A fork has to turn Pages on once: Settings, Pages, Source: "GitHub Actions".

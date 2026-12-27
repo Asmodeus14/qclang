@@ -14,7 +14,7 @@ In short, in the order of the [stages](docs/development/ROADMAP.md#stages):
 1. **Correct results.** Many programs used to compile to a wrong circuit without a warning. They now work or are rejected, and the output is OpenQASM 3. The [report of November 2026](docs/development/FINAL_REPORT.md) describes the first half of this work.
 2. **Promises.** `given 00 expect |00> + |11>` next to a function says what it does, and every build checks it with an exact simulation.
 3. **Bug contest.** QCLang caught 19 of 20 real quantum bugs; Guppy and Q# caught all 20. QCLang did not reach its pass mark. See [RESULTS.md](benchmarks/stage3/RESULTS.md).
-4. **Playground.** The compiler and five lessons run [in the browser](https://asmodeus14.github.io/qclang/).
+4. **Playground.** The compiler and five lessons run [in the browser](https://asmodeus14.github.io/qclang/playground/).
 5. **Packages.** `pip install qclang`, and a single program to download for Windows and Linux.
 
 ### Coming from 0.2.1

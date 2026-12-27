@@ -119,9 +119,9 @@ npm test
 
 Last recorded run (2026-12-26): 52 tests passed in Chrome, Edge, Firefox 162 and WebKit 27.2 on Windows.
 
-## Documentation site tests
+## Website tests
 
-[`website/`](../../website/README.md) turns the pages in `docs/` into the [documentation site](https://asmodeus14.github.io/qclang/docs/). Its tests compare the words that it colours with those of the compiler, and check how links and titles are converted. A link to a missing file stops the build.
+[`website/`](../../website/README.md) has the [home page](https://asmodeus14.github.io/qclang/) and turns the pages in `docs/` into the [documentation site](https://asmodeus14.github.io/qclang/docs/). Its tests compare the words that it colours with those of the compiler, and check how links and titles are converted. A link to a missing file stops the build.
 
 ```bash
 cd website
@@ -130,7 +130,13 @@ npm test
 npm run build
 ```
 
-CI then puts the site next to the playground, as it is published. `website/scripts/check-site.mjs` follows every link in the result, and checks that each page is in the menu and in the search index.
+CI then puts the home page, the documentation and the playground together as they are published. `website/scripts/check-site.mjs` follows every link in the result, and checks that each page of the documentation is in the menu and in the search index. `playground/tests/site.test.mjs` opens it in Chrome: the way from one part to the next, light and dark, old links to the playground, copied links, saved programs, and addresses that do not exist.
+
+```bash
+cd website && npm run site
+node scripts/check-site.mjs ../_site
+cd ../playground && npm run test:site
+```
 
 ## Python package tests
 
@@ -170,4 +176,4 @@ cd ../wasm && cargo fmt --check && cargo clippy --all-targets -- -D warnings && 
 cd ../playground && npm ci && npm run wasm && npm run build && npm test
 ```
 
-CI (`.github/workflows/ci.yml`) runs the compiler's part on Linux and Windows, plus `qclang test` on `tests/`, `tests/stage2/`, `examples/` and `examples/invalid/`. A separate job on Linux, "WebAssembly and playground", runs the WebAssembly tests, `parity.mjs` and the playground tests in Chrome. The other browsers are only tested by hand.
+CI (`.github/workflows/ci.yml`) runs the compiler's part on Linux and Windows, plus `qclang test` on `tests/`, `tests/stage2/`, `examples/` and `examples/invalid/`. A separate job on Linux, "WebAssembly and playground", runs the WebAssembly tests, `parity.mjs`, the playground tests in Chrome and the [website tests](#website-tests). The other browsers are only tested by hand.

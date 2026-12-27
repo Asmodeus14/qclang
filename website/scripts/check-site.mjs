@@ -10,8 +10,8 @@ const SITE = "https://asmodeus14.github.io/qclang/";
 const REPOSITORY = /^https:\/\/github\.com\/Asmodeus14\/qclang\/(?:blob|tree|edit)\/master\/([^#?]+)/;
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const [folder, ...options] = process.argv.slice(2);
-if (!folder || !existsSync(join(folder, "docs", "index.html"))) {
-  throw new Error("Give the folder that has the playground, and the documentation in docs/");
+if (!folder || !["", "docs", "playground"].every((part) => existsSync(join(folder, part, "index.html")))) {
+  throw new Error("Give the folder that has the home page, docs/ and playground/");
 }
 
 const problems = [];
@@ -51,7 +51,7 @@ function check(page, link) {
   }
   const anchor = decodeURIComponent(url.hash.slice(1));
   // The playground keeps a program behind the #.
-  if (anchor && file.startsWith("docs/") && !pages.get(file)?.ids.has(anchor)) return "no such heading";
+  if (anchor && !file.startsWith("playground/") && !pages.get(file)?.ids.has(anchor)) return "no such heading";
   return null;
 }
 
