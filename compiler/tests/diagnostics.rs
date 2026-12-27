@@ -124,6 +124,110 @@ fn a_misspelled_name_gets_a_suggestion() {
 }
 
 #[test]
+fn missing_cz_gate_shows_replacement() {
+    shows(
+        r#"fn main() -> int {
+    qubit a = |0>;
+    qubit b = |0>;
+    CZ(a, b);
+    return 0;
+}
+"#,
+        r#"error[semantic]: function 'CZ' not found
+ --> x.qc:4:5
+  |
+4 |     CZ(a, b);
+  |     ^^^^^^^^
+  |
+  = hint: QCLang has no CZ gate yet. Write `H(b); CNOT(a, b); H(b);`
+"#,
+    );
+}
+
+#[test]
+fn missing_sdg_gate_shows_replacement() {
+    shows(
+        r#"fn main() -> int {
+    qubit q = |0>;
+    Sdg(q);
+    return 0;
+}
+"#,
+        r#"error[semantic]: function 'Sdg' not found
+ --> x.qc:3:5
+  |
+3 |     Sdg(q);
+  |     ^^^^^^
+  |
+  = hint: QCLang has no Sdg gate yet. Write `S(q); Z(q);`
+"#,
+    );
+}
+
+#[test]
+fn missing_tdg_gate_shows_replacement() {
+    shows(
+        r#"fn main() -> int {
+    qubit q = |0>;
+    Tdg(q);
+    return 0;
+}
+"#,
+        r#"error[semantic]: function 'Tdg' not found
+ --> x.qc:3:5
+  |
+3 |     Tdg(q);
+  |     ^^^^^^
+  |
+  = hint: QCLang has no Tdg gate yet. Write `T(q); S(q); Z(q);`
+"#,
+    );
+}
+
+#[test]
+fn missing_ccx_gate_names_toffoli() {
+    shows(
+        r#"fn main() -> int {
+    qubit a = |0>;
+    qubit b = |0>;
+    qubit c = |0>;
+    CCX(a, b, c);
+    return 0;
+}
+"#,
+        r#"error[semantic]: function 'CCX' not found
+ --> x.qc:5:5
+  |
+5 |     CCX(a, b, c);
+  |     ^^^^^^^^^^^^
+  |
+  = hint: QCLang has no Toffoli gate yet
+"#,
+    );
+}
+
+#[test]
+fn misspelled_cnot_still_gets_a_suggestion() {
+    shows(
+        r#"fn main() -> int {
+    qubit a = |0>;
+    qubit b = |0>;
+    CNTO(a, b);
+    return 0;
+}
+"#,
+        r#"error[semantic]: function 'CNTO' not found
+ --> x.qc:4:5
+  |
+4 |     CNTO(a, b);
+  |     ^^^^^^^^^^
+  |
+  = hint: did you mean 'CNOT'?
+"#,
+    );
+}
+
+#[test]
 fn a_broken_promise_shows_expected_and_actual() {
     shows(
         r#"fn bell(a: qubit, b: qubit)

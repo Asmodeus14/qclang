@@ -868,9 +868,18 @@ impl SemanticAnalyzer {
                     self.symbol_table.lookup_function(name).ok_or_else(|| {
                         let gates =
                             format!("Define it with `fn {}(...)`. Built-in: {}", name, GATES);
-                        let hint = match closest(name, GATES.split(", ")) {
-                            Some(gate) => format!("Did you mean '{}'?", gate),
-                            None => self.suggest(name, true, &gates),
+                        let hint = match name.as_str() {
+                            "CZ" => "QCLang has no CZ gate yet. Write `H(b); CNOT(a, b); H(b);`"
+                                .to_string(),
+                            "Sdg" => "QCLang has no Sdg gate yet. Write `S(q); Z(q);`".to_string(),
+                            "Tdg" => {
+                                "QCLang has no Tdg gate yet. Write `T(q); S(q); Z(q);`".to_string()
+                            }
+                            "CCX" => "QCLang has no Toffoli gate yet".to_string(),
+                            _ => match closest(name, GATES.split(", ")) {
+                                Some(gate) => format!("Did you mean '{}'?", gate),
+                                None => self.suggest(name, true, &gates),
+                            },
                         };
                         problem(span, format!("Function '{}' not found", name), hint)
                     })?;
