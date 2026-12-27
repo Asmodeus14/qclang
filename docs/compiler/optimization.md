@@ -15,7 +15,9 @@ Measurements and allocations are never removed.
 
 Removes two operations that are **adjacent in the op list** (nothing at all between them), act on **identical operand lists**, and are mutually inverse:
 
-`H·H`, `X·X`, `Y·Y`, `Z·Z`, `CNOT·CNOT`, `SWAP·SWAP`, `Toffoli·Toffoli`, `S·S†`, `S†·S`, `T·T†`, `T†·T`.
+`H·H`, `X·X`, `Y·Y`, `Z·Z`, `CNOT·CNOT`, `CY·CY`, `CZ·CZ`, `CH·CH`, `SWAP·SWAP`, `CCX·CCX`, `CSWAP·CSWAP`, `S·S†`, `S†·S`, `T·T†`, `T†·T`.
+
+The product of each pair is exactly the identity, without a global phase. *Identical* includes the order: `CZ(a, b) CZ(b, a)` is also the identity, but is not removed yet. Rotations with opposite angles are not removed either.
 
 After a removal the newly adjacent pair is examined, so `H X X H` disappears completely. The pass does not commute gates past each other: `H(a) H(b) H(a)` is left unchanged even though the two `H(a)` could cancel. Commutation-aware cancellation is on the [roadmap](../development/ROADMAP.md).
 
@@ -37,7 +39,7 @@ Iterating with cancellation matters: in [`compiler/tests/golden/optimization.O.q
 
 ## How the passes are tested
 
-`compiler/tests/optimizer.rs` contains pass-specific tests and **randomized equivalence tests**. 200 random circuits with fixed seeds, biased towards cancellable pairs, are compiled with and without `-O`. The emitted OpenQASM text is simulated by an independent statevector simulator (`compiler/tests/common/statevector.rs`, which does not reuse compiler code), and the tests require:
+`compiler/tests/optimizer.rs` contains pass-specific tests and **randomized equivalence tests**. 400 random circuits with fixed seeds, which use every gate and are biased towards cancellable pairs, are compiled with and without `-O`. The emitted OpenQASM text is simulated by an independent statevector simulator (`compiler/tests/common/statevector.rs`, which does not reuse compiler code), and the tests require:
 
 * identical final statevectors for measurement-free circuits;
 * identical measured-bit distributions for circuits with measurements.

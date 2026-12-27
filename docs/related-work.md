@@ -50,7 +50,7 @@ Choose it to check what a transpiler or optimizer did, to compare circuits from 
 ## When not to use QCLang
 
 * **More than 20 qubits in one promise.** The compiler simulates promises exactly and stops at 20 qubits. `given any` and `same as` need twice the input qubits, so they [reach up to 10](language/promises.md#when-a-promise-is-too-large). A larger promise gets a warning and is not checked.
-* **Toffoli or controlled rotations.** There is no `CCX` and no `CRX`, `CRY` or `CRZ`. You have to build them from `CNOT` and one-qubit gates.
+* **Your own gate definitions.** There is no `gate`, `controlled` or `adjoint`. You can write functions, but not ask for the controlled or inverse version of one. The [built-in gates](language/quantum-operations.md#gates) have at most two controls.
 * **Any output other than OpenQASM 3.** There is no OpenQASM 2.0 and no QIR.
 * **Real hardware.** `--provider ibm` has never been tried on IBM's live service.
 * **The best score in our own contest.** QCLang caught 19 of 20 bugs, Guppy and Q# caught all 20, and QCLang [did not reach its pass mark](../benchmarks/stage3/RESULTS.md). Version 0.3.0 fixes two things that the contest showed: the missed bug (B01) is now a compile error, and the hint that was misleading for B12 is corrected. The score stays at 19, because running known bugs again is not a new contest.

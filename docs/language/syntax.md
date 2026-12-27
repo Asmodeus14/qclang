@@ -107,12 +107,14 @@ Other forms: tuples `(1, true)`, struct literals `Node { id: 1, q: |0> }`, paren
 
 ## Gates and measurement
 
-Calls whose name is a gate are parsed as gate applications. Gate names are case-insensitive (`H` and `h` are the same gate).
+Calls whose name is a gate are parsed as gate applications. Gate names are case-insensitive (`H` and `h` are the same gate). A function of the program can [replace some of the gates](quantum-operations.md#functions-with-the-name-of-a-gate).
 
 ```rust
-H(q);  X(q);  Y(q);  Z(q);  S(q);  T(q);
-RX(angle, q);  RY(angle, q);  RZ(angle, q);   // the angle comes first
-CNOT(control, target);  SWAP(a, b);
+H(q);  X(q);  Y(q);  Z(q);  S(q);  Sdg(q);  T(q);  Tdg(q);  SX(q);
+P(angle, q);  RX(angle, q);  RY(angle, q);  RZ(angle, q);   // the angle comes first
+CNOT(control, target);  CY(control, target);  CZ(control, target);  CH(control, target);
+CP(angle, control, target);  CRX(angle, control, target);   // also CRY and CRZ
+SWAP(a, b);  CCX(control1, control2, target);  CSWAP(control, a, b);
 let r: cbit = measure(q);
 ```
 

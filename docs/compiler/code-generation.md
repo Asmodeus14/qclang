@@ -22,10 +22,12 @@ bit[M] c;        // omitted if M = 0
 
 | IR gate | OpenQASM |
 |---|---|
-| `H X Y Z S Sdg T Tdg` | `h x y z s sdg t tdg` |
-| `RX(θ) RY(θ) RZ(θ)` | `rx(θ) ry(θ) rz(θ)` |
+| `H X Y Z S Sdg T Tdg SX` | `h x y z s sdg t tdg sx` |
+| `P(θ) RX(θ) RY(θ) RZ(θ)` | `p(θ) rx(θ) ry(θ) rz(θ)` |
 | `U3(θ,φ,λ)` | `u3(θ, φ, λ)` |
 | `CNOT` | `cx` |
+| `CY CZ CH` | `cy cz ch` |
+| `CP(θ) CRX(θ) CRY(θ) CRZ(θ)` | `cp(θ) crx(θ) cry(θ) crz(θ)` |
 | `Toffoli` | `ccx` |
 | `SWAP` | `swap` |
 | `Fredkin` | `cswap` |

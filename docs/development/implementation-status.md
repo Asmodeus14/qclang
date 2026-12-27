@@ -18,7 +18,7 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | Definite-return analysis | Implemented | `analyzer.rs` | `tests/semantics.rs` | conservative (ignores loops) |
 | Affine: no cloning (moves) | Implemented | `semantics/ownership_checker.rs`, `qir/builder.rs` | `tests/affine.rs` | moves through computed indices are checked by the builder, after unrolling |
 | Affine: measurement consumes | Implemented | ownership checker + `qir/analysis.rs` | `tests/affine.rs` | |
-| Affine: distinct gate operands | Implemented | ownership checker + builder + verifier | `tests/affine.rs` | |
+| Affine: distinct gate operands | Implemented | ownership checker + builder + verifier | `tests/affine.rs`, `tests/gates.rs` | |
 | Affine: branch join | Implemented | ownership checker, builder, verifier | `tests/affine.rs` | a branch that returns does not count afterwards; does not evaluate constant conditions |
 | Affine: loops | Implemented | ownership checker + verifier | `tests/affine.rs` | rejects consuming outer values even in 1-iteration loops |
 | Gates on a dropped qubit | Implemented | ownership checker | `tests/affine.rs` | not in `main`; a call counts as a use; a helper qubit that is still entangled is found only by a promise |
@@ -61,7 +61,9 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | Feature | Status | Location | Tests | Known limitations |
 |---|---|---|---|---|
 | OpenQASM 3 emission | Implemented | `codegen/qasm.rs` | `tests/golden.rs`, Qiskit script | single `q`/`c` registers; user names not preserved |
-| Gates `h x y z s t rx ry rz cx swap` | Implemented | codegen | `tests/golden.rs` | `sdg tdg ccx cswap u3` supported by the emitter but not producible from source |
+| Gates `h x y z s t rx ry rz cx swap` | Implemented | all layers | `tests/gates.rs`, `tests/golden.rs`, `tests/execution.rs` | |
+| Gates `sdg tdg sx p cy cz ch cp crx cry crz ccx cswap` | Implemented, newer than 0.3.0 | all layers | the same | a function of the same name replaces them |
+| `U(θ, φ, λ)`, `PI` | Planned (ST-4) | — | — | `u3` is supported by the emitter but not producible from source |
 | Statistics and depth | Implemented | codegen | `tests/lowering.rs`, `tests/cli.rs` | |
 | Comparison with Qiskit | Implemented | `tests/stage1/` | itself | runs in CI; `script/validate_qasm.py` is a separate manual check |
 | OpenQASM 3 `if`, loops, `def`, `barrier`, `reset`, custom `gate` | Not implemented | — | — | |
