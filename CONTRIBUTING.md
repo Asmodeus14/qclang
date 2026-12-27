@@ -124,6 +124,8 @@ python python/test_wheel.py "dist/*.whl" --native compiler/target/debug/qclang  
 
 * Branch from `master`, and keep one topic per pull request.
 * Write commit messages in the imperative ("Add a hint for `&&`"), with at most 72 characters in the first line.
+* Issues are not reserved or assigned in advance. Open a pull request when your fix is ready; the issue is linked and assigned once the pull request is open.
+* Some AI assistance is fine if you understand the code. Say in the description what changed, why, and how you tested it. Where possible, keep AI attribution lines out of commit messages.
 * Use the standard `rustfmt` style. An `#[allow(...)]` needs a comment that explains it.
 
 Everyone follows the [code of conduct](CODE_OF_CONDUCT.md). Contributions are under the [Apache License 2.0](LICENSE).
