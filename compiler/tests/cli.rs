@@ -706,3 +706,101 @@ fn the_repl_fails_when_a_piped_program_does() {
         assert_eq!(stderr(&o).contains(" --> repl:1:"), code == 1);
     }
 }
+
+#[test]
+fn test_report_writes_json_with_counts_and_entries() {
+    let dir = scratch("cli_test_report");
+    write(&dir, "a.qc", BELL);
+    write(
+        &dir,
+        "b.qc",
+        &format!("// expect-error: used after measurement\n{}", BAD),
+    );
+    let run_report = || {
+        Command::new(env!("CARGO_BIN_EXE_qclang"))
+            .current_dir(&dir)
+            .args(["test", dir.to_str().unwrap(), "--report"])
+            .env_remove("NO_COLOR")
+            .env_remove("CLICOLOR")
+            .env_remove("CLICOLOR_FORCE")
+            .output()
+            .expect("failed to run qclang")
+    };
+
+    let o = run_report();
+    assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
+    let report: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(dir.join("test_report.json")).unwrap()).unwrap();
+    assert_eq!(report["passed"], 2);
+    assert_eq!(report["failed"], 0);
+    let results = report["results"].as_array().unwrap();
+    assert_eq!(results.len(), 2);
+    assert!(results.iter().all(|r| r["passed"] == true));
+    let files: Vec<&str> = results
+        .iter()
+        .map(|r| r["file"].as_str().unwrap())
+        .collect();
+    assert!(
+        files.contains(&"a.qc") && files.contains(&"b.qc"),
+        "{files:?}"
+    );
+
+    write(&dir, "b.qc", BAD);
+    let o = run_report();
+    assert_eq!(o.status.code(), Some(1));
+    let report: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(dir.join("test_report.json")).unwrap()).unwrap();
+    assert_eq!(report["passed"], 1);
+    assert_eq!(report["failed"], 1);
+    let results = report["results"].as_array().unwrap();
+    assert_eq!(results.len(), 2);
+    let failed_entry = results.iter().find(|r| r["file"] == "b.qc").unwrap();
+    assert_eq!(failed_entry["passed"], false);
+    assert!(!failed_entry["errors"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn run_no_opt_keeps_unoptimized_gates() {
+    let dir = scratch("cli_run_no_opt");
+    let src = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/optimization.qc"),
+    )
+    .unwrap();
+    let input = write(&dir, "optimization.qc", &src);
+    let parse_gates = |out: &str| -> usize {
+        out.lines()
+            .find_map(|line| {
+                let mut parts = line.split_whitespace();
+                (parts.next() == Some("gates"))
+                    .then(|| parts.next().unwrap().parse::<usize>().unwrap())
+            })
+            .unwrap_or_else(|| panic!("missing gates line in:\n{out}"))
+    };
+
+    let opt = qclang(&["run", input.to_str().unwrap()]);
+    assert!(opt.status.success(), "{}", stderr(&opt));
+    let opt_gates = parse_gates(&stdout(&opt));
+
+    let no_opt = qclang(&["run", input.to_str().unwrap(), "--no-opt"]);
+    assert!(no_opt.status.success(), "{}", stderr(&no_opt));
+    let no_opt_gates = parse_gates(&stdout(&no_opt));
+
+    assert_eq!(opt_gates, 1);
+    assert_eq!(no_opt_gates, 6);
+    assert!(no_opt_gates > opt_gates);
+}
+
+#[test]
+fn backends_local_lists_statevector_without_python_or_network() {
+    let o = Command::new(env!("CARGO_BIN_EXE_qclang"))
+        .args(["backends", "--provider", "local"])
+        .env_remove("QCLANG_PYTHON")
+        .env_remove("NO_COLOR")
+        .env_remove("CLICOLOR")
+        .env_remove("CLICOLOR_FORCE")
+        .output()
+        .expect("failed to run qclang");
+    assert!(o.status.success(), "{}", stderr(&o));
+    let out = stdout(&o);
+    assert!(out.contains("qclang-statevector"), "{}", out);
+}
