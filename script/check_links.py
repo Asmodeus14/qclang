@@ -13,6 +13,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 LINK = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 HTML_SRC = re.compile(r"""<img[^>]+src=["']([^"']+)["']""")
 SKIP_DIRS = {"target", ".git", "node_modules", ".venv"}
+# The build of the documentation site makes these. The pages are copies of docs/ whose links only
+# work on the site; website/scripts/check-site.mjs checks those.
+SKIP_PATHS = [ROOT / "website" / name for name in (".astro", "dist", "src/content/docs")]
 
 
 def slug(heading):
@@ -28,7 +31,12 @@ def anchors(path):
 
 
 def main():
-    files = [p for p in ROOT.rglob("*.md") if not SKIP_DIRS & set(p.relative_to(ROOT).parts)]
+    files = [
+        p
+        for p in ROOT.rglob("*.md")
+        if not SKIP_DIRS & set(p.relative_to(ROOT).parts)
+        and not any(p.is_relative_to(skipped) for skipped in SKIP_PATHS)
+    ]
     errors = 0
     checked = 0
     for md in sorted(files):
