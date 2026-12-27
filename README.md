@@ -161,6 +161,8 @@ The full table is in [docs/development/implementation-status.md](docs/developmen
 
 ## Documentation
 
+Everything is on the [documentation site](https://asmodeus14.github.io/qclang/docs/), with search. The same pages are in this repository:
+
 | | |
 |---|---|
 | [Getting started](docs/getting-started/quickstart.md) | Install, compile, first program |

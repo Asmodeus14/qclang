@@ -35,6 +35,7 @@ cargo test
 | `tests/`, `examples/` | Sample programs, and the Stage 1 and Stage 2 tests |
 | `python/`, `pyproject.toml` | The package for `pip install qclang` |
 | `docs/` | The documentation |
+| `website/` | Turns `docs/` into the [documentation site](https://asmodeus14.github.io/qclang/docs/) (Astro) |
 | `benchmarks/stage3/` | The bug contest. Its bugs, rules and results are fixed, so please do not change them |
 
 There is no Cargo workspace at the top. Run `cargo` inside `compiler/` or `wasm/`.

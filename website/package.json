@@ -1,0 +1,27 @@
+{
+  "name": "qclang-website",
+  "private": true,
+  "version": "0.1.0",
+  "description": "The QCLang documentation at https://asmodeus14.github.io/qclang/docs/",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "scripts": {
+    "sync": "node scripts/sync-docs.mjs",
+    "dev": "npm run sync && astro dev",
+    "build": "npm run sync && astro build",
+    "preview": "astro preview",
+    "test": "node --test tests/site.test.mjs"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "^0.43.4",
+    "@fontsource-variable/atkinson-hyperlegible-mono": "^6.0.0",
+    "@fontsource-variable/atkinson-hyperlegible-next": "^6.0.0",
+    "astro": "^7.5.3"
+  },
+  "devDependencies": {
+    "shiki": "^4.8.2"
+  }
+}

@@ -125,3 +125,6 @@ jobs:
       - name: Page and lesson tests
         working-directory: playground
         run: npm test
+
+      - name: Documentation site
+        uses: ./.github/actions/build-site

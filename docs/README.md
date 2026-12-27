@@ -1,5 +1,19 @@
 # QCLang documentation
 
+QCLang is a quantum programming language that checks what your code promises. You write next to a function what it should do, and the compiler simulates it exactly on every build:
+
+```rust
+fn bell(q: qreg[2]) -> qreg[2]
+    given 00 expect |00> + |11>
+{
+    H(q[0]);
+    CNOT(q[0], q[1]);
+    return q;
+}
+```
+
+The build stops if the function does something else. Programs compile to OpenQASM 3.
+
 Everything here describes the `master` branch. The latest release is [v0.3.0](https://github.com/Asmodeus14/qclang/releases/tag/v0.3.0).
 Where a feature is parsed but not compiled, or is only planned, the page says so.
 
@@ -42,6 +56,7 @@ Where a feature is parsed but not compiled, or is only planned, the page says so
 - [Rules](../benchmarks/stage3/README.md): how the bugs were chosen, and one command that repeats everything
 
 ## Development
+- [Documentation site](../website/README.md): how these pages become a website
 - [Implementation status](development/implementation-status.md): a feature-by-feature table
 - [Testing](development/testing.md): test suites, golden files, QASM validation
 - [Contributing](development/contributing.md): workflow and conventions

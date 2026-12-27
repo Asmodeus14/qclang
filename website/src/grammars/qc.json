@@ -1,0 +1,47 @@
+{
+  "name": "qc",
+  "displayName": "QCLang",
+  "scopeName": "source.qc",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#promise" },
+    { "include": "#code" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        { "name": "comment.line.double-slash.qc", "match": "//.*$" },
+        { "name": "comment.block.qc", "begin": "/\\*", "end": "\\*/" }
+      ]
+    },
+    "promise": {
+      "comment": "A line that starts with `given` or `expect`. Both can also be names of variables.",
+      "begin": "^\\s*(given|expect)\\b(?=\\s+[^\\s:=])",
+      "beginCaptures": { "1": { "name": "keyword.other.promise.qc" } },
+      "end": "$|(?=\\{)",
+      "patterns": [
+        { "include": "#comments" },
+        { "name": "keyword.other.promise.qc", "match": "\\b(given|expect|any|exactly|same|as|input)\\b" },
+        { "include": "#code" }
+      ]
+    },
+    "code": {
+      "patterns": [
+        { "name": "string.quoted.double.qc", "match": "\"[^\"]*\"" },
+        { "name": "constant.other.ket.qc", "match": "\\|[01]+>" },
+        {
+          "name": "keyword.control.qc",
+          "match": "\\b(if|else|while|for|in|range|break|continue|return|qif|qelse|qfor)\\b"
+        },
+        { "name": "storage.type.qc", "match": "\\b(fn|let|mut|type|struct|tuple)\\b" },
+        { "name": "support.type.qc", "match": "\\b(int|float|bool|string|qubit|qreg|cbit)\\b" },
+        { "name": "constant.language.qc", "match": "\\b(true|false)\\b" },
+        {
+          "name": "support.function.gate.qc",
+          "match": "\\b(?i:cnot|swap|rx|ry|rz|h|x|y|z|s|t)\\b(?=\\s*\\()|\\bmeasure\\b(?=\\s*\\()"
+        },
+        { "name": "constant.numeric.qc", "match": "\\b[0-9]+(\\.[0-9]*)?" }
+      ]
+    }
+  }
+}

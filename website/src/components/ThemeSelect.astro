@@ -1,0 +1,57 @@
+---
+import { Icon } from "@astrojs/starlight/components";
+---
+
+<theme-switch>
+  <button type="button" aria-label="Dark theme" aria-pressed="false">
+    <Icon name="moon" class="to-dark" />
+    <Icon name="sun" class="to-light" />
+  </button>
+</theme-switch>
+
+<script>
+  const root = document.documentElement;
+
+  // The page has two of these: in the header, and in the menu on small screens.
+  const show = () => {
+    for (const button of document.querySelectorAll("theme-switch button")) {
+      button.setAttribute("aria-pressed", String(root.dataset.theme === "dark"));
+    }
+  };
+
+  class ThemeSwitch extends HTMLElement {
+    connectedCallback() {
+      show();
+      this.querySelector("button")!.addEventListener("click", () => {
+        root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
+        localStorage.setItem("starlight-theme", root.dataset.theme);
+        show();
+      });
+    }
+  }
+  customElements.define("theme-switch", ThemeSwitch);
+</script>
+
+<style>
+  button {
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    color: var(--sl-color-text);
+    background: none;
+    cursor: pointer;
+  }
+
+  button:hover {
+    color: var(--sl-color-text-accent);
+  }
+
+  :global([data-theme="dark"]) .to-dark,
+  :global([data-theme="light"]) .to-light {
+    display: none;
+  }
+</style>
