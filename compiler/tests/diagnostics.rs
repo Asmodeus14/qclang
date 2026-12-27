@@ -75,6 +75,66 @@ fn a_missing_semicolon_is_shown_where_it_belongs() {
 }
 
 #[test]
+fn missing_type_hint_shows_example() {
+    shows(
+        r#"fn main() -> int {
+    qubit a = |0>;
+    let r = measure(a);
+    return 0;
+}
+"#,
+        r#"error[syntax]: expected ':' after variable name, found '='
+ --> x.qc:3:11
+  |
+3 |     let r = measure(a);
+  |           ^
+  |
+  = hint: write the type, as in `let r: cbit = measure(q);`
+"#,
+    );
+}
+
+#[test]
+fn range_dots_hint_shows_range_call() {
+    shows(
+        r#"fn main() -> int {
+    qubit a = |0>;
+    for i in 0..3 { X(a); }
+    return 0;
+}
+"#,
+        r#"error[syntax]: expected 'range', found 'float 0'
+ --> x.qc:3:14
+  |
+3 |     for i in 0..3 { X(a); }
+  |              ^^
+  |
+  = hint: write `range(start, end)`, as in `range(0, 3)`
+"#,
+    );
+}
+
+#[test]
+fn qfor_range_dots_hint_shows_range_call() {
+    shows(
+        r#"fn main() -> int {
+    qubit a = |0>;
+    qfor i in 0..3 { X(a); }
+    return 0;
+}
+"#,
+        r#"error[syntax]: expected 'range', found 'float 0'
+ --> x.qc:3:15
+  |
+3 |     qfor i in 0..3 { X(a); }
+  |               ^^
+  |
+  = hint: write `range(start, end)`, as in `range(0, 3)`
+"#,
+    );
+}
+
+#[test]
 fn an_error_inside_a_function_also_shows_the_call() {
     shows(
         r#"fn turn(q: qubit, n: int) -> qubit {
