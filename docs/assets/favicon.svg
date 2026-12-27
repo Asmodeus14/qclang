@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- The gaps are wider than in the logo, so that they stay open at 16 pixels. -->
+  <style>svg { color: #111827 } @media (prefers-color-scheme: dark) { svg { color: #F9FAFB } }</style>
+  <path fill="currentColor" d="M51.06 31.36A22 22 0 1 0 33.96 48.54L27.74 42.9A16 16 0 1 1 45.48 26.3Z"/>
+  <path fill="none" stroke="currentColor" stroke-width="6" d="M36 28.5L52 43L36 57.5"/>
+</svg>

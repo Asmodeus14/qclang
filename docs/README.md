@@ -54,7 +54,7 @@ Where a feature is parsed but not compiled, or is only planned, the page says so
 - [Quantum semantics](research/quantum-semantics.md)
 
 ## Images
-All images in [`assets/`](assets) are generated from the real compiler by
+The logo (`qclang-mark-light.svg`, `qclang-mark-dark.svg` and `favicon.svg`) is drawn by hand. All other images in [`assets/`](assets) are generated from the real compiler by
 [`script/docs/gen_diagrams.py`](../script/docs/gen_diagrams.py) (diagrams) and
 [`script/docs/capture_cli.py`](../script/docs/capture_cli.py) (terminal captures).
 Rebuild the release binary, then run both scripts to regenerate them.

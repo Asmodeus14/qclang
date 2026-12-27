@@ -1,4 +1,10 @@
-# QCLang
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/qclang-mark-dark.svg">
+    <img src="docs/assets/qclang-mark-light.svg" alt="" width="36" height="36" align="top">
+  </picture>
+  QCLang
+</h1>
 
 **A quantum programming language that checks what your code promises.** Write next to a function what it should do. The compiler simulates it exactly on every build, and stops if it does something else.
 
