@@ -49,6 +49,7 @@ Where a feature is parsed but not compiled, or is only planned, the page says so
 - History, not updated: the [audit](development/INITIAL_AUDIT.md) and the [report](development/FINAL_REPORT.md) of November 2026
 
 ## Research notes
+- [Related work](related-work.md): QCLang next to Guppy, Q#, Silq, Qrisp and MQT QCEC, and when to use one of them instead
 - [Design decisions](research/design-decisions.md)
 - [Quantum semantics](research/quantum-semantics.md)
 

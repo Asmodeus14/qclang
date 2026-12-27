@@ -1,0 +1,27 @@
+cff-version: 1.2.0
+message: "If you use QCLang in your work, please cite it using this metadata."
+type: software
+title: "QCLang"
+version: "0.3.0"
+date-released: "2026-12-26"
+license: Apache-2.0
+repository-code: "https://github.com/Asmodeus14/qclang"
+url: "https://asmodeus14.github.io/qclang/"
+authors:
+  - given-names: Abhay
+    family-names: Singh
+    alias: Asmodeus14
+abstract: >-
+  QCLang is a quantum programming language with a compiler that writes
+  OpenQASM 3. A function can state what it does with given and expect, and the
+  compiler checks this promise by exact simulation on every build, up to 20
+  qubits. Qubit ownership is affine: a qubit cannot be copied, or used after
+  its measurement. The compiler also runs in the browser as WebAssembly.
+keywords:
+  - quantum-computing
+  - quantum-programming-language
+  - openqasm-3
+  - affine-types
+  - compiler
+  - webassembly
+  - rust
