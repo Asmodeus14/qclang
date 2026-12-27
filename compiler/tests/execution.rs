@@ -9,7 +9,8 @@ mod common;
 use common::main_with;
 use qclang_compiler::execution::{self, Provider, RunRequest};
 use qclang_compiler::Compiler;
-use std::process::Command;
+use std::io::Write;
+use std::process::{Command, Stdio};
 
 fn request(provider: Provider, shots: usize) -> RunRequest {
     RunRequest {
@@ -234,6 +235,88 @@ fn qiskit_sim_matches_local_provider() {
     let request = request(Provider::QiskitSim, 10);
     let err = execution::execute(&res.qasm, &res.ir, &request).unwrap_err();
     assert!(err.contains("--provider local"), "{}", err);
+}
+
+/// The final state of every gate, for every input, against the state that Qiskit computes from the
+/// emitted OpenQASM. The bridge only samples, so this asks Qiskit directly.
+#[test]
+fn every_gate_has_the_same_state_in_qiskit() {
+    if !qiskit_available(&["qiskit", "qiskit_qasm3_import"]) {
+        return;
+    }
+    const COMPARE: &str = r#"
+import json, sys
+from qiskit import qasm3
+from qiskit.quantum_info import Statevector
+
+cases = json.load(sys.stdin)
+for case in cases:
+    circuit = qasm3.loads(case["qasm"])
+    # Qiskit writes the first qubit on the right.
+    state = Statevector(circuit.reverse_bits()).data
+    want = [complex(*a) for a in case["state"]]
+    worst = max(abs(a - b) for a, b in zip(state, want, strict=True))
+    if worst > 1e-9:
+        sys.exit(f"{case['gate']} differs by {worst}: Qiskit has {state}, QCLang has {want}")
+print(len(cases))
+"#;
+    let mut cases = Vec::new();
+    for gate in [
+        "H(q[0]);",
+        "X(q[1]);",
+        "Y(q[2]);",
+        "Z(q[0]);",
+        "S(q[1]);",
+        "Sdg(q[2]);",
+        "T(q[0]);",
+        "Tdg(q[1]);",
+        "SX(q[2]);",
+        "P(0.7, q[0]);",
+        "RX(0.7, q[1]);",
+        "RY(0.7, q[2]);",
+        "RZ(0.7, q[0]);",
+        "CNOT(q[0], q[1]);",
+        "CY(q[2], q[0]);",
+        "CZ(q[1], q[2]);",
+        "CH(q[0], q[2]);",
+        "CP(0.7, q[2], q[1]);",
+        "CRX(0.7, q[1], q[0]);",
+        "CRY(0.7, q[0], q[2]);",
+        "CRZ(0.7, q[2], q[1]);",
+        "SWAP(q[0], q[2]);",
+        "CCX(q[2], q[0], q[1]);",
+        "CSWAP(q[1], q[2], q[0]);",
+        // All of them in a row, so that a wrong phase of one gate reaches the next ones.
+        "H(q); T(q[0]); CRX(0.3, q[0], q[1]); SX(q[2]); CP(1.1, q[1], q[2]); CH(q[2], q[0]); \
+         CCX(q[0], q[1], q[2]); Sdg(q[1]); CRZ(-0.9, q[2], q[0]); CY(q[0], q[1]); P(2.5, q[2]); \
+         CSWAP(q[0], q[1], q[2]); CRY(0.4, q[1], q[2]); Tdg(q[2]); CZ(q[0], q[2]); H(q);",
+    ] {
+        for input in 0..8 {
+            let src = main_with(&format!("qreg q[3] = |{:03b}>; {}", input, gate));
+            let res = Compiler::compile_with_stats(&src, false).expect("compiles");
+            let branches = qclang_compiler::statevector::simulate(&res.ir).unwrap();
+            let (_, state) = branches[0].remaining();
+            let state: Vec<[f64; 2]> = state.iter().map(|a| [a.re, a.im]).collect();
+            cases.push(serde_json::json!({ "gate": gate, "qasm": res.qasm, "state": state }));
+        }
+    }
+
+    let mut python = Command::new(std::env::var_os("QCLANG_PYTHON").unwrap())
+        .args(["-c", COMPARE])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let input = serde_json::to_vec(&cases).unwrap();
+    python.stdin.take().unwrap().write_all(&input).unwrap();
+    let out = python.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "200");
 }
 
 #[test]

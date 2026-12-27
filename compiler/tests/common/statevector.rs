@@ -2,7 +2,8 @@
 //!
 //! It deliberately does not reuse the compiler's IR or simulator, so tests
 //! can check the emitted program itself. Supports the subset QCLang emits:
-//! h x y z s sdg t tdg rx ry rz cx swap and `measure` (recorded, not applied).
+//! h x y z s sdg t tdg sx p rx ry rz cx cy cz ch cp crx cry crz swap ccx cswap and `measure`
+//! (recorded, not applied).
 use num_complex::Complex;
 use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
@@ -67,10 +68,12 @@ pub fn run(qasm: &str) -> Circuit {
 }
 
 impl Circuit {
-    fn apply_1q(&mut self, t: usize, m: [[C; 2]; 2]) {
-        let bit = 1 << t;
+    /// Apply `m` to the last qubit where all others are 1.
+    fn apply_matrix(&mut self, q: &[usize], m: [[C; 2]; 2]) {
+        let (target, controls) = q.split_last().unwrap();
+        let bit = 1 << target;
         for i in 0..self.state.len() {
-            if i & bit == 0 {
+            if i & bit == 0 && controls.iter().all(|c| i >> c & 1 == 1) {
                 let (a, b) = (self.state[i], self.state[i | bit]);
                 self.state[i] = m[0][0] * a + m[0][1] * b;
                 self.state[i | bit] = m[1][0] * a + m[1][1] * b;
@@ -84,47 +87,48 @@ impl Circuit {
         let i = C::new(0.0, 1.0);
         let h = C::new(FRAC_1_SQRT_2, 0.0);
         let ph = |t: f64| C::from_polar(1.0, t);
-        match name {
-            "h" => self.apply_1q(q[0], [[h, h], [h, -h]]),
-            "x" => self.apply_1q(q[0], [[z, o], [o, z]]),
-            "y" => self.apply_1q(q[0], [[z, -i], [i, z]]),
-            "z" => self.apply_1q(q[0], [[o, z], [z, -o]]),
-            "s" => self.apply_1q(q[0], [[o, z], [z, i]]),
-            "sdg" => self.apply_1q(q[0], [[o, z], [z, -i]]),
-            "t" => self.apply_1q(q[0], [[o, z], [z, ph(PI / 4.0)]]),
-            "tdg" => self.apply_1q(q[0], [[o, z], [z, ph(-PI / 4.0)]]),
+        // Every `c` in front of a name is one more control: `ccx` is `x` with two.
+        let base = name.trim_start_matches('c');
+        let controls = name.len() - base.len();
+        let targets = if base == "swap" { 2 } else { 1 };
+        assert_eq!(q.len(), controls + targets, "wrong operands for {}", name);
+        let turn = || angle.unwrap_or_else(|| panic!("{} without an angle", name));
+        let matrix = match base {
+            "h" => [[h, h], [h, -h]],
+            "x" => [[z, o], [o, z]],
+            "y" => [[z, -i], [i, z]],
+            "z" => [[o, z], [z, -o]],
+            "s" => [[o, z], [z, i]],
+            "sdg" => [[o, z], [z, -i]],
+            "t" => [[o, z], [z, ph(PI / 4.0)]],
+            "tdg" => [[o, z], [z, ph(-PI / 4.0)]],
+            // The square root of x: the eigenvalues 1 and -1 become 1 and i.
+            "sx" => [
+                [(o + i) * 0.5, (o - i) * 0.5],
+                [(o - i) * 0.5, (o + i) * 0.5],
+            ],
+            "p" => [[o, z], [z, ph(turn())]],
             "rx" => {
-                let t = angle.unwrap();
-                let (c, s) = ((t / 2.0).cos(), (t / 2.0).sin());
-                self.apply_1q(q[0], [[o * c, -i * s], [-i * s, o * c]])
+                let (c, s) = ((turn() / 2.0).cos(), (turn() / 2.0).sin());
+                [[o * c, -i * s], [-i * s, o * c]]
             }
             "ry" => {
-                let t = angle.unwrap();
-                let (c, s) = ((t / 2.0).cos(), (t / 2.0).sin());
-                self.apply_1q(q[0], [[o * c, -o * s], [o * s, o * c]])
+                let (c, s) = ((turn() / 2.0).cos(), (turn() / 2.0).sin());
+                [[o * c, -o * s], [o * s, o * c]]
             }
-            "rz" => {
-                let t = angle.unwrap();
-                self.apply_1q(q[0], [[ph(-t / 2.0), z], [z, ph(t / 2.0)]])
-            }
-            "cx" => {
-                let (cb, tb) = (1 << q[0], 1 << q[1]);
-                for idx in 0..self.state.len() {
-                    if idx & cb != 0 && idx & tb == 0 {
-                        self.state.swap(idx, idx | tb);
-                    }
-                }
-            }
+            "rz" => [[ph(-turn() / 2.0), z], [z, ph(turn() / 2.0)]],
             "swap" => {
-                let (ab, bb) = (1 << q[0], 1 << q[1]);
-                for idx in 0..self.state.len() {
-                    if idx & ab != 0 && idx & bb == 0 {
-                        self.state.swap(idx, idx ^ ab ^ bb);
-                    }
+                // Three cx, each with the controls of the whole gate.
+                let (rest, ab) = q.split_at(controls);
+                for (from, to) in [(ab[0], ab[1]), (ab[1], ab[0]), (ab[0], ab[1])] {
+                    let operands = [rest, &[from, to]].concat();
+                    self.apply_matrix(&operands, [[z, o], [o, z]]);
                 }
+                return;
             }
-            other => panic!("unsupported gate in test simulator: {}", other),
-        }
+            _ => panic!("unsupported gate in test simulator: {}", name),
+        };
+        self.apply_matrix(q, matrix);
     }
 
     /// Probability distribution over the measured qubits, keyed by the bit

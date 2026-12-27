@@ -164,14 +164,14 @@ impl QirAnalyzer {
                     for arg in args {
                         let QirValue::Qubit(q) = arg else {
                             self.errors.push(bug(format!(
-                                "Gate {:?} has a non-qubit operand {:?}",
+                                "Gate {} has a non-qubit operand {:?}",
                                 gate, arg
                             )));
                             continue;
                         };
                         if !state.qubits.contains(q) {
                             self.errors.push(bug(format!(
-                                "Gate {:?} uses unallocated qubit {}",
+                                "Gate {} uses unallocated qubit {}",
                                 gate,
                                 name(q)
                             )));
@@ -179,7 +179,7 @@ impl QirAnalyzer {
                         if let Some(m) = state.measured.get(q) {
                             self.errors.push(misuse(
                                 format!(
-                                    "Qubit {} is used by gate {:?} after it was measured",
+                                    "Qubit {} is used by gate {} after it was measured",
                                     name(q),
                                     gate
                                 ),
@@ -189,7 +189,7 @@ impl QirAnalyzer {
                         }
                         if !seen.insert(*q) {
                             self.errors.push(misuse(
-                                format!("Gate {:?} names qubit {} more than once", gate, name(q)),
+                                format!("Gate {} names qubit {} more than once", gate, name(q)),
                                 "A multi-qubit gate needs distinct qubits",
                                 None,
                             ));
@@ -197,7 +197,7 @@ impl QirAnalyzer {
                     }
                     if args.len() != gate.arity() {
                         self.errors.push(bug(format!(
-                            "Gate {:?} expects {} operand(s), got {}",
+                            "Gate {} expects {} operand(s), got {}",
                             gate,
                             gate.arity(),
                             args.len()

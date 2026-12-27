@@ -663,30 +663,37 @@ pub fn evaluate(flat: &Flattened) -> Result<Distribution, String> {
 fn apply(state: &mut [C], gate: &QirGate, qubits: &[usize]) -> Result<(), String> {
     // Single-qubit unitaries are all the same loop over disjoint index pairs, differing only in the
     // 2x2 matrix — writing that loop once is what keeps a sign error from living in only one gate.
-    let one = |m: [C; 4], t: usize, state: &mut [C]| {
-        for i in 0..state.len() {
-            if i >> t & 1 != 0 {
-                continue;
-            }
-            let j = i | 1 << t;
-            let (a, b) = (state[i], state[j]);
-            state[i] = m[0].mul(a).add(m[1].mul(b));
-            state[j] = m[2].mul(a).add(m[3].mul(b));
-        }
-    };
+    // Their controlled versions use the same matrices, for the pairs where the control is 1.
+    let one = |m: [C; 4], t: usize, state: &mut [C]| unitary::<false>(state, 0, t, m);
+    let controlled = |m: [C; 4], state: &mut [C]| unitary::<true>(state, qubits[0], qubits[1], m);
     let r = |v: f64| C { re: v, im: 0.0 };
     let im = |v: f64| C { re: 0.0, im: v };
     const ISQRT2: f64 = core::f64::consts::FRAC_1_SQRT_2;
+    let hadamard = [r(ISQRT2), r(ISQRT2), r(ISQRT2), r(-ISQRT2)];
+    let pauli_y = [C::ZERO, im(-1.0), im(1.0), C::ZERO];
+    let pauli_z = [C::ONE, C::ZERO, C::ZERO, r(-1.0)];
+    let phase = |angle: f64| {
+        let (s, c) = angle.sin_cos();
+        [C::ONE, C::ZERO, C::ZERO, C { re: c, im: s }]
+    };
+    let rx = |angle: f64| {
+        let (s, c) = (angle / 2.0).sin_cos();
+        [r(c), im(-s), im(-s), r(c)]
+    };
+    let ry = |angle: f64| {
+        let (s, c) = (angle / 2.0).sin_cos();
+        [r(c), r(-s), r(s), r(c)]
+    };
+    let rz = |angle: f64| {
+        let (s, c) = (angle / 2.0).sin_cos();
+        [C { re: c, im: -s }, C::ZERO, C::ZERO, C { re: c, im: s }]
+    };
 
     match gate {
-        QirGate::H => one(
-            [r(ISQRT2), r(ISQRT2), r(ISQRT2), r(-ISQRT2)],
-            qubits[0],
-            state,
-        ),
+        QirGate::H => one(hadamard, qubits[0], state),
         QirGate::X => one([C::ZERO, C::ONE, C::ONE, C::ZERO], qubits[0], state),
-        QirGate::Y => one([C::ZERO, im(-1.0), im(1.0), C::ZERO], qubits[0], state),
-        QirGate::Z => one([C::ONE, C::ZERO, C::ZERO, r(-1.0)], qubits[0], state),
+        QirGate::Y => one(pauli_y, qubits[0], state),
+        QirGate::Z => one(pauli_z, qubits[0], state),
         QirGate::S => one([C::ONE, C::ZERO, C::ZERO, im(1.0)], qubits[0], state),
         QirGate::Sdg => one([C::ONE, C::ZERO, C::ZERO, im(-1.0)], qubits[0], state),
         QirGate::T => one(
@@ -715,7 +722,19 @@ fn apply(state: &mut [C], gate: &QirGate, qubits: &[usize]) -> Result<(), String
             qubits[0],
             state,
         ),
+        QirGate::P(angle) => one(phase(*angle), qubits[0], state),
+        QirGate::SX => {
+            let (a, b) = (C { re: 0.5, im: 0.5 }, C { re: 0.5, im: -0.5 });
+            one([a, b, b, a], qubits[0], state)
+        }
         QirGate::CNOT => controlled_x(state, qubits[0], qubits[1]),
+        QirGate::CY => controlled(pauli_y, state),
+        QirGate::CZ => controlled(pauli_z, state),
+        QirGate::CH => controlled(hadamard, state),
+        QirGate::CP(angle) => controlled(phase(*angle), state),
+        QirGate::CRX(angle) => controlled(rx(*angle), state),
+        QirGate::CRY(angle) => controlled(ry(*angle), state),
+        QirGate::CRZ(angle) => controlled(rz(*angle), state),
         QirGate::Toffoli => {
             for i in 0..state.len() {
                 if i >> qubits[0] & 1 == 1 && i >> qubits[1] & 1 == 1 && i >> qubits[2] & 1 == 0 {
@@ -739,22 +758,9 @@ fn apply(state: &mut [C], gate: &QirGate, qubits: &[usize]) -> Result<(), String
                 }
             }
         }
-        QirGate::RX(angle) => {
-            let (s, c) = (angle / 2.0).sin_cos();
-            one([r(c), im(-s), im(-s), r(c)], qubits[0], state)
-        }
-        QirGate::RY(angle) => {
-            let (s, c) = (angle / 2.0).sin_cos();
-            one([r(c), r(-s), r(s), r(c)], qubits[0], state)
-        }
-        QirGate::RZ(angle) => {
-            let (s, c) = (angle / 2.0).sin_cos();
-            one(
-                [C { re: c, im: -s }, C::ZERO, C::ZERO, C { re: c, im: s }],
-                qubits[0],
-                state,
-            )
-        }
+        QirGate::RX(angle) => one(rx(*angle), qubits[0], state),
+        QirGate::RY(angle) => one(ry(*angle), qubits[0], state),
+        QirGate::RZ(angle) => one(rz(*angle), qubits[0], state),
         // Nothing in the language produces this gate.
         QirGate::U3(..) => return Err("the gate `u3` cannot be simulated".to_string()),
         QirGate::Custom { name, .. } => {
@@ -765,6 +771,19 @@ fn apply(state: &mut [C], gate: &QirGate, qubits: &[usize]) -> Result<(), String
         }
     }
     Ok(())
+}
+
+/// Apply the matrix `m` to `target`: everywhere, or if `CONTROLLED` only where `control` is 1.
+fn unitary<const CONTROLLED: bool>(state: &mut [C], control: usize, target: usize, m: [C; 4]) {
+    for i in 0..state.len() {
+        if i >> target & 1 != 0 || CONTROLLED && i >> control & 1 == 0 {
+            continue;
+        }
+        let j = i | 1 << target;
+        let (a, b) = (state[i], state[j]);
+        state[i] = m[0].mul(a).add(m[1].mul(b));
+        state[j] = m[2].mul(a).add(m[3].mul(b));
+    }
 }
 
 fn controlled_x(state: &mut [C], control: usize, target: usize) {

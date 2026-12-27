@@ -38,8 +38,9 @@ test("a page gets a title, a description and its own address on GitHub", () => {
 test("the grammar has every word and gate of the compiler", () => {
   const lexer = read("compiler/src/lexer.rs");
   const words = [...lexer.matchAll(/#\[token\("([a-z]+)"\)\]/g)].map((match) => match[1]);
-  const gates = lexer.match(/^\s*("h" \|.*)$/m)[1].match(/[a-z]+/g);
-  assert.ok(words.length > 20 && gates.length > 10);
+  const names = lexer.match(/fn is_gate_name[^}]*?matches!\(([^}]*)\)/s)[1].matchAll(/"([a-z]+)"/g);
+  const gates = [...names].map((match) => match[1]);
+  assert.ok(words.length > 20 && gates.length > 20);
   const patterns = grammar.repository.code.patterns.map(({ match }) => match);
   const listed = (index) => patterns[index].match(/\(([^()]*)\)/)[1].replace("?i:", "").split("|");
   const reserved = grammar.repository.code.patterns.flatMap(({ name }, i) =>

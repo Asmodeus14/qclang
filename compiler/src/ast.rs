@@ -45,13 +45,29 @@ pub enum Gate {
     X,
     Y,
     Z,
-    CNOT,
+    S,
+    Sdg,
+    T,
+    Tdg,
+    SX,
+    P(Box<Expr>),
     RX(Box<Expr>),
     RY(Box<Expr>),
     RZ(Box<Expr>),
-    T,
-    S,
+    // The control comes first.
+    CNOT,
+    CY,
+    CZ,
+    CH,
+    CP(Box<Expr>),
+    CRX(Box<Expr>),
+    CRY(Box<Expr>),
+    CRZ(Box<Expr>),
     SWAP,
+    /// Two controls, then the target.
+    CCX,
+    /// One control, then the two qubits to swap.
+    CSWAP,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -389,18 +405,47 @@ impl Stmt {
 }
 
 impl Gate {
+    /// How many qubits it takes.
     pub fn arity(&self) -> usize {
         match self {
             Gate::H
             | Gate::X
             | Gate::Y
             | Gate::Z
+            | Gate::S
+            | Gate::Sdg
+            | Gate::T
+            | Gate::Tdg
+            | Gate::SX
+            | Gate::P(_)
             | Gate::RX(_)
             | Gate::RY(_)
-            | Gate::RZ(_)
-            | Gate::T
-            | Gate::S => 1,
-            Gate::CNOT | Gate::SWAP => 2,
+            | Gate::RZ(_) => 1,
+            Gate::CNOT
+            | Gate::CY
+            | Gate::CZ
+            | Gate::CH
+            | Gate::CP(_)
+            | Gate::CRX(_)
+            | Gate::CRY(_)
+            | Gate::CRZ(_)
+            | Gate::SWAP => 2,
+            Gate::CCX | Gate::CSWAP => 3,
+        }
+    }
+
+    /// The angle, which comes before the qubits.
+    pub fn angle(&self) -> Option<&Expr> {
+        match self {
+            Gate::P(angle)
+            | Gate::RX(angle)
+            | Gate::RY(angle)
+            | Gate::RZ(angle)
+            | Gate::CP(angle)
+            | Gate::CRX(angle)
+            | Gate::CRY(angle)
+            | Gate::CRZ(angle) => Some(angle),
+            _ => None,
         }
     }
 }

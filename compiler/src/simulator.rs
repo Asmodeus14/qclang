@@ -159,24 +159,41 @@ impl Simulator {
             QirGate::Sdg => self.apply_1q(qs[0], [[one, zero], [zero, -i]]),
             QirGate::T => self.apply_1q(qs[0], [[one, zero], [zero, phase(PI / 4.0)]]),
             QirGate::Tdg => self.apply_1q(qs[0], [[one, zero], [zero, phase(-PI / 4.0)]]),
-            QirGate::RX(t) => {
-                let (c, s) = ((t / 2.0).cos(), (t / 2.0).sin());
-                self.apply_1q(qs[0], [[one * c, -i * s], [-i * s, one * c]])
+            QirGate::P(t) => self.apply_1q(qs[0], [[one, zero], [zero, phase(*t)]]),
+            QirGate::SX => {
+                let (a, b) = ((one + i) / 2.0, (one - i) / 2.0);
+                self.apply_1q(qs[0], [[a, b], [b, a]])
             }
-            QirGate::RY(t) => {
-                let (c, s) = ((t / 2.0).cos(), (t / 2.0).sin());
-                self.apply_1q(qs[0], [[one * c, -one * s], [one * s, one * c]])
-            }
-            QirGate::RZ(t) => {
-                self.apply_1q(qs[0], [[phase(-t / 2.0), zero], [zero, phase(t / 2.0)]])
-            }
+            QirGate::RX(t) => self.apply_1q(qs[0], rx(*t)),
+            QirGate::RY(t) => self.apply_1q(qs[0], ry(*t)),
+            QirGate::RZ(t) => self.apply_1q(qs[0], rz(*t)),
             QirGate::CNOT => self.apply_cx(qs[0], qs[1]),
+            QirGate::CY => self.apply_controlled(qs[0], qs[1], [[zero, -i], [i, zero]]),
+            QirGate::CZ => self.apply_controlled(qs[0], qs[1], [[one, zero], [zero, -one]]),
+            QirGate::CH => {
+                let h = one / SQRT_2;
+                self.apply_controlled(qs[0], qs[1], [[h, h], [h, -h]])
+            }
+            QirGate::CP(t) => self.apply_controlled(qs[0], qs[1], [[one, zero], [zero, phase(*t)]]),
+            QirGate::CRX(t) => self.apply_controlled(qs[0], qs[1], rx(*t)),
+            QirGate::CRY(t) => self.apply_controlled(qs[0], qs[1], ry(*t)),
+            QirGate::CRZ(t) => self.apply_controlled(qs[0], qs[1], rz(*t)),
             QirGate::SWAP => {
                 self.apply_cx(qs[0], qs[1]);
                 self.apply_cx(qs[1], qs[0]);
                 self.apply_cx(qs[0], qs[1]);
             }
-            _ => return Err(format!("Simulator doesn't support gate {:?} yet", gate)),
+            QirGate::Toffoli => {
+                let controls = 1 << qs[0] | 1 << qs[1];
+                self.swap_pairs(controls, 0, 1 << qs[2]);
+            }
+            QirGate::Fredkin => {
+                // Of the two qubits, one is 1 and the other 0: exchange them.
+                self.swap_pairs(1 << qs[0], 1 << qs[1], 1 << qs[2]);
+            }
+            QirGate::U3(..) | QirGate::Custom { .. } => {
+                return Err(format!("Simulator doesn't support gate {:?} yet", gate))
+            }
         }
         Ok(())
     }
@@ -190,6 +207,29 @@ impl Simulator {
                 let b = self.state[idx | bit];
                 self.state[idx] = m[0][0] * a + m[0][1] * b;
                 self.state[idx | bit] = m[1][0] * a + m[1][1] * b;
+            }
+        }
+    }
+
+    /// Apply `m` to `target` where `control` is 1.
+    fn apply_controlled(&mut self, control: usize, target: usize, m: [[Complex<f64>; 2]; 2]) {
+        let (control, bit) = (1 << control, 1 << target);
+        for idx in 0..self.state.len() {
+            if idx & control != 0 && idx & bit == 0 {
+                let a = self.state[idx];
+                let b = self.state[idx | bit];
+                self.state[idx] = m[0][0] * a + m[0][1] * b;
+                self.state[idx | bit] = m[1][0] * a + m[1][1] * b;
+            }
+        }
+    }
+
+    /// Exchange the amplitudes of every index that has all bits of `on` and `from`, but not `to`,
+    /// with the index that has `to` instead of `from`.
+    fn swap_pairs(&mut self, on: usize, from: usize, to: usize) {
+        for idx in 0..self.state.len() {
+            if idx & on == on && idx & from == from && idx & to == 0 {
+                self.state.swap(idx, idx ^ from ^ to);
             }
         }
     }
@@ -269,6 +309,24 @@ impl Simulator {
         }
         result
     }
+}
+
+fn rx(t: f64) -> [[Complex<f64>; 2]; 2] {
+    let (s, c) = (t / 2.0).sin_cos();
+    let (c, s) = (Complex::new(c, 0.0), Complex::new(0.0, -s));
+    [[c, s], [s, c]]
+}
+
+fn ry(t: f64) -> [[Complex<f64>; 2]; 2] {
+    let (s, c) = (t / 2.0).sin_cos();
+    let (c, s) = (Complex::new(c, 0.0), Complex::new(s, 0.0));
+    [[c, -s], [s, c]]
+}
+
+fn rz(t: f64) -> [[Complex<f64>; 2]; 2] {
+    let zero = Complex::new(0.0, 0.0);
+    let phase = |theta: f64| Complex::from_polar(1.0, theta);
+    [[phase(-t / 2.0), zero], [zero, phase(t / 2.0)]]
 }
 
 impl Default for Simulator {

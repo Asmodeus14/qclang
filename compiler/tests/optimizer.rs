@@ -34,6 +34,84 @@ fn cnot_pairs_cancel_only_with_identical_operands() {
     );
 }
 
+/// What `-O` leaves of these gates on `q[0]`, `q[1]` and `q[2]`. Without a measurement, every qubit
+/// counts as used, so only cancellation can remove something.
+fn left_of(gates: &str) -> usize {
+    let src = main_with(&format!("qreg q[3] = |000>; {}", gates));
+    body(&compile_opt(&src).unwrap()).len()
+}
+
+#[test]
+fn a_gate_cancels_with_its_inverse() {
+    for (first, second) in [
+        ("S(q[0]);", "Sdg(q[0]);"),
+        ("T(q[0]);", "Tdg(q[0]);"),
+        ("CNOT(q[0], q[1]);", "CNOT(q[0], q[1]);"),
+        ("CY(q[0], q[1]);", "CY(q[0], q[1]);"),
+        ("CZ(q[0], q[1]);", "CZ(q[0], q[1]);"),
+        ("CH(q[0], q[1]);", "CH(q[0], q[1]);"),
+        ("SWAP(q[0], q[1]);", "SWAP(q[0], q[1]);"),
+        ("CCX(q[0], q[1], q[2]);", "CCX(q[0], q[1], q[2]);"),
+        ("CSWAP(q[0], q[1], q[2]);", "CSWAP(q[0], q[1], q[2]);"),
+    ] {
+        assert_eq!(left_of(&format!("{first} {second}")), 0, "{first} {second}");
+        assert_eq!(left_of(&format!("{second} {first}")), 0, "{second} {first}");
+        assert_eq!(left_of(&format!("{first} H(q[0]); {second}")), 3, "{first}");
+    }
+}
+
+#[test]
+fn gates_that_are_not_inverse_stay() {
+    for pair in [
+        "S(q[0]); S(q[0]);",
+        "Sdg(q[0]); Sdg(q[0]);",
+        "T(q[0]); T(q[0]);",
+        "S(q[0]); Tdg(q[0]);",
+        "S(q[0]); Sdg(q[1]);",
+        "SX(q[0]); SX(q[0]);",
+        "P(0.5, q[0]); P(0.5, q[0]);",
+        "CP(0.5, q[0], q[1]); CP(0.5, q[0], q[1]);",
+        "CRX(0.5, q[0], q[1]); CRX(0.5, q[0], q[1]);",
+        "CRY(0.5, q[0], q[1]); CRY(0.5, q[0], q[1]);",
+        "CRZ(0.5, q[0], q[1]); CRZ(0.5, q[0], q[1]);",
+        "CZ(q[0], q[1]); CZ(q[0], q[2]);",
+        "CZ(q[0], q[1]); CY(q[0], q[1]);",
+        "CY(q[0], q[1]); CY(q[1], q[0]);",
+        "CH(q[0], q[1]); CH(q[1], q[0]);",
+        "CCX(q[0], q[1], q[2]); CCX(q[0], q[2], q[1]);",
+        "CSWAP(q[0], q[1], q[2]); CSWAP(q[1], q[0], q[2]);",
+        "CCX(q[0], q[1], q[2]); CSWAP(q[0], q[1], q[2]);",
+    ] {
+        assert_eq!(left_of(pair), 2, "{pair}");
+    }
+}
+
+#[test]
+fn gates_on_three_qubits_keep_their_partners_alive() {
+    let src = |gate: &str| {
+        main_with(&format!(
+            "qreg q[4] = |0000>; H(q[0]); H(q[1]); X(q[2]); H(q[3]); {} let r: cbit = measure(q[2]);",
+            gate
+        ))
+    };
+    for (gate, line) in [
+        ("CCX(q[0], q[1], q[2]);", "ccx q[0], q[1], q[2];"),
+        ("CSWAP(q[0], q[1], q[2]);", "cswap q[0], q[1], q[2];"),
+    ] {
+        // Only `q[3]` is dead.
+        assert_eq!(
+            body(&compile_opt(&src(gate)).unwrap()),
+            [
+                "h q[0];",
+                "h q[1];",
+                "x q[2];",
+                line,
+                "c[0] = measure q[2];"
+            ]
+        );
+    }
+}
+
 #[test]
 fn non_adjacent_pairs_are_not_cancelled() {
     // H(a) H(b) H(a): the two H(a) are not adjacent in program order; the
@@ -145,30 +223,53 @@ impl Lcg {
 
 /// A random QCLang program over `n` qubits, biased towards cancellable pairs.
 fn random_program(rng: &mut Lcg, n: usize, gates: usize, measure: &[usize]) -> String {
-    const ONE: [&str; 6] = ["H", "X", "Y", "Z", "S", "T"];
+    const ONE: [&str; 9] = ["H", "X", "Y", "Z", "S", "Sdg", "T", "Tdg", "SX"];
+    const TWO: [&str; 5] = ["CNOT", "CY", "CZ", "CH", "SWAP"];
+    const TURN: [&str; 8] = ["P", "RX", "RY", "RZ", "CP", "CRX", "CRY", "CRZ"];
     let mut s = format!("qreg q[{}] = |{}>;\n", n, "0".repeat(n));
-    let mut last: Option<String> = None;
+    // The start of the last statement and its qubits.
+    let mut last: Option<(String, Vec<usize>)> = None;
     for _ in 0..gates {
-        // repeat the previous gate 30% of the time to create cancellations
-        let stmt = match (&last, rng.next(10)) {
-            (Some(prev), 0..=2) => prev.clone(),
-            _ => match rng.next(4) {
-                0 => {
-                    let a = rng.next(n);
-                    let b = (a + 1 + rng.next(n - 1)) % n;
-                    format!("CNOT(q[{}], q[{}]);", a, b)
+        let (start, qubits) = match (last.take(), rng.next(10)) {
+            // Repeat it, or its inverse, 30% of the time to create cancellations ...
+            (Some((start, qubits)), 0..=2) => {
+                let inverse = match (start.as_str(), rng.next(3)) {
+                    ("S(", 1..) => "Sdg(",
+                    ("Sdg(", 1..) => "S(",
+                    ("T(", 1..) => "Tdg(",
+                    ("Tdg(", 1..) => "T(",
+                    (same, _) => same,
+                };
+                (inverse.to_string(), qubits)
+            }
+            // ... or with the qubits in another order, which often is not the inverse.
+            (Some((start, mut qubits)), 3) => {
+                qubits.rotate_left(1);
+                (start, qubits)
+            }
+            _ => {
+                let (start, count) = match rng.next(6) {
+                    0 | 1 => (format!("{}(", TWO[rng.next(TWO.len())]), 2),
+                    2 => {
+                        let gate = TURN[rng.next(TURN.len())];
+                        let angle = rng.next(7) as f64 * 0.5 - 1.5;
+                        let count = if gate.starts_with('C') { 2 } else { 1 };
+                        (format!("{}({}, ", gate, angle), count)
+                    }
+                    3 if n > 2 => (["CCX(", "CSWAP("][rng.next(2)].to_string(), 3),
+                    _ => (format!("{}(", ONE[rng.next(ONE.len())]), 1),
+                };
+                let mut qubits: Vec<usize> = (0..n).collect();
+                for k in 0..n {
+                    qubits.swap(k, k + rng.next(n - k));
                 }
-                1 => format!(
-                    "RZ({}, q[{}]);",
-                    rng.next(7) as f64 * 0.5 - 1.5,
-                    rng.next(n)
-                ),
-                _ => format!("{}(q[{}]);", ONE[rng.next(ONE.len())], rng.next(n)),
-            },
+                qubits.truncate(count);
+                (start, qubits)
+            }
         };
-        s.push_str(&stmt);
-        s.push('\n');
-        last = Some(stmt);
+        let operands: Vec<String> = qubits.iter().map(|q| format!("q[{}]", q)).collect();
+        s.push_str(&format!("{}{});\n", start, operands.join(", ")));
+        last = Some((start, qubits));
     }
     for q in measure {
         s.push_str(&format!("let m{}: cbit = measure(q[{}]);\n", q, q));
@@ -180,7 +281,7 @@ fn random_program(rng: &mut Lcg, n: usize, gates: usize, measure: &[usize]) -> S
 fn optimization_preserves_the_state_of_measurement_free_circuits() {
     let mut rng = Lcg(0x5eed_0001);
     let mut removed = 0;
-    for _ in 0..200 {
+    for _ in 0..400 {
         let n = 2 + rng.next(3);
         let gates = 4 + rng.next(20);
         let src = random_program(&mut rng, n, gates, &[]);
@@ -200,7 +301,7 @@ fn optimization_preserves_the_state_of_measurement_free_circuits() {
 fn optimization_preserves_measured_distributions() {
     let mut rng = Lcg(0x5eed_0002);
     let mut removed = 0;
-    for _ in 0..200 {
+    for _ in 0..400 {
         let n = 3 + rng.next(2);
         // measure a random non-empty subset, leaving some qubits dead
         let measured: Vec<usize> = (0..n).filter(|_| rng.next(2) == 0).collect();

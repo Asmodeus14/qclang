@@ -8,7 +8,7 @@
     { "name": "string.quoted.double.qasm", "match": "\"[^\"]*\"" },
     { "name": "keyword.control.qasm", "match": "\\b(OPENQASM|include|if|else|for|while|in|return|end|gate|def)\\b" },
     { "name": "support.type.qasm", "match": "\\b(qubit|bit|int|uint|float|angle|bool|const|input|output)\\b" },
-    { "name": "support.function.gate.qasm", "match": "\\b(measure|reset|barrier)\\b|\\b(h|x|y|z|s|t|sdg|tdg|rx|ry|rz|cx|swap)\\b(?=\\s*(\\(|[a-z_]))" },
+    { "name": "support.function.gate.qasm", "match": "\\b(measure|reset|barrier)\\b|\\b(h|x|y|z|s|t|sdg|tdg|sx|p|rx|ry|rz|cx|cy|cz|ch|cp|crx|cry|crz|swap|ccx|cswap)\\b(?=\\s*(\\(|[a-z_]))" },
     { "name": "constant.numeric.qasm", "match": "\\b[0-9]+(\\.[0-9]*)?" }
   ]
 }

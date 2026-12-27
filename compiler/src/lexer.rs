@@ -274,9 +274,43 @@ pub fn is_keyword(word: &str) -> bool {
         ))
 }
 
+/// Is this the name of a built-in gate, in upper or lower case?
 pub fn is_gate_name(name: &str) -> bool {
     matches!(
         name.to_lowercase().as_str(),
-        "h" | "x" | "y" | "z" | "cnot" | "rx" | "ry" | "rz" | "t" | "s" | "swap"
+        "h" | "x"
+            | "y"
+            | "z"
+            | "s"
+            | "sdg"
+            | "t"
+            | "tdg"
+            | "sx"
+            | "p"
+            | "rx"
+            | "ry"
+            | "rz"
+            | "cnot"
+            | "cy"
+            | "cz"
+            | "ch"
+            | "cp"
+            | "crx"
+            | "cry"
+            | "crz"
+            | "swap"
+            | "ccx"
+            | "cswap"
     )
+}
+
+/// Gates that version 0.3.0 did not have. Programs from that time define functions such as `ccx`
+/// themselves, and these programs have to keep their meaning. So a function with the name of one of
+/// these gates replaces the gate in its program. The names of the older gates are reserved.
+pub fn is_replaceable_gate(name: &str) -> bool {
+    is_gate_name(name)
+        && !matches!(
+            name.to_lowercase().as_str(),
+            "h" | "x" | "y" | "z" | "s" | "t" | "rx" | "ry" | "rz" | "cnot" | "swap"
+        )
 }

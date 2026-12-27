@@ -178,6 +178,10 @@ fn qubits_of(args: &[QirValue]) -> Vec<QubitId> {
 }
 
 /// Is `g2 · g1` the identity when both act on identical operand lists?
+///
+/// The product has to be exactly 1, not only up to a global phase, because the pass preserves the
+/// entire state. A controlled gate is its own inverse if the gate that it controls is, and
+/// H² = X² = Y² = Z² = SWAP² = 1.
 pub fn gates_cancel(g1: &QirGate, g2: &QirGate) -> bool {
     matches!(
         (g1, g2),
@@ -187,7 +191,11 @@ pub fn gates_cancel(g1: &QirGate, g2: &QirGate) -> bool {
             | (QirGate::Z, QirGate::Z)
             | (QirGate::CNOT, QirGate::CNOT)
             | (QirGate::SWAP, QirGate::SWAP)
+            | (QirGate::CY, QirGate::CY)
+            | (QirGate::CZ, QirGate::CZ)
+            | (QirGate::CH, QirGate::CH)
             | (QirGate::Toffoli, QirGate::Toffoli)
+            | (QirGate::Fredkin, QirGate::Fredkin)
             | (QirGate::S, QirGate::Sdg)
             | (QirGate::Sdg, QirGate::S)
             | (QirGate::T, QirGate::Tdg)

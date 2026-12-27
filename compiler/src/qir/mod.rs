@@ -207,12 +207,8 @@ fn format_op(op: &QirOp) -> String {
         QirOp::AllocCbit { cbit, .. } => format!("{} = alloc_cbit", cbit),
         QirOp::ApplyGate { gate, args, .. } => {
             let name = match gate {
-                QirGate::RX(a) => format!("rx({})", a),
-                QirGate::RY(a) => format!("ry({})", a),
-                QirGate::RZ(a) => format!("rz({})", a),
                 QirGate::CNOT => "cnot".to_string(),
-                QirGate::SWAP => "swap".to_string(),
-                other => format!("{:?}", other).to_lowercase(),
+                other => other.to_qasm_name(),
             };
             format!(
                 "apply {} {}",

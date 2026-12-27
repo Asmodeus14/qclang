@@ -261,6 +261,8 @@ mod tests {
             tones("CNOT (a, b)"),
             vec![("CNOT", Tone::Gate), (" (a, b)", Tone::Plain)]
         );
+        assert_eq!(tones("Sdg(a)")[0], ("Sdg", Tone::Gate));
+        assert_eq!(tones("CCX(a, b, c)")[0], ("CCX", Tone::Gate));
         // Not a call: a variable that happens to share a gate's name stays plain.
         assert_eq!(tones("x = 1;"), vec![("x = 1;", Tone::Plain)]);
     }
