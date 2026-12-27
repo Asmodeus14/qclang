@@ -20,9 +20,11 @@ The short version is in [CONTRIBUTING.md](../../CONTRIBUTING.md). This page expl
 | New gate | `ast.rs::Gate`, `lexer.rs::is_gate_name`, `parser.rs::parse_gate_application`, `semantics/analyzer.rs::gate_name`, `qir/operations.rs`, `codegen/qasm.rs`, `simulator.rs`, `statevector.rs`, `tests/common/statevector.rs` | lowering + golden + optimizer equivalence |
 | New optimization | `qir/optimizer.rs` | pass tests + randomized equivalence in `tests/optimizer.rs` |
 | CLI change | `bin/qclang.rs` | `tests/cli.rs`; regenerate captures |
-| New documentation page | `docs/`, and the menu in `website/astro.config.mjs` | the [site tests](testing.md#documentation-site-tests) |
+| New documentation page | `docs/`, and the menu in `website/astro.config.mjs` | the [site tests](testing.md#website-tests) |
 
 ## Regenerating documentation images
+
+The logo (`qclang-mark-light.svg`, `qclang-mark-dark.svg` and `favicon.svg`) is drawn by hand. All other images in [`docs/assets/`](../assets) are generated from the real compiler by [`gen_diagrams.py`](../../script/docs/gen_diagrams.py) (diagrams) and [`capture_cli.py`](../../script/docs/capture_cli.py) (terminal captures):
 
 ```bash
 cd compiler && cargo build --release && cd ..
@@ -32,8 +34,10 @@ python script/docs/capture_cli.py     # terminal captures
 
 `gen_diagrams.py` asserts that the compiler output still has the expected shape. If it fails, update the diagram code, not the assertion alone. Each capture is stamped with the version, commit and platform. Recapture after committing so the stamp no longer says "uncommitted changes".
 
-## Branches and commits
+## Issues, commits and pull requests
 
-* Branch from `master`.
-* Commit messages in the imperative mood, first line ≤ 72 characters.
+[CONTRIBUTING.md](../../CONTRIBUTING.md#pull-requests) has the rules. In short:
+
+* Issues are not reserved or assigned in advance. Open a pull request when your fix is ready.
+* Some AI assistance is fine if you understand the code. The pull request says what changed, why, and how you tested it.
 * Keep formatting-only changes in separate commits from logic changes.

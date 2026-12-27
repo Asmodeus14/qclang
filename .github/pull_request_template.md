@@ -1,6 +1,6 @@
 ## What changes
 
-<!-- One or two sentences. Link the issue, for example "Fixes #12". -->
+<!-- One or two sentences: what changes, and why. Link the issue, for example "Fixes #12". -->
 
 ## How you tested it
 
