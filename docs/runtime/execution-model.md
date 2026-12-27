@@ -20,6 +20,15 @@ qclang run prog.qc --provider ibm                       # IBM Quantum hardware (
 
 See [Runtime architecture](runtime-architecture.md) for what each provider does and [Execution on IBM Quantum](ibm-quantum.md) for setup.
 
+## Bit order
+
+Counts and promises write the same result in opposite directions:
+
+* **Counts**, from every provider of `qclang run` and from Qiskit, are `c[n-1] … c[0]`. The first bit that the program measures is the **rightmost** digit.
+* **[Promises](../language/promises.md)** and their error messages start with `q[0]`, the **leftmost** digit.
+
+After `X(q[0])` on two qubits that are measured in order, a promise says `10` and the counts say `01`. Both mean that `q[0]` is 1.
+
 ## What changes on real hardware
 
 * **Transpilation.** Before submission, the circuit is rewritten into the device's native gates and mapped onto its physical qubits. The result is the same computation, but its depth and gate counts differ from QCLang's statistics. `qclang run` prints both.
@@ -38,3 +47,5 @@ circuit = qasm3.load("examples/bell.qasm")
 result = StatevectorSampler().run([circuit], shots=1000).result()
 print(result[0].data.c.get_counts())      # e.g. {'00': 503, '11': 497}
 ```
+
+[QCLang for Qiskit users](qiskit.md) goes through this step by step.

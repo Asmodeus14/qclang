@@ -42,6 +42,7 @@ Where a feature is parsed but not compiled, or is only planned, the page says so
 
 ## Runtime
 - [Runtime architecture](runtime/runtime-architecture.md): execution providers (built-in simulator, Qiskit, IBM devices)
+- [QCLang for Qiskit users](runtime/qiskit.md): load a compiled circuit in Qiskit, run it on Qiskit's simulators, and two surprises
 - [Execution on IBM Quantum](runtime/ibm-quantum.md): local models of IBM devices, and the untested path to real hardware
 - [Execution model](runtime/execution-model.md): what a compiled program means, and how to run it elsewhere
 

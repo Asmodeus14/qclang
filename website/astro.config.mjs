@@ -74,6 +74,7 @@ export default defineConfig({
             { label: "Configuration and exit codes", slug: "cli/configuration" },
             { label: "Execution model", slug: "runtime/execution-model" },
             { label: "Execution providers", slug: "runtime/runtime-architecture" },
+            { label: "QCLang for Qiskit users", slug: "runtime/qiskit" },
             { label: "IBM Quantum (untested on hardware)", slug: "runtime/ibm-quantum" },
           ],
         },
