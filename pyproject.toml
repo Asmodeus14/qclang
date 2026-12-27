@@ -27,6 +27,11 @@ classifiers = [
 ]
 dynamic = ["version"]
 
+# For `qclang run` with the providers qiskit-sim, ibm-fake and ibm. The program itself needs none of this.
+# The lower bounds are the oldest versions we tested, not known limits: older ones may work too.
+[project.optional-dependencies]
+qiskit = ["qiskit>=2.0,<3", "qiskit-ibm-runtime>=0.45.1,<1", "qiskit-qasm3-import>=0.6.0", "qiskit-aer>=0.17.0"]
+
 [project.urls]
 Homepage = "https://asmodeus14.github.io/qclang/"
 Documentation = "https://github.com/Asmodeus14/qclang/blob/master/docs/README.md"
