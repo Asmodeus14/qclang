@@ -6,9 +6,9 @@
   QCLang
 </h1>
 
-**A quantum programming language that checks what your code promises.** Write next to a function what it should do. The compiler simulates it exactly on every build, and stops if it does something else.
+**A quantum programming language that checks what your code promises.** Write what a function should do right next to it. The compiler simulates it exactly on every build, and stops if it does something else.
 
-**[Try it in your browser](https://asmodeus14.github.io/qclang/)**, with five short lessons and nothing to install.
+**[Try it in your browser](https://asmodeus14.github.io/qclang/playground/)**, with five short lessons and nothing to install.
 
 [![CI](https://github.com/Asmodeus14/qclang/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Asmodeus14/qclang/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/Asmodeus14/qclang?label=latest%20release)](https://github.com/Asmodeus14/qclang/releases)
@@ -48,14 +48,14 @@ error[promise]: 'bell' does not do what it promises
 
 ## What it checks
 
-* **Promises.** `given 00 expect 00: 50%, 11: 50%` states percentages, `|00> + |11>` an exact state, and `same as` another function. `given any` covers every input in one check. This works up to 20 qubits, or 10 input qubits for `given any` and `same as`; anything larger gets a warning. See [Promises](docs/language/promises.md).
-* **Qubit safety.** A qubit can be moved but never copied, and measuring it uses it up. Copying a qubit, using it after its measurement, measuring it twice and passing it twice to one gate are all errors, also across branches and loops. See [Affine ownership](docs/language/affine-ownership.md).
-* **Nothing is dropped silently.** What the compiler cannot translate faithfully, such as `qif` or a loop that a measurement controls, is an error that names the construct.
-* **Optimizations are tested.** `-O` cancels gates and removes qubits without effect. Both passes are compared with an independent simulator on random circuits.
+* **Promises.** A promise checks probabilities (`00: 50%, 11: 50%`), exact states (`|00> + |11>`), or equivalence with another function (`same as`). The leftmost digit is `q[0]`. Exact states need no `1/sqrt(2)` and ignore the global phase, but not a relative one (`|00> - |11>` is a different state). `given any` covers every input in one check. This works up to 20 qubits, or 10 input qubits for `given any` and `same as`; anything larger gets a warning. See [Promises](docs/language/promises.md).
+* **Qubit safety.** A qubit can be moved but never copied, and measuring it uses it up. Copying a qubit, using it after its measurement, measuring it twice and passing it twice to one gate are all errors, including across branches and loops. See [Affine ownership](docs/language/affine-ownership.md).
+* **Nothing is dropped silently.** What the compiler cannot translate faithfully, such as `qif` or a measurement-controlled loop, is an error that names the construct.
+* **Optimizations are tested.** `-O` cancels neighboring gates that undo each other, and removes gates on qubits that are not connected to any measurement. Both passes are compared with an independent simulator on random circuits.
 
 ## Installation
 
-The [playground](https://asmodeus14.github.io/qclang/) needs no installation. For the command line on Windows or Linux (x86-64), with Python 3.8 or newer:
+The [playground](https://asmodeus14.github.io/qclang/playground/) needs no installation. For the command line on Windows or Linux (x86-64), with Python 3.8 or newer:
 
 ```bash
 pip install qclang
@@ -63,7 +63,7 @@ pip install qclang
 
 Without Python, download the program from [GitHub Releases](https://github.com/Asmodeus14/qclang/releases/latest). It is a single file.
 
-On other systems, or for the newest code, build it with a recent stable [Rust](https://rustup.rs/):
+On macOS, other systems, or for the newest code, build it with a recent stable [Rust](https://rustup.rs/):
 
 ```bash
 git clone https://github.com/Asmodeus14/qclang.git
@@ -147,7 +147,7 @@ This table describes version 0.3.0.
 | OpenQASM 3 output | Implemented; checked with Qiskit through `qiskit-qasm3-import` |
 | Simulators and noisy IBM device models | Implemented (`qclang run --provider local\|qiskit-sim\|ibm-fake`) |
 | IBM Quantum hardware (`--provider ibm`) | Experimental: never tried on the live service |
-| [WebAssembly build](wasm/README.md) and [playground](playground/README.md) | Implemented, [online](https://asmodeus14.github.io/qclang/) |
+| [WebAssembly build](wasm/README.md) and [playground](playground/README.md) | Implemented, [online](https://asmodeus14.github.io/qclang/playground/) |
 | `qif`, loops controlled by a measurement | Rejected with an error |
 | QIR-Alliance QIR, hardware of other vendors | Not implemented |
 
@@ -169,7 +169,7 @@ Everything is on the [documentation site](https://asmodeus14.github.io/qclang/do
 | [Language](docs/language/syntax.md) | Syntax, types, promises, affine ownership, control flow, gates |
 | [Compiler](docs/compiler/architecture.md) | Pipeline, IR, optimizations, code generation |
 | [CLI](docs/cli/commands.md) | Every `qclang` command and flag |
-| [Bug contest](benchmarks/stage3/README.md) | How the 20 bugs were chosen, and how to repeat the test |
+| [Bug contest results](benchmarks/stage3/RESULTS.md) | 20 real quantum bugs in QCLang, Guppy and Q#. The [rules](benchmarks/stage3/README.md) say how they were chosen and how to repeat the test |
 | [Development](docs/development/testing.md) | Testing, contributing, status, roadmap |
 | [Documentation index](docs/README.md) | Everything else |
 

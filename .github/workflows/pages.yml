@@ -1,7 +1,7 @@
 name: Pages
 
-# Publishes the playground at https://asmodeus14.github.io/qclang/ and the documentation, made from
-# docs/ by website/, at https://asmodeus14.github.io/qclang/docs/
+# Publishes https://asmodeus14.github.io/qclang/ with the home page (website/home/), docs/ (made from
+# docs/ by website/) and playground/.
 #
 # Needs one setting in the repository: Settings, Pages, Source: "GitHub Actions".
 on:
@@ -28,12 +28,12 @@ jobs:
       - name: Build the playground
         uses: ./.github/actions/build-playground
 
-      # In a folder named /qclang/, as on GitHub Pages. A page that fails is not published.
+      # At /qclang/playground/, as on GitHub Pages. A page that fails is not published.
       - name: Page and lesson tests
         working-directory: playground
         run: npm test
 
-      - name: Add the documentation
+      - name: Whole site, with the home page and the documentation
         uses: ./.github/actions/build-site
 
       - name: Upload the pages

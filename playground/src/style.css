@@ -84,14 +84,23 @@ button {
   border-bottom: 1px solid var(--line);
 }
 
-.name {
+.name,
+.name a {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.name {
+  gap: 5px;
   font-size: 17px;
   font-weight: 700;
   letter-spacing: -0.01em;
   white-space: nowrap;
+}
+
+.name a {
+  text-decoration: none;
 }
 
 .name span {

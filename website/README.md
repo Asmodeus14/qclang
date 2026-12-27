@@ -1,6 +1,8 @@
-# Documentation site
+# Website
 
-The pages at <https://asmodeus14.github.io/qclang/docs/>, made with [Astro Starlight](https://starlight.astro.build/).
+The [home page](https://asmodeus14.github.io/qclang/) of QCLang and its [documentation](https://asmodeus14.github.io/qclang/docs/), made with [Astro Starlight](https://starlight.astro.build/).
+
+## Documentation
 
 **Edit the pages in [`docs/`](../docs).** They are the only source. Before every build, `scripts/sync-docs.mjs` copies them here: it takes the title and the description from the text, turns links into addresses of the site or of the repository, and marks code blocks as QCLang. The copies are not in git.
 
@@ -20,4 +22,26 @@ npm run build      # into website/dist/
 * **Code blocks** that start with ` ```rust ` are QCLang: GitHub does not know the language, and Rust colours look nearly right there. Write real Rust as ` ```rs `.
 * **A new keyword or gate** also belongs in `src/grammars/qc.json`. `npm test` compares the list with the compiler.
 
-CI and the deployment put the [playground](../playground/README.md) and these pages into one folder, `_site/`. `scripts/check-site.mjs` then follows every link in it, and checks that each page is in the menu and in the search index. With `--external` it also asks the other sites.
+## Home page
+
+`home/index.html` is one file with its styles. The program and the error on it are the first two blocks of the main [README](../README.md), which `cargo test` compares with the compiler. It uses the fonts and colours of the documentation, and shares its choice of light or dark.
+
+The playground was at the address of the home page until December 2026. A script at the top forwards old links to its lessons and programs.
+
+## The whole site
+
+| Address | Made from |
+|---|---|
+| `/qclang/` | `home/index.html` |
+| `/qclang/docs/` | `docs/` |
+| `/qclang/playground/` | [`playground/`](../playground/README.md) |
+
+After `npm run build` here and in `playground/`:
+
+```bash
+npm run site                         # puts all three into _site/ at the top of the repository
+node scripts/check-site.mjs ../_site
+cd ../playground && npm run test:site
+```
+
+`check-site.mjs` follows every link, and checks that each page of the documentation is in the menu and in the search index. With `--external` it also asks the other sites. The last command opens the site in Chrome. CI and the deployment do the same.

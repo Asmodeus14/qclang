@@ -4,7 +4,7 @@ Thank you for helping! QCLang wants to be a quantum language that you can trust,
 
 Good places to start:
 
-* Try the [playground](https://asmodeus14.github.io/qclang/) and its lessons, and [tell us where you got stuck](https://github.com/Asmodeus14/qclang/issues/new/choose).
+* Try the [playground](https://asmodeus14.github.io/qclang/playground/) and its lessons, and [tell us where you got stuck](https://github.com/Asmodeus14/qclang/issues/new/choose).
 * Pick an issue with the label [`good first issue`](https://github.com/Asmodeus14/qclang/labels/good%20first%20issue).
 * Ask a question in the [discussions](https://github.com/Asmodeus14/qclang/discussions).
 
@@ -35,7 +35,7 @@ cargo test
 | `tests/`, `examples/` | Sample programs, and the Stage 1 and Stage 2 tests |
 | `python/`, `pyproject.toml` | The package for `pip install qclang` |
 | `docs/` | The documentation |
-| `website/` | Turns `docs/` into the [documentation site](https://asmodeus14.github.io/qclang/docs/) (Astro) |
+| `website/` | The [home page](https://asmodeus14.github.io/qclang/), and what turns `docs/` into the [documentation site](https://asmodeus14.github.io/qclang/docs/) (Astro) |
 | `benchmarks/stage3/` | The bug contest. Its bugs, rules and results are fixed, so please do not change them |
 
 There is no Cargo workspace at the top. Run `cargo` inside `compiler/` or `wasm/`.

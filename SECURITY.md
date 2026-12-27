@@ -17,4 +17,4 @@ A wrong circuit, a crash or a missing error is a normal bug, even a serious one.
 
 ## Supported versions
 
-Fixes go into `master`, the [playground](https://asmodeus14.github.io/qclang/) and the next release. Older releases get no fixes.
+Fixes go into `master`, the [playground](https://asmodeus14.github.io/qclang/playground/) and the next release. Older releases get no fixes.

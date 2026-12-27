@@ -188,7 +188,7 @@ jobs:
           body: |
             QCLang is a quantum programming language. It compiles to OpenQASM 3, and checks at build time that your functions do what you say they do.
 
-            You can try it in the browser, with five short lessons and nothing to install: https://asmodeus14.github.io/qclang/
+            You can try it in the browser, with five short lessons and nothing to install: https://asmodeus14.github.io/qclang/playground/
 
             ## Install
 

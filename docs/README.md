@@ -1,6 +1,6 @@
 # QCLang documentation
 
-QCLang is a quantum programming language that checks what your code promises. You write next to a function what it should do, and the compiler simulates it exactly on every build:
+QCLang is a quantum programming language that checks what your code promises. You write what a function should do right next to it, and the compiler simulates it exactly on every build:
 
 ```rust
 fn bell(q: qreg[2]) -> qreg[2]
@@ -10,6 +10,8 @@ fn bell(q: qreg[2]) -> qreg[2]
     CNOT(q[0], q[1]);
     return q;
 }
+
+fn main() -> int { return 0; }
 ```
 
 The build stops if the function does something else. Programs compile to OpenQASM 3.
@@ -18,7 +20,7 @@ Everything here describes the `master` branch. The latest release is [v0.3.0](ht
 Where a feature is parsed but not compiled, or is only planned, the page says so.
 
 ## Getting started
-- [Playground](https://asmodeus14.github.io/qclang/): write and run programs in the browser, with five lessons
+- [Playground](https://asmodeus14.github.io/qclang/playground/): write and run programs in the browser, with five lessons
 - [Installation](getting-started/installation.md): `pip install qclang`, a download, or a build from source
 - [Quickstart](getting-started/quickstart.md): compile and inspect your first program in two minutes
 - [Your first quantum program](getting-started/first-quantum-program.md): a guided walk through a Bell-pair program and its errors
@@ -48,7 +50,7 @@ Where a feature is parsed but not compiled, or is only planned, the page says so
 - [Configuration](cli/configuration.md): environment, colour, exit codes
 
 ## Browser
-- [The page and its lessons](../playground/README.md): how the playground works, and how to change it
+- [Playground and lessons](../playground/README.md): how the playground works, and how to change it
 - [WebAssembly build](../wasm/README.md): the compiler and the exact simulator for JavaScript
 
 ## Bug contest
@@ -67,9 +69,3 @@ Where a feature is parsed but not compiled, or is only planned, the page says so
 - [Related work](related-work.md): QCLang next to Guppy, Q#, Silq, Qrisp and MQT QCEC, and when to use one of them instead
 - [Design decisions](research/design-decisions.md)
 - [Quantum semantics](research/quantum-semantics.md)
-
-## Images
-The logo (`qclang-mark-light.svg`, `qclang-mark-dark.svg` and `favicon.svg`) is drawn by hand. All other images in [`assets/`](assets) are generated from the real compiler by
-[`script/docs/gen_diagrams.py`](../script/docs/gen_diagrams.py) (diagrams) and
-[`script/docs/capture_cli.py`](../script/docs/capture_cli.py) (terminal captures).
-Rebuild the release binary, then run both scripts to regenerate them.

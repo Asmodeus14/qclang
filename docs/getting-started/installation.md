@@ -1,6 +1,6 @@
 # Installation
 
-To try QCLang without installing anything, use the [playground](https://asmodeus14.github.io/qclang/).
+To try QCLang without installing anything, use the [playground](https://asmodeus14.github.io/qclang/playground/).
 
 ## With pip (recommended)
 
