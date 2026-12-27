@@ -1,0 +1,102 @@
+// Checks a folder with the finished site, as it is served at https://asmodeus14.github.io/qclang/
+//
+//   node website/scripts/check-site.mjs _site              every link inside the site and to this repository
+//   node website/scripts/check-site.mjs _site --external   also asks all other sites
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const SITE = "https://asmodeus14.github.io/qclang/";
+const REPOSITORY = /^https:\/\/github\.com\/Asmodeus14\/qclang\/(?:blob|tree|edit)\/master\/([^#?]+)/;
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+const [folder, ...options] = process.argv.slice(2);
+if (!folder || !existsSync(join(folder, "docs", "index.html"))) {
+  throw new Error("Give the folder that has the playground, and the documentation in docs/");
+}
+
+const problems = [];
+const external = new Map();
+const decode = (text) =>
+  text.replaceAll("&amp;", "&").replaceAll("&quot;", '"').replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)));
+
+const files = readdirSync(resolve(folder), { recursive: true }).map((name) => name.replaceAll("\\", "/"));
+const pages = new Map(
+  files
+    .filter((name) => name.endsWith(".html"))
+    .map((name) => {
+      let html = readFileSync(join(folder, name), "utf8").replace(/(<script\b[^>]*>).*?<\/script>/gs, "$1");
+      // It names itself as docs/404/, which is not an address that anyone opens.
+      if (name.endsWith("404.html")) html = html.replace(/<link rel="canonical"[^>]*>/, "");
+      const ids = [...html.matchAll(/\sid="([^"]*)"/g)].map((match) => decode(match[1]));
+      const links = [...html.matchAll(/\s(?:href|src)="([^"]*)"/g)].map((match) => decode(match[1]));
+      return [name, { ids: new Set(ids), links }];
+    }),
+);
+
+function check(page, link) {
+  const url = new URL(link, SITE + page.replace(/(^|\/)index\.html$/, "$1"));
+  if (!url.href.startsWith(SITE)) {
+    const path = url.href.match(REPOSITORY)?.[1];
+    if (path) return existsSync(ROOT + decodeURIComponent(path)) ? null : "not in this repository";
+    if (/^https?:$/.test(url.protocol)) external.set(url.href.split("#")[0], page);
+    return null;
+  }
+  let file = decodeURIComponent(url.pathname.slice(new URL(SITE).pathname.length));
+  const path = join(folder, file);
+  if (!existsSync(path)) return "no such page";
+  if (statSync(path).isDirectory()) {
+    if (file && !file.endsWith("/")) return "needs a slash at the end";
+    file += "index.html";
+    if (!files.includes(file)) return "no such page";
+  }
+  const anchor = decodeURIComponent(url.hash.slice(1));
+  // The playground keeps a program behind the #.
+  if (anchor && file.startsWith("docs/") && !pages.get(file)?.ids.has(anchor)) return "no such heading";
+  return null;
+}
+
+let count = 0;
+for (const [page, { links }] of pages) {
+  for (const link of links) {
+    count++;
+    const problem = check(page, link);
+    if (problem) problems.push(`${page}: ${link}: ${problem}`);
+  }
+}
+
+// Every page can be found by search and from the menu.
+const documentation = [...pages.keys()].filter((name) => /^docs\/.*index\.html$/.test(name));
+const menu = pages.get("docs/index.html").links;
+for (const page of documentation) {
+  const address = `/qclang/${page.replace(/index\.html$/, "")}`;
+  if (!menu.includes(address)) problems.push(`${page}: not in the menu`);
+}
+const search = join(folder, "docs/pagefind/pagefind-entry.json");
+const found = existsSync(search) ? Object.values(JSON.parse(readFileSync(search, "utf8")).languages) : [];
+const indexed = found.reduce((sum, language) => sum + language.page_count, 0);
+if (indexed !== documentation.length) problems.push(`the search index has ${indexed} of ${documentation.length} pages`);
+
+console.log(`${pages.size} pages, ${count} links, ${indexed} pages in the search index`);
+
+if (options.includes("--external")) {
+  const ask = async ([address, page]) => {
+    let answer;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        const response = await fetch(address, { signal: AbortSignal.timeout(20_000) });
+        await response.body?.cancel();
+        answer = response.status;
+        if (response.ok) return;
+      } catch (error) {
+        answer = error.cause?.code ?? error.name;
+      }
+    }
+    problems.push(`${page}: ${address}: ${answer}`);
+  };
+  const queue = [...external];
+  await Promise.all(Array.from({ length: 8 }, async () => { while (queue.length) await ask(queue.shift()); }));
+  console.log(`${external.size} addresses on other sites`);
+}
+
+for (const problem of problems) console.error(problem);
+if (problems.length) process.exitCode = 1;

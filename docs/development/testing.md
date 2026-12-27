@@ -119,6 +119,19 @@ npm test
 
 Last recorded run (2026-12-26): 52 tests passed in Chrome, Edge, Firefox 162 and WebKit 27.2 on Windows.
 
+## Documentation site tests
+
+[`website/`](../../website/README.md) turns the pages in `docs/` into the [documentation site](https://asmodeus14.github.io/qclang/docs/). Its tests compare the words that it colours with those of the compiler, and check how links and titles are converted. A link to a missing file stops the build.
+
+```bash
+cd website
+npm ci
+npm test
+npm run build
+```
+
+CI then puts the site next to the playground, as it is published. `website/scripts/check-site.mjs` follows every link in the result, and checks that each page is in the menu and in the search index.
+
 ## Python package tests
 
 `python/test_wheel.py` installs a wheel in a new virtual environment, without a network. It runs 16 commands and checks their exit status, compares `bell.qasm` with the expected file, and lets the installed `qclang` test every sample folder. With `--native`, all 16 commands must also give the same text and write the same files as a normal build.

@@ -1,0 +1,40 @@
+# CI and the deployment both make the site with this, so what a pull request tests is what gets
+# published.
+name: Build the site
+description: Puts the playground (already in playground/dist) and the documentation into _site
+
+runs:
+  using: composite
+  steps:
+    - name: Install Node
+      uses: actions/setup-node@v7
+      with:
+        node-version: 24
+
+    - name: Build the documentation
+      shell: bash
+      working-directory: website
+      env:
+        ASTRO_TELEMETRY_DISABLED: 1
+        NO_COLOR: 1
+      run: |
+        npm ci
+        npm test
+        npm run build 2>&1 | tee "$RUNNER_TEMP/build.log"
+        if grep -E '\[(WARN|ERROR)\]' "$RUNNER_TEMP/build.log"; then
+          echo "::error::The build of the documentation has warnings"
+          exit 1
+        fi
+
+    # GitHub Pages shows /404.html for every address that does not exist.
+    - name: Put both into one folder
+      shell: bash
+      run: |
+        mkdir _site
+        cp -r playground/dist/. _site/
+        cp -r website/dist _site/docs
+        cp _site/docs/404.html _site/404.html
+
+    - name: Check every link
+      shell: bash
+      run: node website/scripts/check-site.mjs _site

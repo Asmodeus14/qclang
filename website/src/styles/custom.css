@@ -1,0 +1,185 @@
+/* Ink on paper: hairlines, no shadows, and one accent colour for the page you are on, for hovered
+   links and for promises in code. The fonts are those of the playground. */
+
+:root {
+  --sl-font: "Atkinson Hyperlegible Next Variable";
+  --sl-font-mono: "Atkinson Hyperlegible Mono Variable";
+
+  --sl-line-height: 1.65;
+  --sl-content-width: 46rem;
+  --sl-sidebar-width: 17rem;
+  --prose: 42rem;
+
+  --sl-shadow-sm: none;
+  --sl-shadow-md: none;
+  --sl-shadow-lg: none;
+}
+
+:root,
+:root[data-theme="light"] {
+  --sl-text-h1: 2.125rem;
+  --sl-text-h2: 1.5rem;
+  --sl-text-h3: 1.1875rem;
+  --sl-text-h4: 1rem;
+  --sl-text-h5: 1rem;
+}
+
+:root[data-theme="light"] {
+  --sl-color-white: #111827;
+  --sl-color-gray-1: #111827;
+  --sl-color-gray-2: #1f2937;
+  --sl-color-gray-3: #4b5563;
+  --sl-color-gray-4: #6b7280;
+  --sl-color-gray-5: #d1d5db;
+  --sl-color-gray-6: #e5e7eb;
+  --sl-color-gray-7: #f3f4f6;
+  --sl-color-black: #fafafa;
+
+  --sl-color-accent-low: #fee2e2;
+  --sl-color-accent: #b91c1c;
+  --sl-color-accent-high: #7f1d1d;
+
+  --sl-color-text: #111827;
+  --sl-color-text-accent: #b91c1c;
+  --sl-color-text-invert: #ffffff;
+  --sl-color-bg: #fafafa;
+  --sl-color-bg-nav: #ffffff;
+  --sl-color-bg-sidebar: #fafafa;
+  --sl-color-bg-inline-code: #f0f1f3;
+  --sl-color-hairline-light: #e5e7eb;
+  --sl-color-hairline: #e5e7eb;
+  --sl-color-hairline-shade: #e5e7eb;
+  --sl-color-backdrop-overlay: rgb(17 24 39 / 0.4);
+}
+
+:root[data-theme="dark"] {
+  --sl-color-white: #f9fafb;
+  --sl-color-gray-1: #f3f4f6;
+  --sl-color-gray-2: #d1d5db;
+  --sl-color-gray-3: #9ca3af;
+  --sl-color-gray-4: #6b7280;
+  --sl-color-gray-5: #374151;
+  --sl-color-gray-6: #1f2937;
+  --sl-color-black: #111827;
+
+  --sl-color-accent-low: #450a0a;
+  --sl-color-accent: #ef4444;
+  --sl-color-accent-high: #fca5a5;
+
+  --sl-color-text: #e5e7eb;
+  --sl-color-text-accent: #f87171;
+  --sl-color-text-invert: #111827;
+  --sl-color-bg: #111827;
+  --sl-color-bg-nav: #111827;
+  --sl-color-bg-sidebar: #111827;
+  --sl-color-bg-inline-code: #1f2937;
+  --sl-color-hairline-light: #293445;
+  --sl-color-hairline: #293445;
+  --sl-color-hairline-shade: #293445;
+  --sl-color-backdrop-overlay: rgb(0 0 0 / 0.6);
+}
+
+/* Header */
+
+.site-title {
+  gap: 0.5rem;
+  color: var(--sl-color-white);
+  font-size: 1.1875rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.site-title img {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+
+/* Sidebar */
+
+.sidebar-content a[aria-current="page"] {
+  color: var(--sl-color-text-accent);
+  background: none;
+}
+
+.sidebar-content ul ul li {
+  margin-inline-start: 0;
+  border: 0;
+}
+
+.sidebar-content .large {
+  font-size: 0.9375rem;
+}
+
+.mobile-preferences {
+  align-items: center;
+}
+
+/* Text. Tables and code may be wider than the lines of a paragraph. */
+
+.content-panel h1 {
+  letter-spacing: -0.02em;
+}
+
+.sl-markdown-content > :is(p, ul, ol, blockquote) {
+  max-width: var(--prose);
+}
+
+.sl-markdown-content :is(h2, h3) {
+  letter-spacing: -0.01em;
+}
+
+.sl-markdown-content a {
+  color: var(--sl-color-white);
+  text-decoration-color: var(--sl-color-gray-4);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+.sl-markdown-content a:hover {
+  color: var(--sl-color-text-accent);
+  text-decoration-color: currentColor;
+}
+
+.sl-markdown-content :not(pre) > code {
+  border-radius: 3px;
+}
+
+/* Small enough that the widest table fits next to both menus. On a phone, tables scroll. */
+.sl-markdown-content table {
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.sl-markdown-content :is(th, td) {
+  padding: 0.5rem;
+  border-color: var(--sl-color-hairline);
+  vertical-align: top;
+}
+
+.sl-markdown-content :is(th, td):first-child {
+  padding-inline-start: 0;
+}
+
+.sl-markdown-content :is(th, td):last-child {
+  padding-inline-end: 0;
+}
+
+.sl-markdown-content :is(th, td) code {
+  padding-inline: 0.1875rem;
+  font-size: 0.75rem;
+}
+
+/* Names of files stay whole, except for the longest ones. */
+@media (min-width: 72rem) {
+  .sl-markdown-content td:has(code) {
+    min-width: 9.5rem;
+  }
+
+  .sl-markdown-content td code {
+    overflow-wrap: anywhere;
+  }
+}
+
+.expressive-code {
+  --ec-codeFontSize: 0.875rem;
+}

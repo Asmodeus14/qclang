@@ -1,0 +1,25 @@
+---
+// Words in place of Starlight's icons, in the header and in the menu on small screens.
+const links = [
+  ["Playground", "https://asmodeus14.github.io/qclang/"],
+  ["Benchmarks", "https://github.com/Asmodeus14/qclang/blob/master/benchmarks/stage3/RESULTS.md"],
+  ["PyPI", "https://pypi.org/project/qclang/"],
+  ["GitHub", "https://github.com/Asmodeus14/qclang"],
+];
+---
+
+{links.map(([label, href]) => <a {href}>{label}</a>)}
+
+<style>
+  a {
+    padding-block: 0.25rem;
+    color: var(--sl-color-text);
+    font-size: var(--sl-text-sm);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  a:hover {
+    color: var(--sl-color-text-accent);
+  }
+</style>

@@ -1,4 +1,10 @@
-# QCLang
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/qclang-mark-dark.svg">
+    <img src="docs/assets/qclang-mark-light.svg" alt="" width="36" height="36" align="top">
+  </picture>
+  QCLang
+</h1>
 
 **A quantum programming language that checks what your code promises.** Write next to a function what it should do. The compiler simulates it exactly on every build, and stops if it does something else.
 
@@ -42,7 +48,7 @@ error[promise]: 'bell' does not do what it promises
 
 ## What it checks
 
-* **Promises.** `given 00 expect 00: 50%, 11: 50%` states percentages, `|00> + |11>` an exact state, and `same as` another function. `given any` covers every input in one check. This works up to 20 qubits; anything larger gets a warning. See [Promises](docs/language/promises.md).
+* **Promises.** `given 00 expect 00: 50%, 11: 50%` states percentages, `|00> + |11>` an exact state, and `same as` another function. `given any` covers every input in one check. This works up to 20 qubits, or 10 input qubits for `given any` and `same as`; anything larger gets a warning. See [Promises](docs/language/promises.md).
 * **Qubit safety.** A qubit can be moved but never copied, and measuring it uses it up. Copying a qubit, using it after its measurement, measuring it twice and passing it twice to one gate are all errors, also across branches and loops. See [Affine ownership](docs/language/affine-ownership.md).
 * **Nothing is dropped silently.** What the compiler cannot translate faithfully, such as `qif` or a loop that a measurement controls, is an error that names the construct.
 * **Optimizations are tested.** `-O` cancels gates and removes qubits without effect. Both passes are compared with an independent simulator on random circuits.
@@ -133,7 +139,7 @@ This table describes version 0.3.0.
 |---|---|
 | Lexer, parser, type checker | Implemented |
 | Affine ownership checking | Implemented, on the source and again on the unrolled circuit |
-| Promises (`given ... expect ...`) | Implemented: percentages, exact states, `same as` another function; up to 20 qubits |
+| Promises (`given ... expect ...`) | Implemented: percentages, exact states, `same as` another function; up to 10 input qubits (single-input promises up to 20) |
 | Classical code | Runs at compile time: arithmetic, loops, constant `if` |
 | `if`/`else` on a measurement result | Implemented as a real OpenQASM 3 `if`; tests one bit at a time |
 | Functions | Implemented by inlining; recursion is an error |
@@ -154,6 +160,8 @@ The full table is in [docs/development/implementation-status.md](docs/developmen
 "QIR" in the source tree (`compiler/src/qir/`) is QCLang's **own internal IR**. It is *not* the QIR Alliance / LLVM Quantum Intermediate Representation. See [Compiler architecture](docs/compiler/architecture.md).
 
 ## Documentation
+
+Everything is on the [documentation site](https://asmodeus14.github.io/qclang/docs/), with search. The same pages are in this repository:
 
 | | |
 |---|---|

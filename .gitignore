@@ -23,3 +23,10 @@ __pycache__/
 
 # Playground
 /playground/node_modules/
+
+# Documentation site. Its pages are copied from docs/ by every build.
+/website/node_modules/
+/website/.astro/
+/website/public/
+/website/src/content/docs/
+/_site/

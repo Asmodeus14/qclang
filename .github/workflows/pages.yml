@@ -1,6 +1,7 @@
 name: Pages
 
-# Publishes the playground at https://asmodeus14.github.io/qclang/
+# Publishes the playground at https://asmodeus14.github.io/qclang/ and the documentation, made from
+# docs/ by website/, at https://asmodeus14.github.io/qclang/docs/
 #
 # Needs one setting in the repository: Settings, Pages, Source: "GitHub Actions".
 on:
@@ -18,13 +19,13 @@ concurrency:
 
 jobs:
   build:
-    name: Build and test the page
+    name: Build and test the pages
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 
-      - name: Build
+      - name: Build the playground
         uses: ./.github/actions/build-playground
 
       # In a folder named /qclang/, as on GitHub Pages. A page that fails is not published.
@@ -32,10 +33,13 @@ jobs:
         working-directory: playground
         run: npm test
 
-      - name: Upload the page
+      - name: Add the documentation
+        uses: ./.github/actions/build-site
+
+      - name: Upload the pages
         uses: actions/upload-pages-artifact@v5
         with:
-          path: playground/dist
+          path: _site
 
   deploy:
     name: Deploy
