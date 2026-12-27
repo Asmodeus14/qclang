@@ -1546,6 +1546,16 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
 
         while self.peek_token() == Some(&Token::OpOr) {
             self.next_token();
+            if let Some((Token::OpOr, line, col)) = self.peek_token_with_pos().cloned() {
+                self.next_token();
+                self.add_error(
+                    "Expected expression, found '|'",
+                    line,
+                    col,
+                    "Write `|` for \"or\"",
+                );
+                return None;
+            }
             let rhs = self.parse_and_expr()?;
             let span = Span::new(start_line, start_col, start_pos, self.position);
             self.count_operator()?;
@@ -1566,6 +1576,16 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
 
         while self.peek_token() == Some(&Token::OpAnd) {
             self.next_token();
+            if let Some((Token::OpAnd, line, col)) = self.peek_token_with_pos().cloned() {
+                self.next_token();
+                self.add_error(
+                    "Expected expression, found '&'",
+                    line,
+                    col,
+                    "Write `&` for \"and\"",
+                );
+                return None;
+            }
             let rhs = self.parse_equality_expr()?;
             let span = Span::new(start_line, start_col, start_pos, self.position);
             self.count_operator()?;

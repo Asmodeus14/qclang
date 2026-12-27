@@ -147,3 +147,43 @@ fn main() -> int { return 0; }
 "#,
     );
 }
+
+#[test]
+fn and_and_suggests_single_ampersand() {
+    shows(
+        r#"fn main() -> int {
+    int i = 1;
+    if (i == 1 && i == 2) { X(a); }
+    return 0;
+}
+"#,
+        r#"error[syntax]: expected expression, found '&'
+ --> x.qc:3:17
+  |
+3 |     if (i == 1 && i == 2) { X(a); }
+  |                 ^
+  |
+  = hint: write `&` for "and"
+"#,
+    );
+}
+
+#[test]
+fn or_or_suggests_single_pipe() {
+    shows(
+        r#"fn main() -> int {
+    int i = 1;
+    if (i == 1 || i == 2) { X(a); }
+    return 0;
+}
+"#,
+        r#"error[syntax]: expected expression, found '|'
+ --> x.qc:3:17
+  |
+3 |     if (i == 1 || i == 2) { X(a); }
+  |                 ^
+  |
+  = hint: write `|` for "or"
+"#,
+    );
+}
