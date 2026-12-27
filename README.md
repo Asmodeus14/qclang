@@ -38,7 +38,7 @@ error[promise]: 'bell' does not do what it promises
   = hint:     look for a missing, extra or swapped gate in the function, or correct the promise
 ```
 
-**How good is it?** We ran [20 real quantum bugs through three languages](benchmarks/stage3/RESULTS.md), and chose all 20 before testing any. QCLang caught 19, Guppy and Q# caught all 20. QCLang found its 19 at compile time and needed 38 lines of tests, against 103 and 136. The bug it missed is an error today, but the score stays 19.
+**How good is it?** We ran [20 real quantum bugs through three languages](benchmarks/stage3/RESULTS.md), and chose all 20 before testing any. QCLang caught 19, Guppy and Q# caught all 20. QCLang found its 19 at compile time and needed 38 lines of tests, against 103 and 136. The bug it missed is an error today, but the score stays 19. [Related work](docs/related-work.md) says when another tool is the better choice.
 
 ## What it checks
 
