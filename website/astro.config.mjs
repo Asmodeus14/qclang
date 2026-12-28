@@ -92,6 +92,7 @@ export default defineConfig({
             { label: "Testing", slug: "development/testing" },
             { label: "Roadmap", slug: "development/roadmap" },
             { label: "Next steps", slug: "development/next-steps" },
+            { label: "RFC: modules and std", slug: "development/rfc-stdlib-and-modules" },
             { label: "Changelog", link: `${REPOSITORY}/blob/master/CHANGELOG.md` },
             { label: "Security policy", link: `${REPOSITORY}/blob/master/SECURITY.md` },
             {

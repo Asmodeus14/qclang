@@ -12,7 +12,7 @@ The project moves in stages, and each one has to pass its tests before the next 
 | 4. Playground | The compiler, the simulator and five lessons [in the browser](https://asmodeus14.github.io/qclang/playground/) | Done |
 | 5. Release | `pip install qclang`, documentation and a new release | Done: [v0.3.0](https://github.com/Asmodeus14/qclang/releases/tag/v0.3.0) |
 
-The rest of this page is the plan for the compiler. [implementation-status.md](implementation-status.md) describes where it stands. The plan is organised by time horizon. Each task has an ID, objective, technical explanation, dependencies, affected areas, acceptance criteria, complexity (S/M/L/XL) and testing requirements. The first concrete batch is [NEXT_STEPS.md](NEXT_STEPS.md).
+The rest of this page is the plan for the compiler. [implementation-status.md](implementation-status.md) describes where it stands. The plan is organised by time horizon. Each task has an ID, objective, technical explanation, dependencies, affected areas, acceptance criteria, complexity (S/M/L/XL) and testing requirements. The first concrete batch is [NEXT_STEPS.md](NEXT_STEPS.md). Programs with several files and a standard library have their own plan: [RFC: modules and a standard library](rfc-stdlib-and-modules.md).
 
 ## Guiding decisions
 
@@ -61,10 +61,10 @@ The rest of this page is the plan for the compiler. [implementation-status.md](i
 ## Short-term development (language completeness on OpenQASM 3)
 
 ### ST-1 Named registers in output
-* **Objective:** preserve user names. `qreg q[3]` + `qubit anc` should become `qubit[3] q; qubit anc;`, and a `cbit` array `c` should become `bit[n] c`.
+* **Objective:** preserve user names. `qreg q[3]` + `qubit anc` should become `qubit[3] q; qubit[1] anc;`, and a `cbit` array `c` should become `bit[n] c`. The [RFC](rfc-stdlib-and-modules.md#step-2-named-registers-st-1) has the rules for names, order and bits without a variable.
 * **Technical:** record a register name and offset per allocation in the IR. The emitter groups allocations by register. Name mangling avoids clashes with OpenQASM keywords.
 * **Dependencies:** IM-1 (shares IR metadata changes). **Affected:** builder, `qir/types.rs`, `codegen/qasm.rs`, goldens.
-* **Acceptance:** all goldens show user names; Qiskit validation passes; `measure` targets the user's array.
+* **Acceptance:** all goldens show user names; Qiskit validation passes; `measure` targets the user's array; the counts stay the same. Python code that reads `data.c` breaks, so the documentation uses `join_data()` and the changelog says it.
 * **Complexity:** M. **Tests:** golden regeneration, `validate_qasm.py`.
 
 ### ST-2 Function inlining with ownership transfer (done)
@@ -143,7 +143,7 @@ Original plan:
 ### LT-1 Richer quantum type system (Phase B)
 * **Options studied:** (a) linear rather than affine qubits, requiring an explicit `discard`/`reset`, which catches forgotten qubits; (b) borrowed qubit references (`&qubit`) for gate-like functions that do not consume, in the style of Rust's borrow checker (Silq's *qfree*/*const* annotations are related prior work); (c) typed registers with lengths in the type (`qreg<N>`) and const generics.
 * **Compatibility:** (b) fits the current path-based checker (borrows are "use" actions already). (a) is a small change to the end-of-scope check. (c) needs generics.
-* **Recommendation:** implement (b) first, together with ST-2, because it makes reusable gate functions possible without moving qubits.
+* **Decision:** (b) first, as `inout` parameters instead of references: `fn plus(inout q: qubit)`, called as `plus(q[0]);`. It makes reusable gate functions possible without moving qubits, and comes before the standard library. The [RFC](rfc-stdlib-and-modules.md#step-4-qubits-that-come-back-inout) has the rules.
 * **Risks:** soundness of borrows across loops and branches. Write the rules down in [quantum-semantics.md](../research/quantum-semantics.md) before implementing them.
 
 ### LT-2 Quantum functions and circuit abstractions
@@ -159,6 +159,7 @@ Original plan:
 
 ### LT-5 Modules and packages (Phase F)
 * `mod`/`use` with file-based modules; later a manifest. Depends on ST-2. **L**.
+* The [RFC](rfc-stdlib-and-modules.md#step-3-modules) proposes the syntax, the rules for names and the errors.
 
 ### LT-6 Language Server Protocol
 * Diagnostics and hover through `tower-lsp`, reusing the front end. Depends on IM-1 and MT-5. **M**.

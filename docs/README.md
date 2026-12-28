@@ -63,6 +63,7 @@ Where a feature is parsed but not compiled, or is only planned, the page says so
 - [Testing](development/testing.md): test suites, golden files, QASM validation
 - [Contributing](development/contributing.md): workflow and conventions
 - [Roadmap](development/ROADMAP.md) and [next steps](development/NEXT_STEPS.md)
+- [RFC: modules and a standard library](development/rfc-stdlib-and-modules.md): a proposal, not implemented yet
 - History, not updated: the [audit](development/INITIAL_AUDIT.md) and the [report](development/FINAL_REPORT.md) of November 2026
 
 ## Research notes
