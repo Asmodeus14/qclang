@@ -61,10 +61,10 @@ The rest of this page is the plan for the compiler. [implementation-status.md](i
 ## Short-term development (language completeness on OpenQASM 3)
 
 ### ST-1 Named registers in output
-* **Objective:** preserve user names. `qreg q[3]` + `qubit anc` should become `qubit[3] q; qubit anc;`, and a `cbit` array `c` should become `bit[n] c`.
+* **Objective:** preserve user names. `qreg q[3]` + `qubit anc` should become `qubit[3] q; qubit[1] anc;`, and a `cbit` array `c` should become `bit[n] c`. The [RFC](rfc-stdlib-and-modules.md#step-2-named-registers-st-1) has the rules for names, order and bits without a variable.
 * **Technical:** record a register name and offset per allocation in the IR. The emitter groups allocations by register. Name mangling avoids clashes with OpenQASM keywords.
 * **Dependencies:** IM-1 (shares IR metadata changes). **Affected:** builder, `qir/types.rs`, `codegen/qasm.rs`, goldens.
-* **Acceptance:** all goldens show user names; Qiskit validation passes; `measure` targets the user's array.
+* **Acceptance:** all goldens show user names; Qiskit validation passes; `measure` targets the user's array; the counts stay the same. Python code that reads `data.c` breaks, so the documentation uses `join_data()` and the changelog says it.
 * **Complexity:** M. **Tests:** golden regeneration, `validate_qasm.py`.
 
 ### ST-2 Function inlining with ownership transfer (done)
@@ -142,7 +142,7 @@ Original plan:
 ### LT-1 Richer quantum type system (Phase B)
 * **Options studied:** (a) linear rather than affine qubits, requiring an explicit `discard`/`reset`, which catches forgotten qubits; (b) borrowed qubit references (`&qubit`) for gate-like functions that do not consume, in the style of Rust's borrow checker (Silq's *qfree*/*const* annotations are related prior work); (c) typed registers with lengths in the type (`qreg<N>`) and const generics.
 * **Compatibility:** (b) fits the current path-based checker (borrows are "use" actions already). (a) is a small change to the end-of-scope check. (c) needs generics.
-* **Recommendation:** implement (b) first, together with ST-2, because it makes reusable gate functions possible without moving qubits.
+* **Decision:** (b) first, as `inout` parameters instead of references: `fn plus(inout q: qubit)`, called as `plus(q[0]);`. It makes reusable gate functions possible without moving qubits, and comes before the standard library. The [RFC](rfc-stdlib-and-modules.md#step-4-qubits-that-come-back-inout) has the rules.
 * **Risks:** soundness of borrows across loops and branches. Write the rules down in [quantum-semantics.md](../research/quantum-semantics.md) before implementing them.
 
 ### LT-2 Quantum functions and circuit abstractions

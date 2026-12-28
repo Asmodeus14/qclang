@@ -1,16 +1,16 @@
 # RFC: modules and a standard library
 
-**Status:** proposal of 27 December 2026. Only step 1 has code. Nothing else on this page works yet, unless it says so.
+**Status:** proposal of 27 December 2026, changed on 28 December. The rules of [step 2](#step-2-named-registers-st-1) and [step 4](#step-4-qubits-that-come-back-inout) are decided. Only step 1 has code. Nothing else on this page works yet, unless it says so.
 
 QCLang programs are single files, and every program starts from zero. In the [bug contest](../../benchmarks/stage3/RESULTS.md), eleven of 20 programs had to build a Toffoli or a controlled rotation before they could begin. This page plans two things that belong together: programs with several files, and a library `std` that comes with the compiler.
 
 ## Summary
 
 1. `std` lives in this repository and is part of the compiler program. It works offline, and it has no version of its own.
-2. The steps are: [core gates](#step-1-core-gates-st-4), [named registers](#step-2-named-registers-st-1), [modules](#step-3-modules), then [the library](#step-4-the-library).
-3. Functions of another file are always called with the name of the file in front: `states::bell(a, b)`. So a new library function can never change what an old program means.
+2. The steps are: [core gates](#step-1-core-gates-st-4), [named registers](#step-2-named-registers-st-1), [modules](#step-3-modules), [`inout` parameters](#step-4-qubits-that-come-back-inout), then [the library](#step-5-the-library).
+3. Functions of another file are always called with the name of the file in front: `states::bell(a, b);`. So a new library function can never change what an old program means.
 4. Every library function has a [promise](../language/promises.md), and CI checks all of them on every change.
-5. Generics, `controlled` and `adjoint`, register slices, and a package manifest [wait](#step-5-what-waits-and-for-what) until something specific needs them.
+5. Generics, `controlled` and `adjoint`, register slices, and a package manifest [wait](#step-6-what-waits-and-for-what) until something specific needs them.
 
 ## Where things stand
 
@@ -30,7 +30,8 @@ Checked on 27 December 2026 against `master` at `268467e`.
 | MT-1 Circuit DAG, MT-2 Resource estimation | Open |
 | MT-3 OpenQASM 3, MT-4 Qiskit provider | Done. Real hardware is untested |
 | MT-5 Developer experience | Error messages done. VS Code grammar and multi-line REPL open |
-| LT-1 Borrowed and sized quantum types, LT-2 `controlled` and `adjoint` | Open, step 5 here |
+| **LT-1 Borrowed and sized quantum types** | Open. Borrowing is step 4 here, sizes are in step 6 |
+| LT-2 `controlled` and `adjoint` | Open, step 6 here |
 | LT-3 QIR export, LT-4 Hardware-aware compilation, LT-6 Language server | Open |
 | **LT-5 Modules and packages** | Open. Modules are step 3 here |
 
@@ -44,6 +45,7 @@ Checked on 27 December 2026 against `master` at `268467e`.
 | Sizes as parameters, `qreg[N]` | No. A size has to be a number |
 | Register slices, `q[0:2]` | No |
 | `controlled`, `adjoint`, own `gate` definitions | No. Functions exist and are pasted in at each call |
+| Functions that leave a qubit with the caller | No. Only gates do. A function takes its qubits away, and returns them under a new name |
 | Classical parameters | Yes: `angle: float`, `steps: int`. Promises can give them a value |
 | Returning several qubits or bits | Yes, as a register or a tuple. There are no array types, so `cbit c[3]` cannot be returned, but `(cbit, cbit, cbit)` can |
 | Reading a tuple | `result.0`. `let (a, b) = ...` is not supported |
@@ -56,7 +58,7 @@ let a: qubit = plus(q[0]);
 return q;                    // error: use of moved quantum value 'q'
 ```
 
-A function on single qubits, such as a full adder, can therefore not be applied along a register. Library functions have to take whole registers or a fixed list of qubits until [borrowed references](ROADMAP.md#lt-1-richer-quantum-type-system-phase-b) exist.
+A function on single qubits, such as a full adder, can therefore not be applied along a register. [Step 4](#step-4-qubits-that-come-back-inout) changes that, and therefore comes before the library.
 
 ### What the contest programs had to build
 
@@ -85,6 +87,7 @@ QCLang promises that other tools can read its output, so the library may only us
 | `gate g(theta, phi) ...` | **Loads, but `theta` and `phi` are exchanged.** Parameters get their values in alphabetical order. [Issue 70](https://github.com/Qiskit/qiskit-qasm3-import/issues/70) is fixed, but 0.6.0 is still the newest version on PyPI |
 | A loose bit, `bit r;` | **Loads, but its result is missing from the counts.** `bit[1] r;` works |
 | A register with the name of a gate or constant, `qubit[1] x;`, `bit[1] pi;` | Error |
+| A bit register called `items`, `keys`, `ndim`, `shape`, `size`, `values` or `self` | Loads, but Qiskit's samplers stop with an error. As names for qubits they work |
 
 ### Why one repository
 
@@ -104,7 +107,8 @@ These rules hold for everything that `std` and named registers emit:
 3. **No `uint`, no other classical variables, no loops.** They are evaluated by the compiler, as today.
 4. **No slices.** Every operand is written out as `q[2]`.
 5. **Registers only, no loose qubits or bits.** One qubit is `qubit[1] anc;`.
-6. **No register with a name that OpenQASM or `stdgates.inc` already uses.**
+6. **No register with a [reserved name](#when-a-name-is-taken):** one that OpenQASM or `stdgates.inc` already uses or, for bits, one that Qiskit's samplers refuse.
+7. **Registers in the order in which the program creates them,** so that the counts do not change.
 
 A change that needs an exception adds a test that shows the construct in Qiskit, both that it loads and that it does the right thing. Loading alone is not enough, as the table shows.
 
@@ -132,11 +136,59 @@ ccx q[0], q[1], q[4];       bit[4] result;
                             ccx data[0], data[1], helper[0];
 ```
 
-* **Always a register.** A single `qubit anc` becomes `qubit[1] anc;` and a single `cbit r` becomes `bit[1] r;`. The roadmap planned `bit r;`, but Qiskit then drops the result from the counts without a message.
-* **One list of names.** OpenQASM has a single scope for qubits, bits, gates and constants, and a function can be pasted in several times. A name that is taken gets a number: `anc`, `anc_2`, `anc_3`. Names of gates, keywords and constants (`x`, `p`, `input`, `pi`, `U`) count as taken.
-* **The counts keep their order.** Qiskit joins several registers with the last one on the left, which is the order that a single register `c` has today. A test compares both.
+Named registers become the only form of the output. There is no option for the old one.
 
-**Done when** all golden files show the names of the program, `script/validate_qasm.py` and the Qiskit tests pass, and `qclang run` prints the same counts as before with every provider.
+### Which registers there are
+
+* **One register for each variable that creates qubits or bits.** It has the name of that variable: `qubit anc = |0>;`, `cbit m = measure(q);` or `mut cbit out[3];`. A parameter or `let b: qubit = a;` creates nothing, so the qubit keeps its first name.
+* **Always with a size.** A single `qubit anc` becomes `qubit[1] anc;` and a single `cbit r` becomes `bit[1] r;`. A bare `bit r;` is never written, because Qiskit drops its result from the counts without a message.
+* **Bits without a variable** come from `return (measure(a), measure(b));`, from `if (measure(a) == 1)`, or from a `measure` inside a tuple, a struct or an argument. Neighbours share one register: `bit[2] c;`. They are neighbours if the program creates no other bit between them.
+* **In the order of the program.** First come all registers for qubits, then all registers for bits, each in the order in which the program creates them. Every qubit and bit keeps its position, so states and counts stay the same.
+
+The order is the reason why unnamed bits are not collected in one register at the end. In a test with seven bits, Qiskit then counted `1100011` instead of `1001101`, with its statevector sampler, with Aer and with the Runtime sampler on a model of an IBM device.
+
+### When a name is taken
+
+OpenQASM has one list of names for qubits, bits, gates and constants. These rules apply from top to bottom:
+
+1. **Reserved names** count as taken from the start: the keywords of OpenQASM, the gates of `stdgates.inc` (also `x`, `h`, `s`, `t`, `p` and `U`), and `pi`, `tau` and `euler`. For bits, also `items`, `keys`, `ndim`, `shape`, `size`, `values` and `self`: Qiskit loads such a register, but its samplers stop with an error.
+2. **Names from the program** come first. In the order of the program, the first variable with a name gets it, and each later one gets the next free number: `anc`, `anc_2`, `anc_3`. A number is skipped if the program itself has a variable with that name.
+3. **Unnamed bits** come last and get `c`, `c_2`, `c_3`. So a variable `c` always keeps its name, also if it is created after the unnamed bits.
+
+A declaration makes a new register every time it runs. That covers loops, functions that are called several times, and a name that is used again in an inner scope:
+
+| Program | Registers |
+|---|---|
+| `cbit r = measure(a);` | `bit[1] r;` |
+| `mut cbit out[3];` | `bit[3] out;` |
+| `cbit first`, two unnamed bits, `cbit last` | `bit[1] first; bit[2] c; bit[1] last;` |
+| two unnamed bits, then `cbit c` | `bit[2] c_2; bit[1] c;` |
+| an unnamed bit, `cbit r`, an unnamed bit | `bit[1] c; bit[1] r; bit[1] c_2;` |
+| `cbit m = measure(q[i]);` in a loop with three rounds | `bit[1] m; bit[1] m_2; bit[1] m_3;` |
+| `cbit m` and `cbit n` in a loop with two rounds | `bit[1] m; bit[1] n; bit[1] m_2; bit[1] n_2;` |
+| `cbit m` in a loop with two rounds, then `cbit m_2` | `bit[1] m; bit[1] m_3; bit[1] m_2;` |
+| `cbit m`, and inside an `if` another `cbit m` | `bit[1] m; bit[1] m_2;` |
+| `qubit x` | `qubit[1] x_2;` |
+
+**Why a loop does not make one `bit[3] m;`:** with `m` and `n` in the same loop, that would change the order of the counts. It could only work while `m` is alone, and a second measurement would then turn one register into many. Whoever wants one register can already say so: `mut cbit m[3];` and `m[i] = measure(q[i]);` give `bit[3] m;`.
+
+The names are given before `-O`, so they are the same with and without it.
+
+These rules were tried as a small model. In 20,000 random programs, no name appeared twice and every name from the program was kept. For 150 random programs, Qiskit counted the same as with one register `c`.
+
+### What breaks
+
+Python code that reads `result[0].data.c`. If there is no `c`, that is an `AttributeError`. If a program has a `c` next to other registers, it is worse: `data.c` exists, but holds only a part of the result. `result[0].join_data()` works with the old and the new output, and gives the same counts for both. `qclang run` already uses it.
+
+The pull request for this step therefore also
+
+* changes every Python example in `docs/` to `join_data()`: today `runtime/execution-model.md`, and `runtime/qiskit.md` if [#33](https://github.com/Asmodeus14/qclang/pull/33) is merged,
+* corrects the pages that describe `q` and `c`, such as `compiler/code-generation.md` and the bit order in `runtime/ibm-quantum.md`,
+* adds this to the changelog, under "Changed":
+
+> **Breaking:** the OpenQASM 3 output has a register for each variable, instead of one `q` and one `c`. In Python, replace `result[0].data.c` with `result[0].join_data()`. The counts are the same as before.
+
+**Done when** every row of the table has a test, all golden files show the names of the program, `script/validate_qasm.py` and the Qiskit tests pass, and `qclang run` prints the same counts as before with every provider. One of the tests has named and unnamed bits in turns.
 
 ## Step 3: modules
 
@@ -150,7 +202,7 @@ import "lib/adders.qc" as wide;
 fn main() -> int {
     qubit a = |0>;
     qubit b = |0>;
-    let pair: (qubit, qubit) = states::bell(a, b);
+    states::bell(a, b);
     ...
 }
 ```
@@ -243,7 +295,133 @@ Two things to watch: `cargo publish` and a Python source distribution do not pic
 
 **Done when** every row of the error table has a test with its complete text, a program with three files and one shared import compiles on Windows and Linux, `import std::...` works in the CLI, the wheel and the playground without a network, and every program in this repository still gives the same output as before.
 
-## Step 4: the library
+## Step 4: qubits that come back (`inout`)
+
+A gate leaves its qubits with the caller: after `H(q[0]);`, `q` is still whole. A function takes them away. With `inout`, a function works like a gate:
+
+```rust
+fn plus(inout q: qubit) {
+    H(q);
+}
+
+fn main() -> int {
+    qreg q[2] = |00>;
+    plus(q[0]);              // no mark at the call, as for a gate
+    CNOT(q[0], q[1]);        // q is still whole
+    ...
+}
+```
+
+* **`inout` stands before the name of a parameter.** It is only special there, so a variable or a parameter called `inout` keeps working.
+* **For `qubit` and `qreg[n]` only**, at first. Structs, tuples and classical types get an error that says so.
+* **The argument is a variable**, an element of a register or a field of a struct. `plus(make())` is an error, because nobody could use the qubit afterwards.
+* **Nothing moves at the call.** So it also works inside `if (m == 1) { ... }`. Today, a qubit that is given to a function there cannot be used afterwards.
+* **Functions without `inout` stay as they are.** They still use up their qubits.
+
+**Why not references as in Rust?** A reference is a value that can be stored and returned, so it needs rules about how long it lives. `inout` belongs to one call and needs none. `&` would also suggest that the function only reads, but gates change their qubits, and in QCLang `&` already means "and".
+
+### The qubit has to survive
+
+When the function ends, every qubit of an `inout` parameter has to be there, on every path and at every `return`. There is no way to put another qubit in its place. The compiler checks the function itself, even if nobody calls it, and the error shows both places:
+
+```text
+error[ownership]: `inout` qubit 'q' is measured, so the caller cannot get it back
+ --> main.qc:3:20
+  |
+1 | fn read(inout q: qubit) -> cbit {
+  |         -------------- given back when 'read' ends
+...
+3 |     return measure(q);
+  |                    ^
+  |
+  = hint: measure a helper qubit instead, or remove `inout` if 'read' uses up the qubit
+```
+
+| In the function | Message | Hint |
+|---|---|---|
+| `measure(q)` | `inout` qubit 'q' is measured, so the caller cannot get it back | measure a helper qubit instead, or remove `inout` if 'read' uses up the qubit |
+| `measure(q)` in one branch | `inout` qubit 'q' is measured on one path, so the caller cannot get it back | the same |
+| `measure(r[1])`, with `inout r: qreg[3]` | `inout` qubit 'r[1]' is measured, so the caller cannot get it back | the same |
+| `let b: qubit = q;` | `inout` qubit 'q' is moved, so the caller cannot get it back | use 'q' itself |
+| `take(q);`, where `take` has no `inout` | `inout` qubit 'q' is moved into 'take', so the caller cannot get it back | if 'take' gives the qubit back, make its parameter `inout` too |
+| `return q;` | `inout` qubit 'q' is returned, but it goes back to the caller anyway | leave 'q' out of the `return` |
+
+### No qubit twice in one call
+
+A call cannot get the same qubit twice if one of the two parameters is `inout`:
+
+```text
+error[ownership]: qubit 'q[0]' is passed more than once to function 'foo'
+ --> main.qc:7:15
+  |
+7 |     foo(q[0], q);
+  |               ^
+  |         ---- first passed here
+  |
+  = hint: an `inout` argument needs qubits of its own, and the register 'q' contains 'q[0]'
+```
+
+| Call | Result |
+|---|---|
+| `foo(q[0], q[1])` | fine |
+| `foo(q[0], q)`, `foo(q, q[0])`, `foo(q, q)` | the error above, in any order |
+| `foo(q[i], q)` | the error above, whatever `i` is |
+| `foo(q[i], q[j])` | an error if `i` and `j` are the same in some round of the loops. It is found after they are unrolled, as for gates today |
+| `foo(a, measure(a))` | the error above. `a` is in use during the whole call |
+
+If neither parameter is `inout`, the error stays "use of moved quantum value", as today.
+
+### Promises
+
+The digits of `given` do not change: one for each qubit and bit of the parameters. **The result is the `inout` parameters, in their order, and then the returned value.**
+
+```rust
+// Are the two qubits different? Both stay as they are, if they are not in a superposition.
+fn parity(inout a: qubit, inout b: qubit) -> cbit
+    given 01 expect 011: 100%        // a, b, and the returned bit
+    given 11 expect 110: 100%
+    given any expect same as _parity_by_phase
+{
+    qubit helper = |0>;
+    CNOT(a, helper);
+    CNOT(b, helper);
+    return measure(helper);
+}
+```
+
+| Function | Digits of the result |
+|---|---|
+| `fn f(inout a: qubit, inout b: qubit)` | `a`, `b` |
+| `fn f(inout a: qubit, inout b: qubit) -> cbit` | `a`, `b`, the returned bit |
+| `fn f(inout a: qubit, b: qubit) -> cbit` | `a`, the returned bit. `b` is used up |
+| `fn f(inout a: qubit) -> qubit` | `a`, the returned qubit |
+| `fn f(inout a: qubit) -> int` | `a`. A number is not a digit, as today |
+| `fn f(a: qubit, b: qubit) -> cbit` | the returned bit, as today |
+| `fn f(a: qubit, b: qubit)` | `a`, `b`, as today: without a returned qubit or bit, the parameters are the result |
+
+So `parity` means the same as a function that returns `(a, b, measure(helper))`. That form already works, and all other rules follow from it:
+
+* **A returned bit needs percentages.** `expect |011>` is an error, because a measured bit has no state.
+* **Percentages do not show phases.** `same as` does, also next to a returned bit: it compares the qubits for each result of the measurement. An extra `Z(a)` in `parity` keeps both percentages and is found by the last promise.
+* **`same as input` needs one digit of the result for each digit of the input.** It fits a function that only has `inout` parameters. `parity` has one digit too many.
+* **`same as` compares digits, not signatures.** A function with `inout` can be compared with one that returns its qubits.
+* **`exactly` does not work with a returned bit**, as today. It works if the function returns nothing or new qubits.
+
+### Why before the library
+
+Nearly every function in `std` gives its qubits back. If `inout` came later, all of their signatures would change, and so would every program that uses them. Steps 3 and 4 do not depend on each other, so step 4 can also come first.
+
+### Work in the compiler
+
+* The parser reads `inout`, and `Param` in `ast.rs` remembers it.
+* `ownership_checker.rs` treats the argument as used and not as moved, and checks it at every end of the function. This is where both new errors come from.
+* The builder already pastes the function in with the qubits of the caller. It has to compare the arguments after loops are unrolled.
+* `promise.rs` puts the `inout` parameters in front of the returned value.
+* The highlighters, and the pages about [ownership](../language/affine-ownership.md), [types](../language/type-system.md), [promises](../language/promises.md) and [semantics](../research/quantum-semantics.md).
+
+**Done when** every row of the three tables has a test, the errors with their complete text, and every program in this repository still gives the same output as before.
+
+## Step 5: the library
 
 ### Two tiers
 
@@ -267,11 +445,9 @@ Sizes are part of the name (`qft3`) until sizes can be parameters. Two or three 
 
 ### What it looks like
 
-These functions already work with the gates of step 1:
-
 ```rust
-// (a, b, carry, 0) -> (a, b, sum, carry out)
-fn full_adder(a: qubit, b: qubit, carry: qubit, out: qubit) -> (qubit, qubit, qubit, qubit)
+// carry becomes the sum of the three bits, and out changes if the new carry is 1.
+fn full_adder(inout a: qubit, inout b: qubit, inout carry: qubit, inout out: qubit)
     given 0110 expect |0101>
     given 1110 expect |1111>
     given any expect exactly same as _by_majority
@@ -281,23 +457,33 @@ fn full_adder(a: qubit, b: qubit, carry: qubit, out: qubit) -> (qubit, qubit, qu
     CCX(b, carry, out);
     CNOT(b, carry);
     CNOT(a, b);
-    return (a, b, carry, out);
 }
 
 // The textbook way: carry out if at least two inputs are 1.
-fn _by_majority(a: qubit, b: qubit, carry: qubit, out: qubit) -> (qubit, qubit, qubit, qubit) {
+fn _by_majority(inout a: qubit, inout b: qubit, inout carry: qubit, inout out: qubit) {
     CCX(a, b, out);
     CCX(a, carry, out);
     CCX(b, carry, out);
     CNOT(a, carry);
     CNOT(b, carry);
-    return (a, b, carry, out);
+}
+
+// (a, b, 000) -> (a, b, a + b). Uses full_adder on single qubits of a register.
+fn add2_into(inout a: qreg[2], inout b: qreg[2], inout sum: qreg[3])
+    given 0111000 expect |0111100>        // 1 + 3 = 4
+    given 1110000 expect |1110101>        // 3 + 2 = 5
+    given 1111000 expect |1111110>        // 3 + 3 = 6
+{
+    full_adder(a[1], b[1], sum[2], sum[1]);
+    full_adder(a[0], b[0], sum[1], sum[0]);
 }
 ```
 
-The two single inputs are for the reader. The last promise covers all 16 inputs and every superposition of them, including phases.
+In `full_adder`, the two single inputs are for the reader. The last promise covers all 16 inputs and every superposition of them, including phases. `add2_into` still needs a promise like that one: with its three single inputs, one of its gates can be left out and nobody notices, because the first carry is always 0. [Rule 4](#rules-for-every-function) finds this.
 
-To see whether this plan can work, 15 functions of both tiers were written as a test: `bell`, `uniform4`, `ghz4`, `w3`, `ccz`, `c3x`, `full_adder`, `increment3`, `add2`, `qft3`, `grover_diffuser3`, `bernstein_vazirani3`, `superdense_coding`, `exp_zz` and a corrected bit-flip code. All 56 promises hold. In the functions for states, arithmetic and algorithms, each of the 80 gates was also left out once, and a promise noticed every time. The bit-flip code did not pass this test: it returned only one of its three qubits, so two of its corrections had no effect on any result. A library version has to return all three.
+This does not compile yet, because of `inout`. The promises were checked without that word, and with the calls of `full_adder` pasted in by hand. All of them hold.
+
+To see whether this plan can work, 15 functions of both tiers were written as a test, with returned qubits instead of `inout`: `bell`, `uniform4`, `ghz4`, `w3`, `ccz`, `c3x`, `full_adder`, `increment3`, `add2`, `qft3`, `grover_diffuser3`, `bernstein_vazirani3`, `superdense_coding`, `exp_zz` and a corrected bit-flip code. All 56 promises hold. In the functions for states, arithmetic and algorithms, each of the 80 gates was also left out once, and a promise noticed every time. The bit-flip code did not pass this test: it returned only one of its three qubits, so two of its corrections had no effect on any result. A library version has to return all three.
 
 ### Rules for every function
 
@@ -313,12 +499,13 @@ A pull request that adds a function to `std` is ready when:
 8. **Nothing disappears silently.** What the function cannot do is an error or a sentence in its comment.
 9. **It is documented:** one or two lines above the function, and an entry on the page of its module.
 10. **It is one function**, with at most the helpers that only it needs.
+11. **It takes a qubit as `inout`** if the caller keeps it. It returns only what is new: bits, numbers or new qubits.
 
 Points 3, 4 and 7 are tests that run for the whole library, so contributors do not have to write them.
 
 ### Issues for library functions
 
-When step 3 is finished, a form `.github/ISSUE_TEMPLATE/library_function.yml` can collect proposals. It is described here and not added yet:
+When steps 3 and 4 are finished, a form `.github/ISSUE_TEMPLATE/library_function.yml` can collect proposals. It is described here and not added yet:
 
 | Field | Type | Required |
 |---|---|---|
@@ -332,11 +519,10 @@ When step 3 is finished, a form `.github/ISSUE_TEMPLATE/library_function.yml` ca
 
 It would use the label `enhancement`, and a new label `std`.
 
-## Step 5: what waits, and for what
+## Step 6: what waits, and for what
 
 | Feature | It starts when |
 |---|---|
-| **Borrowed qubits** (LT-1), so that `full_adder(&q[0], ...)` leaves `q` whole | the second function in `std::arithmetic` has to copy the gates of another one because it cannot call it. This is expected first |
 | **Sizes as parameters** `qreg[N]` (LT-1) | three functions exist in three sizes each, or somebody needs a size that is missing. It needs a decision about promises: they can only be checked for sizes that are named |
 | **`controlled` and `adjoint`** (LT-2) | `std` has three pairs such as `qft3` and `inverse_qft3` that are kept in step by hand |
 | **Register slices** `q[0:2]` | sizes as parameters exist. Without them, a slice saves little |
@@ -348,6 +534,7 @@ It would use the label `enhancement`, and a new label `std`.
 
 * Should `import` accept `../`? This page says yes, because `examples/` could then use a shared file. The playground would refuse it like every other file.
 * Should `qclang test std` be part of the command line, or only of the test suite?
+* `fn f(mut q: qubit)` is accepted today, but `mut` does nothing there. Should it become an error that suggests `inout`?
 * Is `states::bell` clear enough, or should the call repeat `std`: `std::states::bell`? The short form is less to read, and `as` solves collisions.
 
 Comments are welcome in the [discussions](https://github.com/Asmodeus14/qclang/discussions).
