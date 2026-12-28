@@ -152,7 +152,7 @@ The order is the reason why unnamed bits are not collected in one register at th
 OpenQASM has one list of names for qubits, bits, gates and constants. These rules apply from top to bottom:
 
 1. **Reserved names** count as taken from the start: the keywords of OpenQASM, the gates of `stdgates.inc` (also `x`, `h`, `s`, `t`, `p` and `U`), and `pi`, `tau` and `euler`. For bits, also `items`, `keys`, `ndim`, `shape`, `size`, `values` and `self`: Qiskit loads such a register, but its samplers stop with an error.
-2. **Names from the program** come first. In the order of the program, the first variable with a name gets it, and each later one gets the next free number: `anc`, `anc_2`, `anc_3`. A number is skipped if the program itself has a variable with that name.
+2. **Names from the program** come first. In the order of the program, the first variable with a name gets it, and each later one gets the next free number: `anc`, `anc_2`, `anc_3`. With a reserved name, already the first one gets a number: `x_2`. A number is skipped if the program itself has a variable with that name.
 3. **Unnamed bits** come last and get `c`, `c_2`, `c_3`. So a variable `c` always keeps its name, also if it is created after the unnamed bits.
 
 A declaration makes a new register every time it runs. That covers loops, functions that are called several times, and a name that is used again in an inner scope:
@@ -174,7 +174,7 @@ A declaration makes a new register every time it runs. That covers loops, functi
 
 The names are given before `-O`, so they are the same with and without it.
 
-These rules were tried as a small model. In 20,000 random programs, no name appeared twice and every name from the program was kept. For 150 random programs, Qiskit counted the same as with one register `c`.
+These rules were tried as a small model. In 20,000 random programs, no name appeared twice, and every name from the program was kept unless it is reserved. For 150 random programs, Qiskit counted the same as with one register `c`.
 
 ### What breaks
 
@@ -348,7 +348,7 @@ error[ownership]: `inout` qubit 'q' is measured, so the caller cannot get it bac
 
 ### No qubit twice in one call
 
-A call cannot get the same qubit twice if one of the two parameters is `inout`:
+A call cannot get the same qubit twice if one of the two parameters is `inout`. Here, `foo` takes a qubit and a register, both `inout`:
 
 ```text
 error[ownership]: qubit 'q[0]' is passed more than once to function 'foo'
@@ -361,13 +361,15 @@ error[ownership]: qubit 'q[0]' is passed more than once to function 'foo'
   = hint: an `inout` argument needs qubits of its own, and the register 'q' contains 'q[0]'
 ```
 
+The same rule for parameters of other types:
+
 | Call | Result |
 |---|---|
 | `foo(q[0], q[1])` | fine |
 | `foo(q[0], q)`, `foo(q, q[0])`, `foo(q, q)` | the error above, in any order |
 | `foo(q[i], q)` | the error above, whatever `i` is |
 | `foo(q[i], q[j])` | an error if `i` and `j` are the same in some round of the loops. It is found after they are unrolled, as for gates today |
-| `foo(a, measure(a))` | the error above. `a` is in use during the whole call |
+| `foo(a, measure(a))` | an error that shows both places: `a` is in use during the whole call, so it cannot be measured in it |
 
 If neither parameter is `inout`, the error stays "use of moved quantum value", as today.
 
@@ -403,9 +405,9 @@ So `parity` means the same as a function that returns `(a, b, measure(helper))`.
 
 * **A returned bit needs percentages.** `expect |011>` is an error, because a measured bit has no state.
 * **Percentages do not show phases.** `same as` does, also next to a returned bit: it compares the qubits for each result of the measurement. An extra `Z(a)` in `parity` keeps both percentages and is found by the last promise.
-* **`same as input` needs one digit of the result for each digit of the input.** It fits a function that only has `inout` parameters. `parity` has one digit too many.
+* **`same as input` needs one digit of the result for each digit of the input.** It fits a function whose parameters are all `inout` and that returns no qubit or bit. `parity` has one digit too many.
 * **`same as` compares digits, not signatures.** A function with `inout` can be compared with one that returns its qubits.
-* **`exactly` does not work with a returned bit**, as today. It works if the function returns nothing or new qubits.
+* **`exactly` does not work with a returned bit**, as today. It works if the function returns nothing or only new qubits.
 
 ### Why before the library
 
