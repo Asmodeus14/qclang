@@ -59,3 +59,15 @@ pub fn body(qasm: &str) -> Vec<String> {
 pub fn main_with(stmts: &str) -> String {
     format!("fn main() -> int {{\n{}\nreturn 0;\n}}\n", stmts)
 }
+
+/// Assert that a program fails with exactly these errors, as `qclang` prints them without colours.
+#[track_caller]
+pub fn shows(source: &str, expected: &str) {
+    let errors = match Compiler::build(source, false) {
+        Ok(_) => panic!("accepted:\n{}", source),
+        Err(errors) => errors,
+    };
+    let text: Vec<String> = errors.iter().map(|e| e.render(source, "x.qc")).collect();
+    let text = anstream::adapter::strip_str(&text.join("\n")).to_string();
+    assert_eq!(text, expected, "\n{}", text);
+}

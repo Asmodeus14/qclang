@@ -5,6 +5,11 @@ All notable changes to the **QCLang** project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- `inout` parameters for `qubit` and `qreg[n]`: `fn plus(inout q: qubit) { H(q); }`, called as `plus(q[0]);`. The function works like a gate, and the qubit stays with the caller. A function that measures, moves or returns such a qubit is an error, and so is a call that gets the same qubit twice. In a promise, the result is the `inout` parameters and then the returned value. See [Affine ownership](docs/language/affine-ownership.md#10-inout-qubits-come-back).
+
 ## [0.3.0] - 2026-12-26
 
 The compiler now either produces a correct circuit or stops with an error that names the problem. It also checks what your functions promise, runs in the browser, and has a Python package.

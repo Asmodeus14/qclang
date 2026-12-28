@@ -15,6 +15,7 @@ cargo test
 | `parser.rs` | precedence, associativity, declarations, control flow, recovery, EOF, limits | 19 |
 | `semantics.rs` | types, scopes, mutability, calls, recursion, returns, gates, measure | 34 |
 | `affine.rs` | every ownership rule, valid and invalid; IR-verifier cases | 31 |
+| `inout.rs` | `inout` parameters: qubits that do not survive, qubits passed twice, the digits of promises, random nested calls against the same gates without calls (150 programs) | 25 |
 | `lowering.rs` | compile-time evaluation, unrolling, function calls, `if` on measurements, rejection of unsupported constructs, IR shape, stats/depth | 58 |
 | `expect.rs` | promises: every form, broken functions, exact phase, sizes that are too large, malformed promises, the status of each promise | 37 |
 | `gates.rs` | every gate against its matrix in all three simulators, known decompositions as promises, operands, angles, functions with the name of a gate | 8 |
@@ -22,14 +23,14 @@ cargo test
 | `stage2.rs` | the [Stage 2 pass mark](#stage-2-tests): textbook programs, and broken versions of them | 3 |
 | `lessons.rs` | the [lessons](../../playground/README.md#lessons) of the playground: starts, steps on the way, and solutions | 5 |
 | `golden.rs` | `examples/*.qc`, `tests/golden/*.qc` and `tests/stage2/*.qc` vs. checked-in `.qasm`; structural QASM checks | 4 |
-| `ui.rs` | `tests/ui/fail/*.qc` and `examples/invalid/*.qc` must fail with the expected error | 2 (27 programs) |
+| `ui.rs` | `tests/ui/fail/*.qc` and `examples/invalid/*.qc` must fail with the expected error | 2 (29 programs) |
 | `src/bin/qclang.rs` | which release `qclang update` chooses: versions compared as numbers, never an older one | 3 |
 | `cli.rs` | the real `qclang` binary: exit codes, formats, most commands, promises, colours, `--quiet`; every invalid program shows its place, line, caret and hint | 39 |
 | `diagnostics.rs` | the complete text of typical errors, and of the example in both READMEs for users | 16 |
 | `execution.rs` | execution providers, and the state after every gate compared with Qiskit; the Qiskit ones only if `QCLANG_PYTHON` is set | 13 |
 | `src/diagnostic.rs` | layout, tabs and wide letters, control characters, suggestions for misspelled names | 11 |
 | `src/statevector.rs` | exact simulation: `tests/teleport.qc` in all four branches, broken versions of it, measured `if`, rotations, limits | 25 |
-| `src/execution/`, `src/highlight.rs`, `src/program.rs` | unit tests | 19 |
+| `src/execution/`, `src/highlight.rs`, `src/program.rs` | unit tests | 20 |
 
 Helpers are in `tests/common/`. `statevector.rs` is an **independent** simulator that parses emitted OpenQASM text. It deliberately shares no code with the compiler.
 

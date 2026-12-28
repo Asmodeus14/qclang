@@ -94,7 +94,7 @@ fn main() -> int {
 ```
 
 * A function sees only its parameters and its own variables. Every call gets new ones, including new qubits and classical bits.
-* Arguments can be classical values, qubits, whole registers (`qreg[n]`), tuples or structs. Quantum arguments are moved; see [Affine ownership](affine-ownership.md).
+* Arguments can be classical values, qubits, whole registers (`qreg[n]`), tuples or structs. Quantum arguments are moved, except for [`inout` parameters](affine-ownership.md#10-inout-qubits-come-back); see [Affine ownership](affine-ownership.md). So `turn(q[i], 0.6);` can stand in a loop or a branch if `turn` takes its qubit as `inout`.
 * `c[i] = read(q[i]);` stores a measurement made inside `read` in `c[i]`.
 * **Recursion is an error**, directly or through other functions, even if a condition would end it. Use a loop.
 * A `return` can depend on a measurement result. If the branches return different values, the result is a run-time value. If they return different qubits, that is an error.

@@ -118,6 +118,17 @@ test("the highlighter knows the words of the compiler", () => {
   assert.deepEqual([...language.GATES].sort(), [...gates].map((match) => match[1]).sort());
 });
 
+test("inout is a word only in front of a parameter", () => {
+  const keywords = (code) =>
+    language
+      .highlight(code)
+      .flat()
+      .filter(({ text, colour }) => colour === "keyword" && text === "inout").length;
+  assert.equal(keywords("fn f(inout q: qubit, inout r: qreg[2]) { H(q); }"), 2);
+  assert.equal(keywords("fn f(inout inout: qubit) { X(inout); }"), 1);
+  assert.equal(keywords("fn f(inout: qubit) { X(inout); }\nfn g() { qubit inout = |0>; }"), 0);
+});
+
 test("there are five lessons in order, each with its own programs", () => {
   const { LESSONS, promisesOf } = lessons;
   const titles = ["One qubit", "Entanglement", "Teleportation", "Deutsch-Jozsa", "Grover"];

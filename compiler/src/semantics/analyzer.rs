@@ -255,8 +255,25 @@ impl SemanticAnalyzer {
         }
 
         for param in &function.params {
-            if let Err(e) = self.resolve(&param.ty, &param.span) {
-                self.errors.push(*e);
+            match self.resolve(&param.ty, &param.span) {
+                Ok(Type::Qubit | Type::Qreg(_)) => {}
+                Ok(ty) if param.inout => {
+                    let quantum = self.type_registry.is_quantum_type(&ty) == Ok(true);
+                    self.error(
+                        &param.span,
+                        format!(
+                            "`inout` is only for qubits and registers, but '{}' is of type {}",
+                            param.name, param.ty
+                        ),
+                        if quantum {
+                            "Pass its qubits one by one, each with `inout`"
+                        } else {
+                            "Remove `inout`, and return the new value if the caller needs it"
+                        },
+                    );
+                }
+                Ok(_) => {}
+                Err(e) => self.errors.push(*e),
             }
         }
 
@@ -931,6 +948,18 @@ impl SemanticAnalyzer {
                                 arg_ty
                             ),
                             mismatch_hint(&param_ty, &arg_ty),
+                        ));
+                    }
+                    if param.inout && !arg.is_place() {
+                        return Err(problem(
+                            arg.span(),
+                            format!(
+                                "Argument {} of '{}' ('{}') is `inout`, so it has to be a variable",
+                                i + 1,
+                                name,
+                                param.name
+                            ),
+                            "Store the value in a variable first. After the call, its qubits are still there",
                         ));
                     }
                 }

@@ -58,6 +58,8 @@ const parser: StreamParser<State> = {
       return "keyword";
     }
     if (state.promise && /^(any|same|as|input)$/.test(name)) return "keyword";
+    // Only in front of a parameter: `inout` can also be a name.
+    if (name === "inout" && state.depth === 0 && stream.match(/^\s+[A-Za-z_]/, false)) return "keyword";
     const applied = stream.match(/^\s*\(/, false);
     return applied && (GATES.has(name.toLowerCase()) || name === "measure") ? "quantum" : null;
   },

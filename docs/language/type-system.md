@@ -51,6 +51,7 @@ Qubits cannot be compared; measure them first.
 * Assignments target `mut` variables or elements of `mut` arrays. Quantum values can never be reassigned.
 * `if`/`while` conditions are `bool`, and `range()` bounds are `int`.
 * Function calls: the function exists (it may be defined later in the file), the argument count matches, and each argument type is compatible with its parameter. A function must not lead back to itself.
+* `inout` parameters are `qubit`s or registers, and their arguments are variables, elements of a register or fields of a struct.
 * A `cbit` can only start as `0` or receive a measurement result. OpenQASM 3 output has no way to copy another `cbit` or a number into it.
 * Arrays have no initializer; assign their elements one by one.
 * Return statements match the declared return type, and a non-`()` function returns on every path.
@@ -67,6 +68,6 @@ Errors carry `line:column` and, where useful, a hint:
 
 * Generics, traits and higher-order functions.
 * Arrays of qubits other than `qreg`.
-* Lifetimes or borrowing; quantum values are moved, never borrowed across calls.
+* References and lifetimes. A function can only borrow a qubit for one call, with [`inout`](affine-ownership.md#10-inout-qubits-come-back).
 
 See the [roadmap](../development/ROADMAP.md) for the planned extensions.

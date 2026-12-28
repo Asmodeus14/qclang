@@ -270,6 +270,8 @@ pub struct Param {
     pub name: String,
     pub ty: Type,
     pub mutable: bool,
+    /// The caller keeps the argument: `fn plus(inout q: qubit)`.
+    pub inout: bool,
     pub span: Span,
 }
 
@@ -380,6 +382,22 @@ impl Expr {
             | Expr::Tuple(_, span)
             | Expr::StructLiteral(_, _, span) => span,
         }
+    }
+
+    /// Whether this is a variable, or an element or field of one.
+    pub fn is_place(&self) -> bool {
+        match self {
+            Expr::Variable(..) => true,
+            Expr::Index(base, _, _) | Expr::MemberAccess(base, _, _) => base.is_place(),
+            _ => false,
+        }
+    }
+}
+
+impl Function {
+    /// Whether the caller gets any argument back.
+    pub fn has_inout(&self) -> bool {
+        self.params.iter().any(|p| p.inout)
     }
 }
 

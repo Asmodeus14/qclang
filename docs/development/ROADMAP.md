@@ -144,7 +144,7 @@ Original plan:
 * **Options studied:** (a) linear rather than affine qubits, requiring an explicit `discard`/`reset`, which catches forgotten qubits; (b) borrowed qubit references (`&qubit`) for gate-like functions that do not consume, in the style of Rust's borrow checker (Silq's *qfree*/*const* annotations are related prior work); (c) typed registers with lengths in the type (`qreg<N>`) and const generics.
 * **Compatibility:** (b) fits the current path-based checker (borrows are "use" actions already). (a) is a small change to the end-of-scope check. (c) needs generics.
 * **Decision:** (b) first, as `inout` parameters instead of references: `fn plus(inout q: qubit)`, called as `plus(q[0]);`. It makes reusable gate functions possible without moving qubits, and comes before the standard library. The [RFC](rfc-stdlib-and-modules.md#step-4-qubits-that-come-back-inout) has the rules.
-* **Risks:** soundness of borrows across loops and branches. Write the rules down in [quantum-semantics.md](../research/quantum-semantics.md) before implementing them.
+* **Status:** (b) is **implemented (2026-12)** for `qubit` and `qreg[n]`; see [Affine ownership](../language/affine-ownership.md#10-inout-qubits-come-back). [quantum-semantics.md](../research/quantum-semantics.md#borrowing-for-one-call) says why it is sound across loops and branches. (a) and (c) are open.
 
 ### LT-2 Quantum functions and circuit abstractions
 * User-defined gates (`gate bell(a, b) { ... }`) lowered to OpenQASM `gate` definitions; automatic `controlled(...)` and `adjoint(...)` for qfree bodies (compare Q# functors and Silq). **XL**

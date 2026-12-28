@@ -13,7 +13,7 @@ The comments in the examples show the first line of each error.
 
 ### 1. Binding moves (no cloning)
 
-Binding a quantum value to a new name, passing it to a function, returning it, or putting it in a tuple or struct **moves** it. The old name is unusable afterwards.
+Binding a quantum value to a new name, passing it to a function, returning it, or putting it in a tuple or struct **moves** it. The old name is unusable afterwards. Only [`inout` parameters](#10-inout-qubits-come-back) leave a qubit with the caller.
 
 ```rust
 qubit a = |0>;
@@ -111,11 +111,11 @@ drop_it(b);
 H(b);                     // error: use of moved quantum value 'b'
 ```
 
-Registers work the same way: `let r: qreg[2] = bell(q);`.
+Registers work the same way: `let r: qreg[2] = bell(q);`. A single element is different: after `let a: qubit = flip(q[0]);`, there is no way to put it back into `q`. For functions that work like gates, use [`inout`](#10-inout-qubits-come-back).
 
 ### 8. Computed indices are checked after unrolling
 
-`q[i]` with a non-literal `i` cannot be resolved on the AST. Once loops are unrolled, every index is a known number. The compiler then rejects any use of a qubit that has been moved, and the IR verifier rejects any use after measurement:
+`q[i]` with a non-literal `i` cannot be resolved on the AST. Once loops are unrolled, every index is a known number. The compiler then rejects any use of a qubit that has been moved and any call that gets an `inout` qubit twice, and the IR verifier rejects any use after measurement:
 
 ```rust
 for i in range(0, 2) { let a: cbit = measure(q[i]); }
@@ -137,7 +137,7 @@ fn apply_hadamard() {
 }
 ```
 
-A gate has a purpose if its qubit is measured, returned or given to another function, or if a gate connects it to a qubit that is. So a helper qubit can be dropped when its work is done:
+A gate has a purpose if its qubit is measured, returned or given to another function, or if a gate connects it to a qubit that is. An `inout` parameter counts as returned, and a call with `inout` counts like the gates inside the function. So a helper qubit can be dropped when its work is done:
 
 ```rust
 fn mark(q: qubit) -> qubit {
@@ -156,13 +156,70 @@ There are two exceptions:
 The check has limits. It never looks at the state, so it accepts these programs:
 
 * **A helper qubit that is still entangled with the result.** If `helper` starts as `|0>`, then `CNOT(q, helper);` entangles the two, and dropping `helper` leaves `q` in a random mix of states. A promise such as `given any expect same as input` finds this.
-* **A qubit that is given to a function which ignores it.** The call counts as a use.
+* **A qubit that is given to a function which ignores it.** The call counts as a use, unless the parameter is `inout`.
 * **A register or tuple of which only a part is used.** It counts as one.
+
+### 10. `inout` qubits come back
+
+With `inout` in front of a parameter, a function works like a gate: the qubit stays with the caller.
+
+```rust
+fn plus(inout q: qubit) {
+    H(q);
+}
+
+fn main() -> int {
+    qreg q[2] = |00>;
+    plus(q[0]);        // no mark at the call, as for a gate
+    CNOT(q[0], q[1]);  // ok: `q` is still whole
+    return 0;
+}
+```
+
+`inout` is for `qubit` and `qreg[n]` only. The argument has to be a variable, an element of a register or a field of a struct. `inout` is newer than version 0.3.0, which `pip install qclang` installs.
+
+**The qubit has to survive.** At every end of the function, each qubit of an `inout` parameter has to be there. So the function cannot measure it, move it or return it, on any path. The compiler checks this even if nobody calls the function:
+
+```text
+error[ownership]: `inout` qubit 'q' is measured, so the caller cannot get it back
+ --> main.qc:3:20
+  |
+1 | fn read(inout q: qubit) -> cbit {
+  |         -------------- given back when 'read' ends
+...
+3 |     return measure(q);
+  |                    ^
+  |
+  = hint: measure a helper qubit instead, or remove `inout` if 'read' uses up the qubit
+```
+
+```rust
+fn f(inout q: qubit, inout r: qreg[2], flip: bool) -> qubit {
+    if (flip) { let c: cbit = measure(q); }  // error: `inout` qubit 'q' is measured on one path, ...
+    let a: qubit = r[0];                     // error: `inout` qubit 'r[0]' is moved, ...
+    drop_it(r[1]);                           // error: `inout` qubit 'r[1]' is moved into 'drop_it', ...
+    ...
+}
+```
+
+`return q;` is an error too. An `inout` qubit goes back to the caller anyway.
+
+**No qubit twice in one call.** If one of two parameters is `inout`, they cannot get the same qubit, in any order:
+
+```rust
+fn foo(inout a: qubit, inout b: qreg[2]) { CNOT(a, b[1]); }
+
+foo(q[0], q);          // error: qubit 'q[0]' is passed more than once to function 'foo'
+foo(r[i], r);          // error, whatever `i` is
+foo(a, b); foo(a, b);  // ok: these are two calls
+```
+
+An `inout` argument is in use during the whole call. So `bar(a, measure(a))` is an error. The arguments are worked out before the function starts, so `bar(a, read(a))` is fine if `read` gives `a` back.
 
 ## What is *not* enforced
 
 * **Linearity.** A qubit may be left unmeasured; affine types allow discarding. Only gates that cannot affect any result are an error, see [rule 9](#9-gates-need-a-purpose).
-* **Computed indices inside functions that are never called.** They are checked after unrolling, which only happens to code that `main` reaches.
+* **Computed indices inside functions that are never called.** They are checked after unrolling, which only happens to code that `main` or a [promise](promises.md) reaches.
 
 ## Real output
 
