@@ -222,7 +222,7 @@ jobs:
 
             * **Comparison with Guppy and Q#.** In a test with 20 real quantum bugs, chosen before any of them was tried, QCLang caught 19. Guppy and Q# caught all 20, so QCLang did not reach the pass mark that we had set. It needed 38 lines of tests, against 103 and 136, but its programs were longer. Two things were fixed afterwards: the missed bug (B01) is a compile error now, and a misleading hint (B12) is corrected. The score stays 19. See the [full results](https://github.com/Asmodeus14/qclang/blob/${{ github.ref_name }}/benchmarks/stage3/RESULTS.md).
             * **IBM hardware is untested.** `qclang run --provider ibm` has never been tried on the live IBM Quantum service. The simulators `local`, `qiskit-sim` and `ibm-fake` work.
-            * **Missing gates.** There are no Toffoli gates and no controlled rotations yet. You can build them from `CNOT` and one-qubit gates.
+            * **Gates.** `CZ`, `CCX` (Toffoli), `CSWAP` and the controlled rotations are built in. There is no general one-qubit gate `U` and no constant `PI` yet.
 
             ## Coming from v0.2.1
 
