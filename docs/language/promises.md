@@ -240,6 +240,24 @@ There are three ways to get a check anyway: name one input instead of `given any
 
 The same warning appears in two rare cases: if a function returns one of several bits depending on a measurement, and if functions compared with `same as` return a number or bool that depends on a measurement.
 
+### In CI
+
+A warning is easy to miss there. With `--fail-on-unchecked`, the exit status is `1` if any promise was not checked:
+
+```bash
+qclang check --fail-on-unchecked *.qc
+```
+
+`qclang test --fail-on-unchecked` does the same for the programs in a directory.
+
+The flag is newer than version 0.3.0, which `pip install qclang` installs. With that version, use this command. It also fails if a program does not compile or a promise is broken:
+
+```bash
+qclang compile *.qc -f json -o qc-json && python3 -c "import json,sys; sys.exit(any(json.load(open(f, encoding='utf-8'))['promises']['unchecked'] for f in sys.argv[1:]))" qc-json/*.json
+```
+
+Every file needs its own name, because all results go into one directory. Run the command as a step of its own, so that a later command cannot hide its exit status.
+
 ## Rules
 
 * `main` cannot have a promise, because it returns no qubits or bits. Move the circuit into a function.

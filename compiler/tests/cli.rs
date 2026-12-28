@@ -462,6 +462,128 @@ fn kept_and_unchecked_promises_are_counted() {
     assert!(!stderr(&o).contains(" kept"), "{}", stderr(&o));
 }
 
+/// `flip` is right if `gate` is `X`. With more than 10 qubits, nobody finds out.
+fn flip(qubits: usize, gate: &str) -> String {
+    format!(
+        "fn flip(q: qreg[{qubits}]) -> qreg[{qubits}]
+    given any expect same as also_flip
+{{
+    {gate}(q);
+    return q;
+}}
+fn also_flip(q: qreg[{qubits}]) -> qreg[{qubits}] {{ X(q); return q; }}
+fn main() -> int {{ return 0; }}
+"
+    )
+}
+
+const UNCHECKED: &str = "error: 1 promise not checked, and `--fail-on-unchecked` is set\n";
+
+#[test]
+fn check_can_fail_because_of_an_unchecked_promise() {
+    let dir = scratch("cli_check_unchecked");
+    let file = |name, source: String| write(&dir, name, &source).to_str().unwrap().to_string();
+    let small = file("small.qc", flip(3, "X"));
+    let wrong = file("wrong.qc", flip(3, "Z"));
+    let large = file("large.qc", flip(11, "X"));
+    let large_wrong = file("large_wrong.qc", flip(11, "Z"));
+    let check = |args: &[&str]| {
+        let o = qclang(&[&["check"], args].concat());
+        assert_eq!(stdout(&o), "");
+        (o.status.code().unwrap(), stderr(&o))
+    };
+
+    for file in [&large, &large_wrong] {
+        let (status, text) = check(&[file]);
+        assert_eq!(status, 0, "{text}");
+        assert!(text.ends_with("s, 1 promise not checked\n"), "{text}");
+
+        for quiet in [&[][..], &["-q"]] {
+            let (status, text) = check(&[&["--fail-on-unchecked", file], quiet].concat());
+            assert_eq!(status, 1, "{text}");
+            assert!(text.starts_with("warning[promise]: the promise of 'flip' was not checked"));
+            assert!(text.ends_with(UNCHECKED), "{text}");
+            assert!(!text.contains("Finished"), "{text}");
+        }
+    }
+
+    let (status, text) = check(&["--fail-on-unchecked", &small]);
+    assert_eq!(status, 0, "{text}");
+    assert!(text.ends_with("s, 1 promise kept\n"), "{text}");
+    let (status, text) = check(&["--fail-on-unchecked", &small, "-q"]);
+    assert_eq!((status, text.as_str()), (0, ""));
+
+    // Several files: all of them count, and a broken promise is still named as well.
+    let (status, text) = check(&["--fail-on-unchecked", &large, &small, &large_wrong]);
+    assert_eq!(status, 1, "{text}");
+    assert!(text.contains("\nerror: 2 promises not checked, and"));
+    let (status, text) = check(&["--fail-on-unchecked", &large, &wrong]);
+    assert_eq!(status, 1, "{text}");
+    assert!(text.contains("error[promise]: 'flip' does not do what it promises"));
+    assert!(text.ends_with(&format!("{UNCHECKED}error: 1 of 2 files failed\n")));
+}
+
+#[test]
+fn the_test_command_counts_unchecked_promises() {
+    let dir = scratch("cli_test_unchecked");
+    let test = |args: &[&str]| {
+        let o = qclang(&[&["test", dir.to_str().unwrap()], args].concat());
+        (o.status.code().unwrap(), stdout(&o), stderr(&o))
+    };
+
+    // This `main` has a warning too, but a table of passing programs leaves that to `check`.
+    let warns =
+        "main() -> int { qubit a = |0>; let r: cbit = measure(a); if (r == 1) { return 1; }";
+    let small = flip(3, "X").replace("main() -> int {", warns);
+    let file = write(&dir, "a.qc", &small);
+    let o = qclang(&["check", file.to_str().unwrap()]);
+    assert!(stderr(&o).contains("warning[circuit]: "), "{}", stderr(&o));
+    for args in [&[][..], &["--fail-on-unchecked"]] {
+        let (status, out, err) = test(args);
+        assert_eq!(status, 0, "{err}");
+        assert!(out.ends_with("\n1 passed, 0 failed\n"), "{out}");
+        assert_eq!(err.trim().lines().count(), 1, "only the first line: {err}");
+    }
+
+    fs::remove_file(dir.join("a.qc")).unwrap();
+    write(&dir, "b.qc", &flip(11, "Z"));
+    let warning = "warning[promise]: the promise of 'flip' was not checked";
+    let summary = "\n1 passed, 0 failed, 1 promise not checked\n";
+    let (status, out, err) = test(&[]);
+    assert_eq!(status, 0, "{err}");
+    assert!(out.ends_with(summary), "{out}");
+    assert_eq!(err.matches(warning).count(), 1, "{err}");
+    assert!(!err.contains("error"), "{err}");
+
+    let (status, out, err) = test(&["--fail-on-unchecked"]);
+    assert_eq!(status, 1, "{err}");
+    assert!(out.ends_with(summary), "{out}");
+    assert_eq!(err.matches(warning).count(), 1, "{err}");
+    assert!(err.ends_with(UNCHECKED), "{err}");
+
+    // `--quiet` hides neither the warning nor the reason.
+    let (status, out, err) = test(&["-q"]);
+    assert_eq!((status, out.as_str()), (0, ""));
+    assert!(err.starts_with(warning), "{err}");
+    let (status, out, err) = test(&["-q", "--fail-on-unchecked"]);
+    assert_eq!((status, out.as_str()), (1, summary));
+    assert!(
+        err.starts_with(warning) && err.ends_with(UNCHECKED),
+        "{err}"
+    );
+
+    write(&dir, "c.qc", &flip(11, "X"));
+    write(&dir, "d.qc", &flip(3, "Z"));
+    let (status, out, err) = test(&["--fail-on-unchecked"]);
+    assert_eq!(status, 1);
+    assert!(out.ends_with("\n2 passed, 1 failed, 2 promises not checked\n"));
+    assert!(err.contains("error[promise]: 'flip' does not do what it promises"));
+    assert!(
+        err.contains("\nerror: 2 promises not checked, and"),
+        "{err}"
+    );
+}
+
 /// The `.qc` files that must not compile.
 fn broken_programs() -> Vec<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -716,10 +838,11 @@ fn test_report_writes_json_with_counts_and_entries() {
         "b.qc",
         &format!("// expect-error: used after measurement\n{}", BAD),
     );
-    let run_report = || {
+    let run_report = |extra: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_qclang"))
             .current_dir(&dir)
             .args(["test", dir.to_str().unwrap(), "--report"])
+            .args(extra)
             .env_remove("NO_COLOR")
             .env_remove("CLICOLOR")
             .env_remove("CLICOLOR_FORCE")
@@ -727,12 +850,16 @@ fn test_report_writes_json_with_counts_and_entries() {
             .expect("failed to run qclang")
     };
 
-    let o = run_report();
+    let o = run_report(&[]);
     assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
     let report: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(dir.join("test_report.json")).unwrap()).unwrap();
     assert_eq!(report["passed"], 2);
     assert_eq!(report["failed"], 0);
+    assert_eq!(
+        report["promises"],
+        serde_json::json!({"kept": 0, "unchecked": 0})
+    );
     let results = report["results"].as_array().unwrap();
     assert_eq!(results.len(), 2);
     assert!(results.iter().all(|r| r["passed"] == true));
@@ -746,7 +873,7 @@ fn test_report_writes_json_with_counts_and_entries() {
     );
 
     write(&dir, "b.qc", BAD);
-    let o = run_report();
+    let o = run_report(&[]);
     assert_eq!(o.status.code(), Some(1));
     let report: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(dir.join("test_report.json")).unwrap()).unwrap();
@@ -757,6 +884,41 @@ fn test_report_writes_json_with_counts_and_entries() {
     let failed_entry = results.iter().find(|r| r["file"] == "b.qc").unwrap();
     assert_eq!(failed_entry["passed"], false);
     assert!(!failed_entry["errors"].as_array().unwrap().is_empty());
+
+    // An unchecked promise is only counted. The file has passed, with or without the flag.
+    fs::remove_file(dir.join("b.qc")).unwrap();
+    write(
+        &dir,
+        "a.qc",
+        &(flip(11, "Z")
+            + &flip(3, "X")
+                .replace("flip", "turn")
+                .replace("main", "other")),
+    );
+    let mut reports = Vec::new();
+    for (extra, status) in [(&[][..], 0), (&["--fail-on-unchecked"], 1)] {
+        let o = run_report(extra);
+        assert_eq!(o.status.code(), Some(status), "{}", stderr(&o));
+        reports.push(fs::read_to_string(dir.join("test_report.json")).unwrap());
+    }
+    assert_eq!(reports[0], reports[1]);
+    let report: serde_json::Value = serde_json::from_str(&reports[0]).unwrap();
+    assert_eq!(
+        report,
+        serde_json::json!({
+            "compiler_version": env!("CARGO_PKG_VERSION"),
+            "directory": dir.to_str().unwrap(),
+            "passed": 1,
+            "failed": 0,
+            "promises": {"kept": 1, "unchecked": 1},
+            "results": [{
+                "file": "a.qc",
+                "passed": true,
+                "detail": "compiles (there is no a.qasm)",
+                "errors": [],
+            }],
+        })
+    );
 }
 
 #[test]
