@@ -33,7 +33,7 @@ Every op the builder emits is tagged with the `line:column` of the construct it 
 
 ## Identity of qubits and bits
 
-Qubits and classical bits have explicit ids (`QubitId`, `CbitId`) assigned in allocation order. Aliases in the source (`let b: qubit = a;`) refer to the same id. The emitter maps id *n* to `q[n]` / `c[n]`.
+Qubits and classical bits have explicit ids (`QubitId`, `CbitId`) assigned in allocation order. Aliases in the source (`let b: qubit = a;`) refer to the same id. `qubit_origins` and `cbit_origins` hold the variable that created each one. The emitter makes a [register](../runtime/execution-model.md#registers) from neighbours with the same origin.
 
 ## Text dump
 

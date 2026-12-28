@@ -96,7 +96,7 @@ Compiles one file (optimizations **on** unless `--no-opt`), writes `<INPUT>.qasm
 | `--simulate` | Print a one-shot measurement log from the built-in simulator |
 | `--no-opt` | Disable QCLang's optimizer |
 
-Results are saved to `<INPUT>.counts.json`. Bit strings are `c[n-1] … c[0]` (classical bit 0 is rightmost). Setup for the Qiskit providers: [Execution on IBM Quantum](../runtime/ibm-quantum.md).
+Results are saved to `<INPUT>.counts.json`. In the bit strings, the first classical bit of the program is the [rightmost digit](../runtime/execution-model.md#bit-order). Setup for the Qiskit providers: [Execution on IBM Quantum](../runtime/ibm-quantum.md).
 
 ## `job`
 

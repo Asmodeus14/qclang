@@ -25,14 +25,8 @@ fn index(arg: &str) -> usize {
 /// Simulate a QASM program; measurements must come last (as QCLang emits them
 /// when no gate follows a measurement).
 pub fn run(qasm: &str) -> Circuit {
-    let n = qasm
-        .lines()
-        .find_map(|l| {
-            l.trim()
-                .strip_prefix("qubit[")
-                .map(|r| r.trim_end_matches("] q;").parse::<usize>().unwrap())
-        })
-        .unwrap_or(0);
+    let program = super::Numbers::of(qasm);
+    let n = program.qubits;
     let mut c = Circuit {
         n,
         state: vec![C::new(0.0, 0.0); 1 << n],
@@ -40,16 +34,7 @@ pub fn run(qasm: &str) -> Circuit {
     };
     c.state[0] = C::new(1.0, 0.0);
 
-    for line in qasm.lines().map(str::trim) {
-        if line.is_empty()
-            || line.starts_with("//")
-            || line.starts_with("OPENQASM")
-            || line.starts_with("include")
-            || line.starts_with("qubit[")
-            || line.starts_with("bit[")
-        {
-            continue;
-        }
+    for line in &program.instructions {
         let line = line.trim_end_matches(';');
         if let Some((cb, q)) = line.split_once(" = measure ") {
             c.measures.push((index(q), index(cb)));

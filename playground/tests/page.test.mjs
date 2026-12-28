@@ -135,7 +135,7 @@ test("the playground", all, async (t) => {
         assert.equal(new URL(page.url()).hash, "");
         await page.click("#tab-qasm");
         assert.equal(await page.isVisible("#result"), false);
-        assert.match(await page.textContent(".qasm"), /OPENQASM 3\.0;[^]*h q\[0\];\ncx q\[0\], q\[1\];/);
+        assert.match(await page.textContent(".qasm"), /OPENQASM 3\.0;[^]*qubit\[1\] a;[^]*h a\[0\];\ncx a\[0\], b\[0\];/);
       })),
 
     it("shows what the program does even if a promise is broken", () =>

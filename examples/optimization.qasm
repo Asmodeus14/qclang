@@ -2,14 +2,17 @@
 OPENQASM 3.0;
 include "stdgates.inc";
 
-qubit[3] q;
-bit[2] c;
+qubit[1] a;
+qubit[1] b;
+qubit[1] scratch;
+bit[1] ra;
+bit[1] rb;
 
-h q[0];
-x q[0];
-x q[0];
-h q[0];
-h q[1];
-x q[2];
-c[0] = measure q[0];
-c[1] = measure q[1];
+h a[0];
+x a[0];
+x a[0];
+h a[0];
+h b[0];
+x scratch[0];
+ra[0] = measure a[0];
+rb[0] = measure b[0];

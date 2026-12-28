@@ -130,6 +130,8 @@ pub struct QirBuilder {
     shared_cbits: HashSet<CbitId>,
     /// `c[i] = f(q);` makes the bit allocated inside `f` the same as `c[i]`.
     merged_cbits: HashMap<CbitId, CbitId>,
+    /// How many times a declaration or assignment has created qubits or classical bits.
+    claims: usize,
     /// Set once control flow after this point depends on a run-time value
     /// (e.g. a `return` inside a measurement-dependent `if`). Quantum
     /// operations after that point cannot be emitted unconditionally.
@@ -164,6 +166,7 @@ impl QirBuilder {
             measured_cbits: HashMap::new(),
             shared_cbits: HashSet::new(),
             merged_cbits: HashMap::new(),
+            claims: 0,
             divergence: None,
             loc: SourceLoc::new(0, 0),
         }
@@ -442,6 +445,11 @@ impl QirBuilder {
         }
         let numbers = self.cbit_numbers(func);
         func.next_cbit_id -= self.merged_cbits.len();
+        let origins = std::mem::take(&mut func.cbit_origins).into_iter();
+        let origins = origins.filter(|(id, _)| !self.merged_cbits.contains_key(id));
+        func.cbit_origins = origins
+            .map(|(id, origin)| (numbers[id.0], origin))
+            .collect();
         self.renumber_block(func.get_current_block_mut(), &|id| numbers[id.0]);
     }
 
@@ -588,6 +596,32 @@ impl QirBuilder {
         }
     }
 
+    /// `name` is the first variable for the qubits and bits in `value` that did not exist `before`,
+    /// so the output calls them by its name. Those inside a tuple or struct have no variable of
+    /// their own.
+    fn claim(&mut self, name: &str, value: &Val, before: (usize, usize), func: &mut QirFunction) {
+        let items = match value {
+            Val::Array(items) => items.as_slice(),
+            value => std::slice::from_ref(value),
+        };
+        self.claims += 1;
+        let origin = || Origin {
+            name: name.to_string(),
+            run: self.claims,
+        };
+        for item in items {
+            match item {
+                Val::Qubit(q) if q.0 >= before.0 => {
+                    func.qubit_origins.entry(*q).or_insert_with(origin);
+                }
+                Val::Cbit(c) if c.0 >= before.1 => {
+                    func.cbit_origins.entry(*c).or_insert_with(origin);
+                }
+                _ => {}
+            }
+        }
+    }
+
     fn lower_stmt(&mut self, stmt: &Stmt, func: &mut QirFunction) -> Lower<Flow> {
         self.nesting += 1;
         let flow = self.lower_stmt_here(stmt, func);
@@ -600,8 +634,10 @@ impl QirBuilder {
         self.loc = stmt.span().into();
         match stmt {
             Stmt::Let(name, ty, expr, _, _) => {
+                let before = (func.next_qubit_id, func.next_cbit_id);
                 let value = self.lower_let(ty, expr, at, func)?;
                 Self::name_qubits(name, &value, func);
+                self.claim(name, &value, before, func);
                 self.bind(name, value);
                 Ok(Flow::Normal)
             }
@@ -1022,7 +1058,9 @@ impl QirBuilder {
             if *op != BinaryOp::Assign {
                 return self.fail(at, CBIT_VALUE, CBIT_HINT);
             }
+            let before = (func.next_qubit_id, func.next_cbit_id);
             let cbit = self.assign_cbit(slot, rhs, at, func)?;
+            self.claim(&place.root, &Val::Cbit(cbit), before, func);
             if let Some(slot) = place.slot(self) {
                 *slot = Val::Cbit(cbit);
             }

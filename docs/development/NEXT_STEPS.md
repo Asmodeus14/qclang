@@ -1,12 +1,12 @@
 # Next steps: the first implementation batch
 
-These eight tasks for the compiler follow the stabilisation pass of November 2026, in dependency order. Three are done, and most of task 5. They wait until Stage 5, the first proper release, is finished; see [ROADMAP.md](ROADMAP.md#stages). Each is small enough to review in one PR. IDs refer to [ROADMAP.md](ROADMAP.md).
+These eight tasks for the compiler follow the stabilisation pass of November 2026, in dependency order. Four are done, and most of task 5. They wait until Stage 5, the first proper release, is finished; see [ROADMAP.md](ROADMAP.md#stages). Each is small enough to review in one PR. IDs refer to [ROADMAP.md](ROADMAP.md).
 
 | # | Task | Roadmap | Depends on | Size |
 |---|---|---|---|---|
 | 1 | ~~Carry source spans into the IR~~ **done** | IM-1 | — | M |
 | 2 | Prune unused IR operations; rename `qir/` to avoid confusion with QIR-Alliance QIR | IM-3 | — | S |
-| 3 | Named quantum and classical registers in OpenQASM output | ST-1 | 1 | M |
+| 3 | ~~Named quantum and classical registers in OpenQASM output~~ **done** | ST-1 | 1 | M |
 | 4 | ~~Function inlining with ownership transfer and a recursion check~~ **done** | ST-2 | 1 | M |
 | 5 | ~~Gates `Sdg Tdg CZ CCX` and controlled rotations~~ **done**; `U` and a `PI` constant are open | ST-4 | — | S |
 | 6 | ~~Classical feed-forward with OpenQASM 3 `if`~~ **done** | ST-3 | 4 | L |
@@ -27,10 +27,8 @@ Original plan:
 * Rename `qir` → `cir` (circuit IR), keeping a deprecated re-export for one release.
 * **Done when:** every remaining variant is produced and handled; the docs no longer need a naming caveat.
 
-## 3. Named registers
-* `qreg data[3]` → `qubit[3] data;`; each loose `qubit x` → `qubit x;`; `cbit` arrays → `bit[n] name;`; scalar `cbit`s → `bit name;`.
-* Sanitise names against OpenQASM keywords.
-* **Done when:** goldens are regenerated and reviewed, and `script/validate_qasm.py` passes.
+## 3. Named registers (done)
+* `qreg data[3]` → `qubit[3] data;`, `qubit anc` → `qubit[1] anc;`, `cbit` arrays → `bit[n] name;`, and a single `cbit r` → `bit[1] r;`. See [Registers](../runtime/execution-model.md#registers).
 
 ## 4. Inlining (done)
 * `inline_call` in `qir/builder.rs` lowers the function's body at each call. `SemanticAnalyzer::check_recursion` rejects recursion. See [Functions](../language/classical-control-flow.md#functions).

@@ -6,13 +6,13 @@
 </defs>
 <text x="30" y="36" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="18" fill="#1f2933" font-weight="600" text-anchor="start">Bell-state circuit compiled from examples/bell.qc</text>
 <text x="30" y="56" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#52606d" font-weight="normal" text-anchor="start">Drawn by parsing the compiler&#x27;s OpenQASM output (examples/bell.qasm)</text>
-<text x="30" y="97" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="14" fill="#1f2933" font-weight="normal" text-anchor="start">q[0]</text>
+<text x="30" y="97" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="14" fill="#1f2933" font-weight="normal" text-anchor="start">a[0]</text>
 <text x="78" y="97" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1f2933" font-weight="normal" text-anchor="start">|0⟩</text>
 <line x1="100" y1="92" x2="528" y2="92" stroke="#1f2933" stroke-width="1.4"/>
-<text x="30" y="159" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="14" fill="#1f2933" font-weight="normal" text-anchor="start">q[1]</text>
+<text x="30" y="159" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="14" fill="#1f2933" font-weight="normal" text-anchor="start">b[0]</text>
 <text x="78" y="159" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1f2933" font-weight="normal" text-anchor="start">|0⟩</text>
 <line x1="100" y1="154" x2="528" y2="154" stroke="#1f2933" stroke-width="1.4"/>
-<text x="30" y="221" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="14" fill="#1f2933" font-weight="normal" text-anchor="start">c[2]</text>
+<text x="30" y="221" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="14" fill="#1f2933" font-weight="normal" text-anchor="start">2 bits</text>
 <line x1="100" y1="214" x2="528" y2="214" stroke="#52606d" stroke-width="1.1"/>
 <line x1="100" y1="218" x2="528" y2="218" stroke="#52606d" stroke-width="1.1"/>
 <rect x="126.0" y="74" width="40" height="36" rx="4" fill="#ffffff" stroke="#6b4fd8" stroke-width="1.8"/>
@@ -27,12 +27,12 @@
 <line x1="328.0" y1="110" x2="328.0" y2="208" stroke="#0f8a7e" stroke-width="1.1"/>
 <line x1="332.0" y1="110" x2="332.0" y2="208" stroke="#0f8a7e" stroke-width="1.1"/>
 <path d="M324.0,206 L336.0,206 L330.0,214 z" fill="#0f8a7e"/>
-<text x="338.0" y="238" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="12" fill="#0f8a7e" font-weight="normal" text-anchor="start">0</text>
+<text x="330.0" y="238" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="12" fill="#0f8a7e" font-weight="normal" text-anchor="middle">ra[0]</text>
 <rect x="402.0" y="136" width="40" height="36" rx="4" fill="#ffffff" stroke="#0f8a7e" stroke-width="1.8"/>
 <path d="M410.0,162 A12,12 0 0 1 434.0,162" fill="none" stroke="#0f8a7e" stroke-width="1.6"/>
 <line x1="422.0" y1="162" x2="431.0" y2="145" stroke="#0f8a7e" stroke-width="1.6"/>
 <line x1="420.0" y1="172" x2="420.0" y2="208" stroke="#0f8a7e" stroke-width="1.1"/>
 <line x1="424.0" y1="172" x2="424.0" y2="208" stroke="#0f8a7e" stroke-width="1.1"/>
 <path d="M416.0,206 L428.0,206 L422.0,214 z" fill="#0f8a7e"/>
-<text x="430.0" y="238" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="12" fill="#0f8a7e" font-weight="normal" text-anchor="start">1</text>
+<text x="422.0" y="238" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="12" fill="#0f8a7e" font-weight="normal" text-anchor="middle">rb[0]</text>
 </svg>

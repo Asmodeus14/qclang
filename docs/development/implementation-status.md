@@ -61,7 +61,8 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 
 | Feature | Status | Location | Tests | Known limitations |
 |---|---|---|---|---|
-| OpenQASM 3 emission | Implemented | `codegen/qasm.rs` | `tests/golden.rs`, Qiskit script | single `q`/`c` registers; user names not preserved |
+| OpenQASM 3 emission | Implemented | `codegen/qasm.rs` | `tests/golden.rs`, Qiskit script | |
+| A register for each variable (ST-1) | Implemented, newer than 0.3.0 | `codegen/registers.rs`, `qir/builder.rs` | `tests/registers.rs`, `tests/golden.rs` | a declaration in a loop makes a register in each round |
 | Gates `h x y z s t rx ry rz cx swap` | Implemented | all layers | `tests/gates.rs`, `tests/golden.rs`, `tests/execution.rs` | |
 | Gates `sdg tdg sx p cy cz ch cp crx cry crz ccx cswap` | Implemented, newer than 0.3.0 | all layers | the same | a function of the same name replaces them |
 | `U(θ, φ, λ)`, `PI` | Planned (ST-4) | — | — | `u3` is supported by the emitter but not producible from source |

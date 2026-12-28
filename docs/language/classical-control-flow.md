@@ -40,7 +40,7 @@ A measurement result is only known when the circuit runs. An `if` that tests one
 
 ```rust
 let r: cbit = measure(q[0]);
-if (r == 1) {                  // if (c[0] == true) {
+if (r == 1) {                  // if (r[0] == true) {
     X(q[1]);                   //   x q[1];
 } else {                       // } else {
     H(q[1]);                   //   h q[1];
@@ -87,8 +87,8 @@ fn turn(q: qubit, angle: float) -> qubit {
 
 fn main() -> int {
     qubit a = |0>;
-    let b: qubit = turn(a, 0.6);   // ry(0.6) q[0];
-    let c: qubit = turn(b, 0.5);   // ry(0.5) q[0];
+    let b: qubit = turn(a, 0.6);   // ry(0.6) a[0];
+    let c: qubit = turn(b, 0.5);   // ry(0.5) a[0];
     return 0;
 }
 ```

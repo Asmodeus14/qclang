@@ -19,6 +19,7 @@ cargo test
 | `lowering.rs` | compile-time evaluation, unrolling, function calls, `if` on measurements, rejection of unsupported constructs, IR shape, stats/depth | 58 |
 | `expect.rs` | promises: every form, broken functions, exact phase, sizes that are too large, malformed promises, the status of each promise | 37 |
 | `gates.rs` | every gate against its matrix in all three simulators, known decompositions as promises, operands, angles, functions with the name of a gate | 8 |
+| `registers.rs` | the registers of the output: names, order, reserved names, random programs | 7 |
 | `optimizer.rs` | pass behaviour + randomized statevector equivalence (2 × 400 circuits) | 16 |
 | `stage2.rs` | the [Stage 2 pass mark](#stage-2-tests): textbook programs, and broken versions of them | 3 |
 | `lessons.rs` | the [lessons](../../playground/README.md#lessons) of the playground: starts, steps on the way, and solutions | 5 |
@@ -165,7 +166,7 @@ python -m venv .venv
 
 CI runs this script on every branch and pull request, in the job "Stage 1 score". The compiler itself does not depend on Qiskit.
 
-Last recorded run (2026-12-28, Qiskit 2.6.3, qiskit-qasm3-import 0.6.0): 21 files parsed, 3 statevector checks, 0 failures.
+Last recorded run (2026-12-29, Qiskit 2.6.3, qiskit-qasm3-import 0.6.0): 21 files parsed, 3 statevector checks, 0 failures.
 
 ## Links in the documentation
 

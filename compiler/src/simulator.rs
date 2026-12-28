@@ -17,7 +17,7 @@ pub struct Simulator {
 
 /// Run `module` `shots` times on fresh simulators and count the outcomes.
 ///
-/// Keys are classical-register bit strings in Qiskit's order: `c[n-1]...c[0]`
+/// Keys are bit strings in Qiskit's order: the first classical bit is rightmost
 /// (classical bit 0 is the rightmost character).
 pub fn sample(
     module: &QirModule,

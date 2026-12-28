@@ -35,7 +35,7 @@ Every place has `line`, `col` and `length`, counted in characters as in the prin
 | Field | |
 |---|---|
 | `ok` | false if the program has an error or is too large. Then there are only `diagnostics` |
-| `outcomes` | How likely each measurement result is. The first digit is `c[0]`, as in `expect`; Qiskit prints it last |
+| `outcomes` | How likely each measurement result is. The first digit is the first bit of the program, as in `expect`; Qiskit prints it last |
 | `branches` | Each way in which the measurements can turn out, with the state of the qubits that were not measured |
 | `outcome_count`, `branch_count`, `amplitude_count` | The complete numbers. The lists hold at most 256, 64 and 256 entries, the most likely ones |
 

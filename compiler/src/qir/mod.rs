@@ -40,6 +40,18 @@ pub struct QirFunction {
     pub next_temp_id: usize,
     /// Source-level name of each qubit (e.g. `q[1]`, `a`), for diagnostics.
     pub qubit_names: HashMap<QubitId, String>,
+    /// The variable that created each qubit and classical bit, for the names in the output. Those
+    /// that no variable has created, as in `return measure(q);` in `main`, are missing.
+    pub qubit_origins: HashMap<QubitId, Origin>,
+    pub cbit_origins: HashMap<CbitId, Origin>,
+}
+
+/// A declaration that creates qubits or classical bits, as in `qubit anc = |0>;`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Origin {
+    pub name: String,
+    /// In a loop or a function, a declaration can run several times. Each time has its own number.
+    pub run: usize,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -255,6 +267,8 @@ impl QirFunction {
             next_cbit_id: 0,
             next_temp_id: 0,
             qubit_names: HashMap::new(),
+            qubit_origins: HashMap::new(),
+            cbit_origins: HashMap::new(),
         }
     }
 

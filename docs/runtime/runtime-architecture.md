@@ -28,7 +28,7 @@ There is no default. Without `--provider`, `qclang run` compiles the program and
 
 Setup and usage for the IBM providers: **[Execution on IBM Quantum](ibm-quantum.md)**.
 
-All providers report results the same way: `counts` maps classical-register bit strings (`c[n-1] … c[0]`, Qiskit order) to numbers of shots. `qclang run` prints them as a histogram and saves them to `<file>.counts.json`.
+All providers report results the same way: `counts` maps bit strings of all classical bits to numbers of shots. The first bit is the [rightmost digit](execution-model.md#bit-order), as in Qiskit. `qclang run` prints them as a histogram and saves them to `<file>.counts.json`.
 
 ![qclang run --provider local](../assets/cli-run-local.svg)
 

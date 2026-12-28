@@ -57,9 +57,9 @@ pub fn git_commit_hash() -> String {
 /// Statistics about the generated OpenQASM program.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct CompileStats {
-    /// Qubits declared in `qubit[..] q`.
+    /// Qubits in all registers of the output.
     pub qubits: usize,
-    /// Classical bits declared in `bit[..] c`.
+    /// Classical bits in all registers of the output.
     pub cbits: usize,
     /// Gate instructions emitted (excluding measurements).
     pub gates: usize,

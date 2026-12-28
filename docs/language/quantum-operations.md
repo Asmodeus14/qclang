@@ -8,7 +8,7 @@ qubit b = |1>;           // one qubit in |1> (emitted as x after allocation)
 qreg r[4] = |0101>;      // four qubits; bit i of the ket initialises r[i]
 ```
 
-All qubits start in |0⟩ in OpenQASM. A `1` in the ket is prepared with an `x` gate at the point of allocation. Qubits are numbered in allocation order into one register `q`.
+All qubits start in |0⟩ in OpenQASM. A `1` in the ket is prepared with an `x` gate at the point of allocation. In the output, each variable that creates qubits is a [register](../runtime/execution-model.md#registers) with its name.
 
 ## Gates
 
@@ -66,8 +66,8 @@ c[2] = measure(q2);               // measure into a specific slot
 ```
 
 * `measure` takes exactly one qubit and consumes it ([affine rule 3](affine-ownership.md#3-measurement-consumes)).
-* Classical bits are numbered in allocation order into one register `c`. A `cbit` array allocates its bits when it is declared.
-* To measure a register, loop over it: `for i in range(0, n) { c[i] = measure(q[i]); }`.
+* A declaration in a loop makes a new register in each round: `cbit m = measure(q[i]);` gives `m`, `m_2`, `m_3`. The [names](../runtime/execution-model.md#registers) are described with the output.
+* To measure a register into one register, declare it before the loop: `mut cbit c[3];`, then `for i in range(0, 3) { c[i] = measure(q[i]); }`.
 
 ## Example
 

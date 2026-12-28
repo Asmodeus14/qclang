@@ -77,7 +77,7 @@ fn compile_success_writes_qasm() {
     ]);
     assert!(o.status.success(), "{}", stderr(&o));
     let qasm = fs::read_to_string(out.join("bell.qasm")).unwrap();
-    assert!(qasm.contains("cx q[0], q[1];"));
+    assert!(qasm.contains("cx a[0], b[0];"));
 }
 
 #[test]
@@ -176,7 +176,7 @@ fn optimize_flag() {
         .success());
     assert!(!fs::read_to_string(dir.join("c.qasm"))
         .unwrap()
-        .contains("h q[0]"));
+        .contains("h a[0]"));
 }
 
 #[test]

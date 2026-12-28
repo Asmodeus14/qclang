@@ -72,7 +72,7 @@ export type SimulateResult =
       bit_count: number;
       /**
        * How likely each measurement result is, ordered by `bits`: at most 256, the most likely ones.
-       * The first digit is `c[0]`, as in `expect`. Qiskit prints it last.
+       * The first digit is the first bit of the program, as in `expect`. Qiskit prints it last.
        */
       outcomes: { bits: string; probability: number }[];
       outcome_count: number;

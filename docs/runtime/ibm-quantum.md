@@ -75,7 +75,7 @@ qclang job <JOB_ID>                                  # status, and counts once t
 
 Results are printed as a histogram and saved to `prog.counts.json`, which includes the job id, the device, the depth and gate counts of the transpiled circuit, and the counts.
 
-**Bit order:** keys are classical-register bit strings in Qiskit's convention, `c[n-1] … c[0]`. Classical bit 0 is the **rightmost** character. QCLang allocates classical bits in program order, so the first `measure` in your program is the rightmost bit.
+**Bit order:** keys are bit strings in Qiskit's convention. The bits of all registers are joined, and the first classical bit that your program creates is the **rightmost** digit. That is usually the first `measure`. See [Registers](execution-model.md#registers) and [Bit order](execution-model.md#bit-order).
 
 **Promises read the other way:** in `given ... expect ...` and its error messages, `q[0]` is the **leftmost** digit. After `X(q[0])` on two qubits that are measured in order, a promise says `10` and the counts say `01`. Both mean that `q[0]` is 1. [QCLang for Qiskit users](qiskit.md) has the complete example.
 

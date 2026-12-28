@@ -99,10 +99,8 @@ def load_circuit(qasm_text):
 
 
 def counts_of(pub_result):
-    data = pub_result.data
-    if hasattr(pub_result, "join_data"):
-        return dict(pub_result.join_data().get_counts())
-    return dict(next(iter(data.values())).get_counts())
+    # A single register would be only a part of the result.
+    return dict(pub_result.join_data().get_counts())
 
 
 def cmd_doctor(_args):

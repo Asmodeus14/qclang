@@ -996,7 +996,7 @@ fn print_execution(result: &ExecutionResult) {
     rows.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
     let width = rows.iter().map(|(k, _)| k.len()).max().unwrap_or(4).max(4);
     out!(
-        "\n{:<width$}  {:>7}  {:>6}   (bit order: c[n-1] ... c[0])",
+        "\n{:<width$}  {:>7}  {:>6}   (bit order: last ... first)",
         "bits",
         "count",
         "prob"

@@ -224,7 +224,7 @@ function outcomes(result: SimulateResult & { ok: true }): HTMLElement {
     { class: "outcomes" },
     h("h2", {}, "Measurement results"),
     result.bit_count > 1 &&
-      h("p", { class: "note-line" }, `The digits are c[0] to c[${result.bit_count - 1}] of the OpenQASM code, from left to right.`),
+      h("p", { class: "note-line" }, "The digits are the bits in the order of the OpenQASM code, from left to right."),
     h(
       "table",
       {},

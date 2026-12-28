@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Breaking:** the OpenQASM 3 output has a register for each variable, instead of one `q` and one `c`. In Python, replace `result[0].data.c` with `result[0].join_data()`. The counts are the same as before.
+  - **`data.c` can be wrong without an error.** If a program has a variable `c` next to other measured variables, `data.c` still exists, but holds only the bits of that variable.
+  - The [execution model](docs/runtime/execution-model.md#registers) describes the names.
+
 ### Added
 - `inout` parameters for `qubit` and `qreg[n]`: `fn plus(inout q: qubit) { H(q); }`, called as `plus(q[0]);`. The function works like a gate, and the qubit stays with the caller. A function that measures, moves or returns such a qubit is an error, and so is a call that gets the same qubit twice. In a promise, the result is the `inout` parameters and then the returned value. See [Affine ownership](docs/language/affine-ownership.md#10-inout-qubits-come-back).
 

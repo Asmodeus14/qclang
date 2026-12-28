@@ -34,16 +34,18 @@ qclang compile examples/bell.qc --show
 ```
 
 ```qasm
-qubit[2] q;
-bit[2] c;
+qubit[1] a;
+qubit[1] b;
+bit[1] ra;
+bit[1] rb;
 
-h q[0];
-cx q[0], q[1];
-c[0] = measure q[0];
-c[1] = measure q[1];
+h a[0];
+cx a[0], b[0];
+ra[0] = measure a[0];
+rb[0] = measure b[0];
 ```
 
-Qubits are numbered in allocation order (`a` → `q[0]`, `b` → `q[1]`), and so are classical bits.
+Every variable that creates a qubit or a classical bit becomes a register with its name. See [Registers](../runtime/execution-model.md#registers).
 
 ![Bell circuit](../assets/bell-circuit.svg)
 
@@ -91,7 +93,7 @@ if (ra == 1) { let rb: cbit = measure(b); }
 X(b);               // error: qubit 'b' may have been measured
 ```
 
-An `if` on a measurement result is fine by itself: `if (ra == 1) { X(b); }` becomes `if (c[0] == true) { x q[1]; }`. See [Classical control flow](../language/classical-control-flow.md).
+An `if` on a measurement result is fine by itself: `if (ra == 1) { X(b); }` becomes `if (ra[0] == true) { x b[0]; }`. See [Classical control flow](../language/classical-control-flow.md).
 
 ![Affine errors from the real compiler](../assets/cli-affine-error.svg)
 

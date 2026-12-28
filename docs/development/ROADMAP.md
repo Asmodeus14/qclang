@@ -60,12 +60,12 @@ The rest of this page is the plan for the compiler. [implementation-status.md](i
 
 ## Short-term development (language completeness on OpenQASM 3)
 
-### ST-1 Named registers in output
-* **Objective:** preserve user names. `qreg q[3]` + `qubit anc` should become `qubit[3] q; qubit[1] anc;`, and a `cbit` array `c` should become `bit[n] c`. The [RFC](rfc-stdlib-and-modules.md#step-2-named-registers-st-1) has the rules for names, order and bits without a variable.
-* **Technical:** record a register name and offset per allocation in the IR. The emitter groups allocations by register. Name mangling avoids clashes with OpenQASM keywords.
-* **Dependencies:** IM-1 (shares IR metadata changes). **Affected:** builder, `qir/types.rs`, `codegen/qasm.rs`, goldens.
+### ST-1 Named registers in output (done)
+* **Objective:** preserve user names. `qreg q[3]` + `qubit anc` become `qubit[3] q; qubit[1] anc;`, and a `cbit` array `c` becomes `bit[n] c`. The [RFC](rfc-stdlib-and-modules.md#step-2-named-registers-st-1) has the rules for names, order and bits without a variable.
+* **Technical:** the IR has the origin of every qubit and bit, and `codegen/registers.rs` makes registers from neighbours with the same origin. Names that are taken or reserved get a number.
+* **Dependencies:** IM-1 (shares IR metadata changes). **Affected:** builder, `qir/mod.rs`, `codegen/`, goldens.
 * **Acceptance:** all goldens show user names; Qiskit validation passes; `measure` targets the user's array; the counts stay the same. Python code that reads `data.c` breaks, so the documentation uses `join_data()` and the changelog says it.
-* **Complexity:** M. **Tests:** golden regeneration, `validate_qasm.py`.
+* **Complexity:** M. **Tests:** `registers.rs`, golden regeneration, `validate_qasm.py`.
 
 ### ST-2 Function inlining with ownership transfer (done)
 * **Objective:** calls to user functions compile. A function taking `qubit` consumes it, and returning `qubit` hands it back.

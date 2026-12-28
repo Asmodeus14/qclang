@@ -1,7 +1,7 @@
 //! Lowering (QirBuilder) tests: compile-time evaluation, unrolling, and the
 //! rule that anything not representable is rejected instead of dropped.
 mod common;
-use common::{body, err, main_with, ok};
+use common::{body, err, main_with, ok, registers};
 use qclang_compiler::qir::{QirGate, QirOp, QirValue};
 use qclang_compiler::Compiler;
 
@@ -125,7 +125,7 @@ fn register_broadcast() {
 fn ket_initialisation() {
     let qasm = ok(&main_with("qreg q[3] = |101>; qubit a = |1>;"));
     assert_eq!(body(&qasm), vec!["x q[0];", "x q[2];", "x q[3];"]);
-    assert!(qasm.contains("qubit[4] q;"));
+    assert_eq!(registers(&qasm), ["qubit[3] q", "qubit[1] a"]);
 }
 
 #[test]
@@ -137,7 +137,7 @@ fn measurement_into_classical_register_slot() {
         body(&qasm),
         vec!["c[1] = measure q[0];", "c[0] = measure q[1];"]
     );
-    assert!(qasm.contains("bit[2] c;"));
+    assert_eq!(registers(&qasm), ["qubit[2] q", "bit[2] c"]);
 }
 
 #[test]
@@ -229,7 +229,8 @@ fn a_returned_measurement_lands_in_the_assigned_slot() {
         "{READ} {}",
         main_with("qreg q[3] = |000>; mut cbit c[3]; for i in range(0, 3) { c[2 - i] = read(q[i]); } qubit a = |0>; let r: cbit = read(a);")
     ));
-    assert!(qasm.contains("bit[4] c;"), "{}", qasm);
+    let expected = ["qubit[3] q", "qubit[1] a", "bit[3] c", "bit[1] r"];
+    assert_eq!(registers(&qasm), expected);
     assert_eq!(
         body(&qasm),
         vec![
@@ -245,7 +246,8 @@ fn a_returned_measurement_lands_in_the_assigned_slot() {
 fn a_function_does_not_overwrite_the_callers_cbit() {
     let qasm = ok("fn f(mut c: cbit, q: qubit) -> cbit { c = measure(q); return c; }
                    fn main() -> int { qubit a = |1>; qubit b = |0>; let r: cbit = measure(a); let s: cbit = f(r, b); return 0; }");
-    assert!(qasm.contains("c[0] = measure q[0];") && qasm.contains("c[1] = measure q[1];"));
+    let expected = ["x q[0];", "c[0] = measure q[0];", "c[1] = measure q[1];"];
+    assert_eq!(body(&qasm), expected);
 }
 
 #[test]
@@ -268,7 +270,7 @@ fn a_return_that_depends_on_a_measurement_ends_with_the_call() {
             "qubit a = |0>; qubit b = |0>; let r: cbit = measure(a); let x: int = f(r); H(b);"
         )
     ));
-    assert!(qasm.contains("h q[1];"));
+    assert!(body(&qasm).contains(&"h q[1];".to_string()));
     // ...but the returned value is not known at compile time.
     err(
         &format!(
@@ -377,7 +379,7 @@ fn values_a_cbit_cannot_hold_are_rejected() {
     let qasm = ok(&main_with(
         "qubit q = |1>; let r: cbit = measure(q); let s: cbit = r;",
     ));
-    assert!(qasm.contains("bit[1] c;"), "{}", qasm);
+    assert_eq!(registers(&qasm), ["qubit[1] q", "bit[1] r"]);
 }
 
 #[test]
@@ -419,13 +421,13 @@ fn measured_if_becomes_an_openqasm_if() {
         qasm.ends_with(
             "
 if (c[0] == true) {
-  x q[1];
+  x b[0];
   if (c[0] == false) {
-    z q[1];
+    z b[0];
   }
 } else {
-  h q[1];
-  cx q[1], q[2];
+  h b[0];
+  cx b[0], d[0];
 }
 "
         ),
