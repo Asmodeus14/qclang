@@ -2,7 +2,7 @@
 
 **Status:** proposal of 27 December 2026, changed on 28 December. The rules of [step 2](#step-2-named-registers-st-1) and [step 4](#step-4-qubits-that-come-back-inout) are decided. Steps 1, 2 and 4 have code. Nothing else on this page works yet, unless it says so.
 
-QCLang programs are single files, and every program starts from zero. In the [bug contest](../../benchmarks/stage3/RESULTS.md), eleven of 20 programs had to build a Toffoli or a controlled rotation before they could begin. This page plans two things that belong together: programs with several files, and a library `std` that comes with the compiler.
+QCLang programs are single files, and every program starts from zero. In the [bug contest](../../benchmarks/stage3/RESULTS.md), eleven of 20 programs had to build a Toffoli or a controlled rotation before they could begin. This page plans two things that belong together: programs with several files, and a library `std` that comes with the compiler. The [plan for version 1.0](rfc-standalone-v1-architecture.md#what-this-changes-in-earlier-plans) goes on from here, and proposes to change three points: `pub` for public functions, the sign for slices, and when `qclang.toml` comes.
 
 ## Summary
 
