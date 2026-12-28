@@ -2,8 +2,8 @@
 OPENQASM 3.0;
 include "stdgates.inc";
 
-qubit[1] q;
-bit[1] c;
+qubit[1] temp;
+bit[1] res;
 
-x q[0];
-c[0] = measure q[0];
+x temp[0];
+res[0] = measure temp[0];

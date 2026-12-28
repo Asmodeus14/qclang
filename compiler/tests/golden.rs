@@ -4,6 +4,7 @@
 //! * `compiler/tests/golden/*.qc` — focused backend cases. A `.O.qc` suffix
 //!   compiles with `-O`.
 //! * `examples/*.qc` — the documented examples, compiled without `-O`.
+//! * `tests/*.qc` — the original sample programs, compiled without `-O`.
 //! * `tests/stage2/*.qc` — textbook programs with promises, compiled without `-O`.
 //!
 //! Regenerate expected files after an intentional output change with
@@ -80,6 +81,11 @@ fn documented_examples() {
 }
 
 #[test]
+fn sample_programs() {
+    check_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests"));
+}
+
+#[test]
 fn textbook_programs() {
     check_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/stage2"));
 }
@@ -92,7 +98,8 @@ fn golden_qasm_uses_only_declared_registers_and_stdgates() {
         "ch", "cp", "crx", "cry", "crz", "swap", "ccx", "cswap",
     ];
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    for dir in ["tests/golden", "../examples", "../tests/stage2"].map(|d| root.join(d)) {
+    for dir in ["tests/golden", "../examples", "../tests", "../tests/stage2"].map(|d| root.join(d))
+    {
         for qc in qc_files(&dir) {
             let qasm = normalize(&fs::read_to_string(qc.with_extension("qasm")).unwrap());
             let mut lines = qasm
