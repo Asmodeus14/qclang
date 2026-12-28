@@ -10,7 +10,7 @@
 <text x="16" y="98" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  Affine ownership checking: no cloning, no use after measurement, distinct gate operands</tspan></text>
 <text x="16" y="116" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5" font-weight="bold">Lowering (QCLang internal IR)</tspan></text>
 <text x="16" y="134" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  Compile-time evaluation of classical code; for/qfor/while unrolling; constant if</tspan></text>
-<text x="16" y="152" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  User function calls, pasted in at each call (no recursion)</tspan></text>
+<text x="16" y="152" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  User function calls, pasted in at each call (no recursion); `inout` parameters</tspan></text>
 <text x="16" y="170" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  if/else on a measurement result (one bit at a time)</tspan></text>
 <text x="16" y="188" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  IR verifier (qubit linearity on the unrolled circuit)</tspan></text>
 <text x="16" y="206" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5" font-weight="bold">Promises (checked by simulation on every build)</tspan></text>
@@ -27,5 +27,5 @@
 <text x="16" y="404" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  ibm: IBM Quantum hardware via Qiskit Runtime, never tried on the live service (needs Python, qiskit-ibm-runtime and an IBM Quantum account)</tspan></text>
 <text x="16" y="422" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5" font-weight="bold">Not supported yet</tspan></text>
 <text x="16" y="440" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  qif, loops controlled by a measurement, QIR-Alliance QIR, non-IBM hardware</tspan></text>
-<text x="16" y="484" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="10.5" fill="#7f8794">exit status 0 · Captured from qclang 0.3.0 (commit fda9d8c) on Windows 11 by script/docs/capture_cli.py</text>
+<text x="16" y="484" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="10.5" fill="#7f8794">exit status 0 · Captured from qclang 0.3.0 (commit 6a901c5) on Windows 11 by script/docs/capture_cli.py</text>
 </svg>
