@@ -11,7 +11,9 @@ export const KEYWORDS = new Set(
     "qif qelse qfor range type struct tuple true false"
   ).split(" "),
 );
-export const GATES = new Set("h x y z cnot rx ry rz t s swap".split(" "));
+export const GATES = new Set(
+  "h x y z s sdg t tdg sx p rx ry rz cnot cy cz ch cp crx cry crz swap ccx cswap".split(" "),
+);
 
 interface State {
   comment: boolean;

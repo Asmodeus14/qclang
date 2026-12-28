@@ -6,7 +6,7 @@ use crate::ast::{
     BinaryOp, Expr, Function, Gate, Param, Program, Span, Stmt, StructDef, Type, UnaryOp,
 };
 use crate::diagnostic::{closest, plural, some_of, Diagnostic, Phase};
-use crate::lexer::is_gate_name;
+use crate::lexer::{is_gate_name, is_replaceable_gate};
 use crate::promise::check_form;
 use crate::qir::builder::trial::is_setting;
 use crate::semantics::symbols::{Symbol, SymbolTable, TypeRegistry};
@@ -140,6 +140,38 @@ impl SemanticAnalyzer {
         }
     }
 
+    /// What to do about a call of a function that does not exist.
+    fn missing_function_hint(&self, name: &str) -> String {
+        let is_function = |symbol: &Symbol| matches!(symbol, Symbol::Function { .. });
+        let functions = self.symbol_table.names(is_function);
+        // For `CCX`, this is also the function `ccx` that has replaced the gate.
+        if let Some(same) = functions.iter().find(|f| f.eq_ignore_ascii_case(name)) {
+            return format!("Did you mean '{}'?", same);
+        }
+        // Names from other tools. For most of them, the nearest gate would be a wrong one.
+        let missing = |instead: &str| format!("QCLang has no {} gate yet{}", name, instead);
+        match name.to_lowercase().as_str() {
+            "cx" => "Did you mean 'CNOT'?".to_string(),
+            "toffoli" | "ccnot" => "Did you mean 'CCX'?".to_string(),
+            "fredkin" => "Did you mean 'CSWAP'?".to_string(),
+            "u1" | "phase" => "Did you mean 'P'?".to_string(),
+            "cu1" | "cphase" => "Did you mean 'CP'?".to_string(),
+            "sxdg" => missing(". Write `SX(q); X(q);`"),
+            "cs" => missing(". Write `CP(1.5707963267948966, a, b);`"),
+            "csdg" => missing(". Write `CP(-1.5707963267948966, a, b);`"),
+            "csx" => missing(". Write `H(b); CP(1.5707963267948966, a, b); H(b);`"),
+            "ccz" => missing(". Write `H(c); CCX(a, b, c); H(c);`"),
+            "u" | "u2" | "u3" | "cu" | "rxx" | "ryy" | "rzz" | "iswap" => missing(""),
+            _ => match closest(name, GATES.split(", ")) {
+                Some(gate) => format!("Did you mean '{}'?", gate),
+                None => {
+                    let define = format!("Define it with `fn {}(...)`. Built-in: {}", name, GATES);
+                    self.suggest(name, true, &define)
+                }
+            },
+        }
+    }
+
     fn collect_definitions(&mut self, program: &Program) {
         for type_alias in &program.type_aliases {
             if let Err(e) = self.resolve(&type_alias.target, &type_alias.span) {
@@ -206,7 +238,8 @@ impl SemanticAnalyzer {
 
     fn collect_function_signature(&mut self, function: &Function) {
         // A call by one of these names always means the built-in operation.
-        if is_gate_name(&function.name) || function.name == "measure" {
+        let reserved = is_gate_name(&function.name) && !is_replaceable_gate(&function.name);
+        if reserved || function.name == "measure" {
             self.error(
                 &function.span,
                 format!(
@@ -866,21 +899,7 @@ impl SemanticAnalyzer {
                 }
                 let (params, return_type, _) =
                     self.symbol_table.lookup_function(name).ok_or_else(|| {
-                        let gates =
-                            format!("Define it with `fn {}(...)`. Built-in: {}", name, GATES);
-                        let hint = match name.as_str() {
-                            "CZ" => "QCLang has no CZ gate yet. Write `H(b); CNOT(a, b); H(b);`"
-                                .to_string(),
-                            "Sdg" => "QCLang has no Sdg gate yet. Write `S(q); Z(q);`".to_string(),
-                            "Tdg" => {
-                                "QCLang has no Tdg gate yet. Write `T(q); S(q); Z(q);`".to_string()
-                            }
-                            "CCX" => "QCLang has no Toffoli gate yet".to_string(),
-                            _ => match closest(name, GATES.split(", ")) {
-                                Some(gate) => format!("Did you mean '{}'?", gate),
-                                None => self.suggest(name, true, &gates),
-                            },
-                        };
+                        let hint = self.missing_function_hint(name);
                         problem(span, format!("Function '{}' not found", name), hint)
                     })?;
 
@@ -940,7 +959,11 @@ impl SemanticAnalyzer {
                 let expected_arity = gate.arity();
                 if args.len() != expected_arity {
                     let name = gate_name(gate);
-                    let qubits = if expected_arity == 1 { "q" } else { "a, b" };
+                    let qubits = match expected_arity {
+                        1 => "q",
+                        2 => "a, b",
+                        _ => "a, b, c",
+                    };
                     return Err(problem(
                         span,
                         format!(
@@ -953,7 +976,7 @@ impl SemanticAnalyzer {
                     ));
                 }
 
-                if let Gate::RX(angle) | Gate::RY(angle) | Gate::RZ(angle) = gate.as_ref() {
+                if let Some(angle) = gate.angle() {
                     let angle_ty = self.analyze_expression_type(angle)?;
                     if !matches!(angle_ty, Type::Int | Type::Float) {
                         return Err(problem(
@@ -963,7 +986,11 @@ impl SemanticAnalyzer {
                                 gate_name(gate),
                                 angle_ty
                             ),
-                            format!("The angle comes first: `{}(0.5, q);`", gate_name(gate)),
+                            format!(
+                                "The angle comes first: `{}(0.5, {});`",
+                                gate_name(gate),
+                                if expected_arity == 1 { "q" } else { "a, b" }
+                            ),
                         ));
                     }
                 }
@@ -1335,7 +1362,8 @@ impl SemanticAnalyzer {
 type Checked<T> = Result<T, Box<Diagnostic>>;
 
 const BUILT_IN: &str = "int, float, bool, string, qubit, cbit, qreg[n]";
-const GATES: &str = "H, X, Y, Z, S, T, RX, RY, RZ, CNOT, SWAP, measure";
+pub(crate) const GATES: &str = "H, X, Y, Z, S, Sdg, T, Tdg, SX, P, RX, RY, RZ, \
+     CNOT, CY, CZ, CH, CP, CRX, CRY, CRZ, SWAP, CCX, CSWAP, measure";
 
 fn problem(span: &Span, message: impl Into<String>, hint: impl Into<String>) -> Box<Diagnostic> {
     Box::new(Diagnostic::error(Phase::Analyzer, span, message, hint))
@@ -1384,12 +1412,25 @@ pub fn gate_name(gate: &Gate) -> &'static str {
         Gate::X => "X",
         Gate::Y => "Y",
         Gate::Z => "Z",
-        Gate::CNOT => "CNOT",
+        Gate::S => "S",
+        Gate::Sdg => "Sdg",
+        Gate::T => "T",
+        Gate::Tdg => "Tdg",
+        Gate::SX => "SX",
+        Gate::P(_) => "P",
         Gate::RX(_) => "RX",
         Gate::RY(_) => "RY",
         Gate::RZ(_) => "RZ",
-        Gate::T => "T",
-        Gate::S => "S",
+        Gate::CNOT => "CNOT",
+        Gate::CY => "CY",
+        Gate::CZ => "CZ",
+        Gate::CH => "CH",
+        Gate::CP(_) => "CP",
+        Gate::CRX(_) => "CRX",
+        Gate::CRY(_) => "CRY",
+        Gate::CRZ(_) => "CRZ",
         Gate::SWAP => "SWAP",
+        Gate::CCX => "CCX",
+        Gate::CSWAP => "CSWAP",
     }
 }

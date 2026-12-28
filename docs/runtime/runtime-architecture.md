@@ -46,7 +46,7 @@ Why Python rather than calling IBM's REST API from Rust: hardware jobs must be t
 `compiler/src/simulator.rs`:
 
 * **State:** a dense vector of 2ⁿ complex amplitudes. Qubit *k* is bit *k* of the basis index. Memory grows as 16·2ⁿ bytes, so roughly 20–25 qubits is the practical limit.
-* **Gates:** H, X, Y, Z, S, S†, T, T†, RX, RY, RZ, CNOT, SWAP. `|1>` initialisation is applied as X.
+* **Gates:** every [gate of the language](../language/quantum-operations.md#gates). `|1>` initialisation is applied as X.
 * **Measurement:** sampled with `rand`, followed by collapse and renormalisation. `--provider local --shots N` re-runs the circuit N times on fresh states. `--simulate` prints a one-shot measurement log.
 * **No noise model, no seeding option.**
 

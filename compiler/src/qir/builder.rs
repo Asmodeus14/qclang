@@ -1368,8 +1368,8 @@ impl QirBuilder {
         at: SourceLoc,
         func: &mut QirFunction,
     ) -> Lower<Val> {
-        let angle = match gate {
-            AstGate::RX(a) | AstGate::RY(a) | AstGate::RZ(a) => match self.eval(a, func)? {
+        let angle = match gate.angle() {
+            Some(a) => match self.eval(a, func)? {
                 Val::Int(i) => Some(i as f64),
                 Val::Float(f) if f.is_finite() => Some(f),
                 Val::Float(_) => {
@@ -1387,7 +1387,7 @@ impl QirBuilder {
                     )
                 }
             },
-            _ => None,
+            None => None,
         };
         let qir_gate = match QirGate::from_ast_gate(gate, angle) {
             Some(g) => g,

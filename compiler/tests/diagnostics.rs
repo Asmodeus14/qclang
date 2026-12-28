@@ -184,85 +184,141 @@ fn a_misspelled_name_gets_a_suggestion() {
 }
 
 #[test]
-fn missing_cz_gate_shows_replacement() {
+fn a_missing_gate_shows_its_replacement() {
     shows(
         r#"fn main() -> int {
-    qubit a = |0>;
-    qubit b = |0>;
-    CZ(a, b);
+    qreg q[3] = |000>;
+    CCZ(q[0], q[1], q[2]);
     return 0;
 }
 "#,
-        r#"error[semantic]: function 'CZ' not found
- --> x.qc:4:5
-  |
-4 |     CZ(a, b);
-  |     ^^^^^^^^
-  |
-  = hint: QCLang has no CZ gate yet. Write `H(b); CNOT(a, b); H(b);`
-"#,
-    );
-}
-
-#[test]
-fn missing_sdg_gate_shows_replacement() {
-    shows(
-        r#"fn main() -> int {
-    qubit q = |0>;
-    Sdg(q);
-    return 0;
-}
-"#,
-        r#"error[semantic]: function 'Sdg' not found
+        r#"error[semantic]: function 'CCZ' not found
  --> x.qc:3:5
   |
-3 |     Sdg(q);
-  |     ^^^^^^
+3 |     CCZ(q[0], q[1], q[2]);
+  |     ^^^^^^^^^^^^^^^^^^^^^
   |
-  = hint: QCLang has no Sdg gate yet. Write `S(q); Z(q);`
+  = hint: QCLang has no CCZ gate yet. Write `H(c); CCX(a, b, c); H(c);`
 "#,
     );
 }
 
-#[test]
-fn missing_tdg_gate_shows_replacement() {
-    shows(
-        r#"fn main() -> int {
-    qubit q = |0>;
-    Tdg(q);
-    return 0;
-}
-"#,
-        r#"error[semantic]: function 'Tdg' not found
- --> x.qc:3:5
-  |
-3 |     Tdg(q);
-  |     ^^^^^^
-  |
-  = hint: QCLang has no Tdg gate yet. Write `T(q); S(q); Z(q);`
-"#,
+/// The error of a program that calls `name`, which is neither a gate nor a function.
+fn hint_for(name: &str) -> String {
+    let src = format!(
+        "fn main() -> int {{ qreg q[3] = |000>; {}(q[0], q[1], q[2]); return 0; }}",
+        name
     );
+    let errors = Compiler::compile_with_stats(&src, false).unwrap_err();
+    assert_eq!(errors.len(), 1, "{:?}", errors);
+    errors[0].clone()
+}
+
+/// Every replacement is the gate that it stands for: compared with the gate built in another way.
+#[test]
+fn the_replacements_for_missing_gates_are_right() {
+    for (name, qubits, same) in [
+        ("SXdg", "q", "H(q); Sdg(q); H(q);"),
+        ("CS", "a, b", "T(a); T(b); CNOT(a, b); Tdg(b); CNOT(a, b);"),
+        (
+            "CSdg",
+            "a, b",
+            "Tdg(a); Tdg(b); CNOT(a, b); T(b); CNOT(a, b);",
+        ),
+        (
+            "CSX",
+            "a, b",
+            "H(b); T(a); T(b); CNOT(a, b); Tdg(b); CNOT(a, b); H(b);",
+        ),
+        (
+            "CCZ",
+            "a, b, c",
+            "CNOT(b, c); Tdg(c); CNOT(a, c); T(c); CNOT(b, c); Tdg(c); CNOT(a, c);
+             T(b); T(c); CNOT(a, b); T(a); Tdg(b); CNOT(a, b);",
+        ),
+    ] {
+        let error = hint_for(name);
+        let start = format!("QCLang has no {} gate yet. Write `", name);
+        let gates = error.split(&start).nth(1).expect(&error);
+        let gates = gates.split('`').next().unwrap();
+        let params = qubits.replace(", ", ": qubit, ") + ": qubit";
+        let (returns, value) = match qubits.matches(',').count() {
+            0 => ("qubit".to_string(), qubits.to_string()),
+            n => (
+                format!("(qubit{})", ", qubit".repeat(n)),
+                format!("({})", qubits),
+            ),
+        };
+        let src = format!(
+            "fn other({params}) -> {returns} {{ {same} return {value}; }}
+             fn hint({params}) -> {returns} given any expect exactly same as other {{ {gates} return {value}; }}
+             fn main() -> int {{ return 0; }}"
+        );
+        Compiler::compile_with_stats(&src, false)
+            .unwrap_or_else(|e| panic!("{}: {}", name, e.join("\n")));
+    }
+    for name in ["U", "U3", "CU", "RXX", "RZZ", "iSWAP"] {
+        let error = hint_for(name);
+        let text = format!("QCLang has no {} gate yet", name);
+        assert!(error.trim_end().ends_with(&text), "{}", error);
+    }
 }
 
 #[test]
-fn missing_ccx_gate_names_toffoli() {
-    shows(
-        r#"fn main() -> int {
-    qubit a = |0>;
-    qubit b = |0>;
-    qubit c = |0>;
-    CCX(a, b, c);
-    return 0;
+fn names_from_other_tools_lead_to_the_gate() {
+    for (name, gate) in [
+        ("CX", "CNOT"),
+        ("cx", "CNOT"),
+        ("Toffoli", "CCX"),
+        ("CCNOT", "CCX"),
+        ("Fredkin", "CSWAP"),
+        ("U1", "P"),
+        ("Phase", "P"),
+        ("CU1", "CP"),
+        ("CPhase", "CP"),
+    ] {
+        let error = hint_for(name);
+        assert!(
+            error.contains(&format!("Did you mean '{}'?", gate)),
+            "{}",
+            error
+        );
+    }
 }
-"#,
-        r#"error[semantic]: function 'CCX' not found
- --> x.qc:5:5
-  |
-5 |     CCX(a, b, c);
-  |     ^^^^^^^^^^^^
-  |
-  = hint: QCLang has no Toffoli gate yet
-"#,
+
+/// Regression: a gate that exists must never be called missing.
+#[test]
+fn no_hint_says_that_a_supported_gate_is_missing() {
+    for call in [
+        "CZ(a, b)",
+        "Sdg(a)",
+        "Tdg(a)",
+        "CCX(a, b, c)",
+        "cz(a, b)",
+        "sdg(a)",
+        "TDG(a)",
+        "ccx(a, b, c)",
+    ] {
+        let src = format!(
+            "fn main() -> int {{ qubit a = |0>; qubit b = |0>; qubit c = |0>; {}; return 0; }}",
+            call
+        );
+        assert!(
+            Compiler::compile_with_stats(&src, false).is_ok(),
+            "{}",
+            call
+        );
+    }
+    let errors = Compiler::compile_with_stats(
+        "fn main() -> int { qubit a = |0>; CCX(a); return 0; }",
+        false,
+    )
+    .unwrap_err();
+    assert!(
+        errors[0].contains("Gate CCX expects 3 qubit arguments, got 1")
+            && errors[0].contains("Write `CCX(a, b, c);`"),
+        "{}",
+        errors[0]
     );
 }
 

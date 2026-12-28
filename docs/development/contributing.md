@@ -17,7 +17,7 @@ The short version is in [CONTRIBUTING.md](../../CONTRIBUTING.md). This page expl
 | New syntax | `parser.rs`, `ast.rs` | `tests/parser.rs` |
 | New type rule | `semantics/analyzer.rs` | `tests/semantics.rs` + `tests/ui/fail/*.qc` |
 | New ownership rule | `semantics/ownership_checker.rs` (and `qir/analysis.rs` if it needs concrete qubits) | `tests/affine.rs` |
-| New gate | `ast.rs::Gate`, `lexer.rs::is_gate_name`, `parser.rs::parse_gate_application`, `semantics/analyzer.rs::gate_name`, `qir/operations.rs`, `codegen/qasm.rs`, `simulator.rs`, `statevector.rs`, `tests/common/statevector.rs` | lowering + golden + optimizer equivalence |
+| New gate | `ast.rs::Gate`, `lexer.rs::is_gate_name`, `parser.rs::parse_gate_application`, `semantics/analyzer.rs::gate_name` and `GATES`, `qir/operations.rs`, `codegen/qasm.rs`, `simulator.rs`, `statevector.rs`, `lib.rs::capabilities`, `tests/common/statevector.rs`, and the colours in `playground/src/language.ts` and `website/src/grammars/` | its matrix in `tests/gates.rs::matrices`; `tests/execution.rs`; golden (`all_gates.qc`); the random circuits in `tests/optimizer.rs` |
 | New optimization | `qir/optimizer.rs` | pass tests + randomized equivalence in `tests/optimizer.rs` |
 | CLI change | `bin/qclang.rs` | `tests/cli.rs`; regenerate captures |
 | New documentation page | `docs/`, and the menu in `website/astro.config.mjs` | the [site tests](testing.md#website-tests) |

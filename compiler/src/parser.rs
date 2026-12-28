@@ -1,8 +1,8 @@
 // parser.rs - COMPLETE FOR PHASE 1.3
 use crate::ast::*;
 use crate::diagnostic::SourceMap;
-use crate::lexer::is_gate_name;
 use crate::lexer::Token;
+use crate::lexer::{is_gate_name, is_replaceable_gate};
 use std::fmt;
 use std::iter::Peekable;
 
@@ -29,6 +29,8 @@ pub struct Parser<I: Iterator<Item = (Token, usize, usize)> + Clone> {
     position: usize,
     type_aliases: std::collections::HashMap<String, Type>,
     struct_defs: std::collections::HashMap<String, StructDef>,
+    /// Gates that a function of the program replaces, in lower case.
+    replaced_gates: std::collections::HashSet<String>,
     /// When set, `Ident {` is not parsed as a struct literal. Used for
     /// unparenthesised `if`/`while`/`qif` conditions, as in Rust.
     no_struct_literal: bool,
@@ -45,8 +47,21 @@ pub struct Parser<I: Iterator<Item = (Token, usize, usize)> + Clone> {
 
 impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
     pub fn new(tokens: I, source: String) -> Self {
+        // A function can stand below its first call, so its name has to be known from the start.
+        let mut after_fn = false;
+        let mut replaced_gates = std::collections::HashSet::new();
+        for (token, _, _) in tokens.clone() {
+            match &token {
+                Token::Ident(name) if after_fn && is_replaceable_gate(name) => {
+                    replaced_gates.insert(name.to_lowercase());
+                }
+                _ => {}
+            }
+            after_fn = token == Token::KwFn;
+        }
         Self {
             tokens: tokens.peekable(),
+            replaced_gates,
             errors: Vec::new(),
             source,
             position: 0,
@@ -797,6 +812,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                     position: saved_position,
                     type_aliases: self.type_aliases.clone(),
                     struct_defs: self.struct_defs.clone(),
+                    replaced_gates: self.replaced_gates.clone(),
                     no_struct_literal: self.no_struct_literal,
                     last_pos: self.last_pos,
                     depth: self.depth,
@@ -1815,7 +1831,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
 
                     let span = Span::new(line, col, self.position, self.position);
 
-                    if is_gate_name(&name) {
+                    if is_gate_name(&name) && !self.replaced_gates.contains(&name.to_lowercase()) {
                         self.parse_gate_application(&name, args, span)
                     } else if name == "measure" {
                         if args.len() == 1 {
@@ -1987,93 +2003,75 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
     fn parse_gate_application(
         &mut self,
         gate_name: &str,
-        args: Vec<Expr>,
+        mut args: Vec<Expr>,
         span: Span,
     ) -> Option<Expr> {
-        let gate_name_lower = gate_name.to_lowercase();
-        let gate = match gate_name_lower.as_str() {
+        let lower = gate_name.to_lowercase();
+        let with_angle: Option<fn(Box<Expr>) -> Gate> = match lower.as_str() {
+            "p" => Some(Gate::P),
+            "rx" => Some(Gate::RX),
+            "ry" => Some(Gate::RY),
+            "rz" => Some(Gate::RZ),
+            "cp" => Some(Gate::CP),
+            "crx" => Some(Gate::CRX),
+            "cry" => Some(Gate::CRY),
+            "crz" => Some(Gate::CRZ),
+            _ => None,
+        };
+        if let Some(gate) = with_angle {
+            // The analyzer would count the qubits only, but here the angle can be missing too.
+            let (count, list, usage) = match lower.starts_with('c') {
+                true => (3, "angle, control and target", "angle, control, target"),
+                false => (2, "angle and qubit", "angle, qubit"),
+            };
+            if args.len() != count {
+                let name = gate_name.to_uppercase();
+                self.add_error(
+                    format!(
+                        "{} gate expects {} arguments ({}), got {}",
+                        name,
+                        count,
+                        list,
+                        args.len()
+                    ),
+                    span.line,
+                    span.column,
+                    format!("Usage: {}({})", name, usage),
+                );
+                return None;
+            }
+            let angle = Box::new(args.remove(0));
+            return Some(Expr::GateApply(Box::new(gate(angle)), args, span));
+        }
+
+        let gate = match lower.as_str() {
             "h" => Gate::H,
             "x" => Gate::X,
             "y" => Gate::Y,
             "z" => Gate::Z,
-            "cnot" => Gate::CNOT,
-            "t" => Gate::T,
             "s" => Gate::S,
+            "sdg" => Gate::Sdg,
+            "t" => Gate::T,
+            "tdg" => Gate::Tdg,
+            "sx" => Gate::SX,
+            "cnot" => Gate::CNOT,
+            "cy" => Gate::CY,
+            "cz" => Gate::CZ,
+            "ch" => Gate::CH,
             "swap" => Gate::SWAP,
-            "rx" => {
-                if args.len() == 2 {
-                    let angle = args[0].clone();
-                    Gate::RX(Box::new(angle))
-                } else {
-                    self.add_error(
-                        format!(
-                            "RX gate expects 2 arguments (angle and qubit), got {}",
-                            args.len()
-                        ),
-                        span.line,
-                        span.column,
-                        "Usage: RX(angle, qubit)",
-                    );
-                    return None;
-                }
-            }
-            "ry" => {
-                if args.len() == 2 {
-                    let angle = args[0].clone();
-                    Gate::RY(Box::new(angle))
-                } else {
-                    self.add_error(
-                        format!(
-                            "RY gate expects 2 arguments (angle and qubit), got {}",
-                            args.len()
-                        ),
-                        span.line,
-                        span.column,
-                        "Usage: RY(angle, qubit)",
-                    );
-                    return None;
-                }
-            }
-            "rz" => {
-                if args.len() == 2 {
-                    let angle = args[0].clone();
-                    Gate::RZ(Box::new(angle))
-                } else {
-                    self.add_error(
-                        format!(
-                            "RZ gate expects 2 arguments (angle and qubit), got {}",
-                            args.len()
-                        ),
-                        span.line,
-                        span.column,
-                        "Usage: RZ(angle, qubit)",
-                    );
-                    return None;
-                }
-            }
+            "ccx" => Gate::CCX,
+            "cswap" => Gate::CSWAP,
             _ => {
                 self.add_error(
                     format!("Unknown gate: '{}'", gate_name),
                     span.line,
                     span.column,
-                    "Valid gates: H, X, Y, Z, CNOT, RX, RY, RZ, T, S, SWAP",
+                    format!("Valid gates: {}", crate::semantics::analyzer::GATES),
                 );
                 return None;
             }
         };
-
-        let gate_args = match gate {
-            Gate::RX(_) | Gate::RY(_) | Gate::RZ(_) => {
-                if args.len() == 2 {
-                    vec![args[1].clone()]
-                } else {
-                    vec![]
-                }
-            }
-            _ => args,
-        };
-
-        Some(Expr::GateApply(Box::new(gate), gate_args, span))
+        Some(Expr::GateApply(Box::new(gate), args, span))
     }
 
     fn parse_int_literal(&mut self) -> Option<i64> {

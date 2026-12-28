@@ -18,6 +18,11 @@ pub enum QirGate {
     Tdg,
     S,
     Sdg,
+    /// diag(1, e^iθ). `RZ` is the same up to a global phase.
+    P(f64),
+
+    /// The square root of `X`: `SX · SX = X` exactly. `RX(π/2)` is the same up to a global phase.
+    SX,
 
     // Rotation gates
     RX(f64),
@@ -25,12 +30,37 @@ pub enum QirGate {
     RZ(f64),
     U3(f64, f64, f64),
 
+    // Controlled gates: the control is the first operand.
+    CY,
+    CZ,
+    CH,
+    CP(f64),
+    CRX(f64),
+    CRY(f64),
+    CRZ(f64),
+
     // Multi-qubit gates
+    /// `CCX` in a program: two controls, then the target.
     Toffoli,
+    /// `CSWAP` in a program: one control, then the two qubits to swap.
     Fredkin,
 
     // Custom gates
-    Custom { name: String, matrix: Vec<Vec<f64>> },
+    Custom {
+        name: String,
+        matrix: Vec<Vec<f64>>,
+    },
+}
+
+/// The name in a program, for messages.
+impl std::fmt::Display for QirGate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            QirGate::Toffoli => f.write_str("CCX"),
+            QirGate::Fredkin => f.write_str("CSWAP"),
+            other => write!(f, "{:?}", other),
+        }
+    }
 }
 
 impl QirGate {
@@ -44,11 +74,21 @@ impl QirGate {
             | QirGate::Tdg
             | QirGate::S
             | QirGate::Sdg
+            | QirGate::P(_)
+            | QirGate::SX
             | QirGate::RX(_)
             | QirGate::RY(_)
             | QirGate::RZ(_)
             | QirGate::U3(_, _, _) => 1,
-            QirGate::CNOT | QirGate::SWAP => 2,
+            QirGate::CNOT
+            | QirGate::SWAP
+            | QirGate::CY
+            | QirGate::CZ
+            | QirGate::CH
+            | QirGate::CP(_)
+            | QirGate::CRX(_)
+            | QirGate::CRY(_)
+            | QirGate::CRZ(_) => 2,
             QirGate::Toffoli | QirGate::Fredkin => 3,
             QirGate::Custom { matrix, .. } => {
                 let size = matrix.len();
@@ -65,8 +105,11 @@ impl QirGate {
                 | QirGate::Y
                 | QirGate::Z
                 | QirGate::CNOT
+                | QirGate::CY
+                | QirGate::CZ
                 | QirGate::S
                 | QirGate::Sdg
+                | QirGate::SX
         )
     }
 
@@ -74,21 +117,34 @@ impl QirGate {
         matches!(self, QirGate::U3(_, _, _))
     }
 
-    /// Convert an AST gate. `angle` must be the compile-time value of the
-    /// rotation angle for RX/RY/RZ and is ignored for other gates.
+    /// Convert an AST gate. `angle` must be the compile-time value of
+    /// [`AstGate::angle`] and is ignored for gates without one.
     pub fn from_ast_gate(gate: &AstGate, angle: Option<f64>) -> Option<Self> {
         match gate {
             AstGate::H => Some(QirGate::H),
             AstGate::X => Some(QirGate::X),
             AstGate::Y => Some(QirGate::Y),
             AstGate::Z => Some(QirGate::Z),
-            AstGate::CNOT => Some(QirGate::CNOT),
+            AstGate::S => Some(QirGate::S),
+            AstGate::Sdg => Some(QirGate::Sdg),
+            AstGate::T => Some(QirGate::T),
+            AstGate::Tdg => Some(QirGate::Tdg),
+            AstGate::SX => Some(QirGate::SX),
+            AstGate::P(_) => angle.map(QirGate::P),
             AstGate::RX(_) => angle.map(QirGate::RX),
             AstGate::RY(_) => angle.map(QirGate::RY),
             AstGate::RZ(_) => angle.map(QirGate::RZ),
-            AstGate::T => Some(QirGate::T),
-            AstGate::S => Some(QirGate::S),
+            AstGate::CNOT => Some(QirGate::CNOT),
+            AstGate::CY => Some(QirGate::CY),
+            AstGate::CZ => Some(QirGate::CZ),
+            AstGate::CH => Some(QirGate::CH),
+            AstGate::CP(_) => angle.map(QirGate::CP),
+            AstGate::CRX(_) => angle.map(QirGate::CRX),
+            AstGate::CRY(_) => angle.map(QirGate::CRY),
+            AstGate::CRZ(_) => angle.map(QirGate::CRZ),
             AstGate::SWAP => Some(QirGate::SWAP),
+            AstGate::CCX => Some(QirGate::Toffoli),
+            AstGate::CSWAP => Some(QirGate::Fredkin),
         }
     }
 
@@ -101,13 +157,25 @@ impl QirGate {
             QirGate::CNOT => "cx".to_string(),
             QirGate::SWAP => "swap".to_string(),
             QirGate::T => "t".to_string(),
+            QirGate::Tdg => "tdg".to_string(),
             QirGate::S => "s".to_string(),
+            QirGate::Sdg => "sdg".to_string(),
+            QirGate::P(angle) => format!("p({})", angle),
+            QirGate::SX => "sx".to_string(),
             QirGate::RX(angle) => format!("rx({})", angle),
             QirGate::RY(angle) => format!("ry({})", angle),
             QirGate::RZ(angle) => format!("rz({})", angle),
             QirGate::U3(theta, phi, lambda) => format!("u3({}, {}, {})", theta, phi, lambda),
+            QirGate::CY => "cy".to_string(),
+            QirGate::CZ => "cz".to_string(),
+            QirGate::CH => "ch".to_string(),
+            QirGate::CP(angle) => format!("cp({})", angle),
+            QirGate::CRX(angle) => format!("crx({})", angle),
+            QirGate::CRY(angle) => format!("cry({})", angle),
+            QirGate::CRZ(angle) => format!("crz({})", angle),
             QirGate::Toffoli => "ccx".to_string(),
-            _ => format!("// {:?}", self),
+            QirGate::Fredkin => "cswap".to_string(),
+            QirGate::Custom { .. } => format!("// {:?}", self),
         }
     }
 }

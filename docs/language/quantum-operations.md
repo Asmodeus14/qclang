@@ -18,17 +18,43 @@ All qubits start in |0⟩ in OpenQASM. A `1` in the ket is prepared with an `x` 
 | `X(q)` `Y(q)` `Z(q)` | 1 | `x` `y` `z` | Pauli |
 | `S(q)` | 1 | `s` | diag(1, i) |
 | `T(q)` | 1 | `t` | diag(1, e^{iπ/4}) |
+| `Sdg(q)` `Tdg(q)` | 1 | `sdg` `tdg` | the inverses of `S` and `T` |
+| `SX(q)` | 1 | `sx` | square root of X: `SX(q); SX(q);` is exactly `X(q);` |
+| `P(θ, q)` | 1 | `p(θ)` | diag(1, e^{iθ}) |
 | `RX(θ, q)` `RY(θ, q)` `RZ(θ, q)` | 1 | `rx(θ)` `ry(θ)` `rz(θ)` | rotations; θ in radians, evaluated at compile time |
 | `CNOT(c, t)` | 2 | `cx` | controlled-X |
+| `CY(c, t)` `CZ(c, t)` `CH(c, t)` | 2 | `cy` `cz` `ch` | controlled Y, Z and Hadamard |
+| `CP(θ, c, t)` | 2 | `cp(θ)` | controlled `P`: multiplies \|11⟩ by e^{iθ} |
+| `CRX(θ, c, t)` `CRY(θ, c, t)` `CRZ(θ, c, t)` | 2 | `crx(θ)` `cry(θ)` `crz(θ)` | controlled rotations |
 | `SWAP(a, b)` | 2 | `swap` | exchanges the two qubits |
+| `CCX(c1, c2, t)` | 3 | `ccx` | Toffoli: `X` on `t` if both controls are 1 |
+| `CSWAP(c, a, b)` | 3 | `cswap` | Fredkin: exchanges `a` and `b` if `c` is 1 |
+
+`Sdg Tdg SX P CY CZ CH CP CRX CRY CRZ CCX CSWAP` are newer than version 0.3.0, which `pip install qclang` installs. Until the next release, use the [playground](https://asmodeus14.github.io/qclang/playground/) or a [build from source](../getting-started/installation.md).
 
 * Gate names are case-insensitive.
+* The angle comes first, then the controls, then the qubits that the gate acts on.
+* `P(θ, q)` and `RZ(θ, q)` differ only by a global phase, which nobody can measure. Their controlled versions `CP` and `CRZ` are different gates.
 * A gate statement acts **in place**. `H(q);` changes `q` and does not create a new qubit.
 * A single-qubit gate applied to a whole `qreg` is applied to every element: `H(r);` emits `h r[0]; h r[1]; ...`.
 * Multi-qubit gates need distinct qubits ([affine rule 2](affine-ownership.md#2-gates-borrow-in-place)).
 * There is no `PI` constant yet. Write the number, or compute it from a `let`.
 
-Not available yet: `Sdg`/`Tdg`, `CZ`, Toffoli (`ccx`), `U`, user-defined gates. These are planned; see [NEXT_STEPS](../development/NEXT_STEPS.md).
+Not available yet: `U(θ, φ, λ)`, gates with more than two controls, user-defined gates. See [NEXT_STEPS](../development/NEXT_STEPS.md).
+
+### Functions with the name of a gate
+
+The names of the gates that version 0.3.0 had are reserved in upper and lower case, and so is `measure`. Your own function cannot have one of these names.
+
+The newer gates are different, because older programs define functions such as `ccx` themselves. If a program has a function with the name of a newer gate, that function **replaces** the gate in the whole program:
+
+```rust
+fn ccx(a: qubit, b: qubit, c: qubit) -> (qubit, qubit, qubit) { ... }
+
+ccx(a, b, c);    // your function
+CCX(a, b, c);    // error: function 'CCX' not found (hint: did you mean 'ccx'?)
+CZ(a, b);        // still the gate
+```
 
 ## Measurement
 

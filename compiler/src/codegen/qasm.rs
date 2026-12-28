@@ -216,6 +216,10 @@ impl QASMGenerator {
 
     fn emit_gate(&mut self, gate: &QirGate, q: &[usize]) -> Result<String, String> {
         let one = |name: &str| format!("{} q[{}];\n", name, q[0]);
+        let two = |name: &str| format!("{} q[{}], q[{}];\n", name, q[0], q[1]);
+        let turn = |name: &str, angle: &f64| -> Result<String, String> {
+            Ok(two(&format!("{}({})", name, format_angle(*angle)?)))
+        };
         let text = match gate {
             QirGate::H => one("h"),
             QirGate::X => one("x"),
@@ -225,6 +229,8 @@ impl QASMGenerator {
             QirGate::Sdg => one("sdg"),
             QirGate::T => one("t"),
             QirGate::Tdg => one("tdg"),
+            QirGate::SX => one("sx"),
+            QirGate::P(a) => format!("p({}) q[{}];\n", format_angle(*a)?, q[0]),
             QirGate::RX(a) => format!("rx({}) q[{}];\n", format_angle(*a)?, q[0]),
             QirGate::RY(a) => format!("ry({}) q[{}];\n", format_angle(*a)?, q[0]),
             QirGate::RZ(a) => format!("rz({}) q[{}];\n", format_angle(*a)?, q[0]),
@@ -235,9 +241,16 @@ impl QASMGenerator {
                 format_angle(*l)?,
                 q[0]
             ),
-            QirGate::CNOT => format!("cx q[{}], q[{}];\n", q[0], q[1]),
+            QirGate::CNOT => two("cx"),
+            QirGate::CY => two("cy"),
+            QirGate::CZ => two("cz"),
+            QirGate::CH => two("ch"),
+            QirGate::CP(a) => turn("cp", a)?,
+            QirGate::CRX(a) => turn("crx", a)?,
+            QirGate::CRY(a) => turn("cry", a)?,
+            QirGate::CRZ(a) => turn("crz", a)?,
             QirGate::Toffoli => format!("ccx q[{}], q[{}], q[{}];\n", q[0], q[1], q[2]),
-            QirGate::SWAP => format!("swap q[{}], q[{}];\n", q[0], q[1]),
+            QirGate::SWAP => two("swap"),
             QirGate::Fredkin => format!("cswap q[{}], q[{}], q[{}];\n", q[0], q[1], q[2]),
             QirGate::Custom { .. } => {
                 return Err(format!(

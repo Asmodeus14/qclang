@@ -17,7 +17,8 @@ cargo test
 | `affine.rs` | every ownership rule, valid and invalid; IR-verifier cases | 31 |
 | `lowering.rs` | compile-time evaluation, unrolling, function calls, `if` on measurements, rejection of unsupported constructs, IR shape, stats/depth | 58 |
 | `expect.rs` | promises: every form, broken functions, exact phase, sizes that are too large, malformed promises, the status of each promise | 37 |
-| `optimizer.rs` | pass behaviour + randomized statevector equivalence (2 × 200 circuits) | 13 |
+| `gates.rs` | every gate against its matrix in all three simulators, known decompositions as promises, operands, angles, functions with the name of a gate | 8 |
+| `optimizer.rs` | pass behaviour + randomized statevector equivalence (2 × 400 circuits) | 16 |
 | `stage2.rs` | the [Stage 2 pass mark](#stage-2-tests): textbook programs, and broken versions of them | 3 |
 | `lessons.rs` | the [lessons](../../playground/README.md#lessons) of the playground: starts, steps on the way, and solutions | 5 |
 | `golden.rs` | `examples/*.qc`, `tests/golden/*.qc` and `tests/stage2/*.qc` vs. checked-in `.qasm`; structural QASM checks | 4 |
@@ -25,7 +26,7 @@ cargo test
 | `src/bin/qclang.rs` | which release `qclang update` chooses: versions compared as numbers, never an older one | 3 |
 | `cli.rs` | the real `qclang` binary: exit codes, formats, most commands, promises, colours, `--quiet`; every invalid program shows its place, line, caret and hint | 37 |
 | `diagnostics.rs` | the complete text of typical errors, and of the example in both READMEs for users | 6 |
-| `execution.rs` | execution providers; the Qiskit ones only if `QCLANG_PYTHON` is set | 12 |
+| `execution.rs` | execution providers, and the state after every gate compared with Qiskit; the Qiskit ones only if `QCLANG_PYTHON` is set | 13 |
 | `src/diagnostic.rs` | layout, tabs and wide letters, control characters, suggestions for misspelled names | 11 |
 | `src/statevector.rs` | exact simulation: `tests/teleport.qc` in all four branches, broken versions of it, measured `if`, rotations, limits | 25 |
 | `src/execution/`, `src/highlight.rs`, `src/program.rs` | unit tests | 19 |

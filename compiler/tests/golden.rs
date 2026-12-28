@@ -86,8 +86,9 @@ fn textbook_programs() {
 #[test]
 fn golden_qasm_uses_only_declared_registers_and_stdgates() {
     // Structural validation of every golden file, independent of the compiler.
-    const GATES: [&str; 14] = [
-        "h", "x", "y", "z", "s", "sdg", "t", "tdg", "rx", "ry", "rz", "cx", "ccx", "swap",
+    const GATES: [&str; 24] = [
+        "h", "x", "y", "z", "s", "sdg", "t", "tdg", "sx", "p", "rx", "ry", "rz", "cx", "cy", "cz",
+        "ch", "cp", "crx", "cry", "crz", "swap", "ccx", "cswap",
     ];
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     for dir in ["tests/golden", "../examples", "../tests/stage2"].map(|d| root.join(d)) {
