@@ -33,8 +33,8 @@ Without any of these (`--color=auto`), stdout and stderr are looked at **separat
 
 | Code | Meaning |
 |---|---|
-| 0 | Success (warnings do not affect the status) |
-| 1 | At least one input failed to read, compile, check, write, run or test, a promise was broken, or another operation failed. The reason is on stderr |
+| 0 | Success. Warnings do not affect the status, with one exception: `check` and `test` have the flag [`--fail-on-unchecked`](commands.md#check) (newer than version 0.3.0) |
+| 1 | At least one input failed to read, compile, check, write, run or test, a promise was broken, a promise was not checked and `--fail-on-unchecked` is set, or another operation failed. The reason is on stderr |
 | 2 | Wrong usage, such as an unknown flag or subcommand |
 | 101 | The compiler crashed. Please report it |
 

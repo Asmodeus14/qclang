@@ -8,7 +8,7 @@
 use anstream::ColorChoice;
 use clap::builder::styling::{AnsiColor, Styles};
 use clap::{Parser, Subcommand, ValueEnum};
-use qclang_compiler::diagnostic::{plural, Diagnostic, BOLD, ERROR, GOOD, WARNING};
+use qclang_compiler::diagnostic::{plural, Diagnostic, Phase, BOLD, ERROR, GOOD, WARNING};
 use qclang_compiler::execution::{self, ExecutionResult, Provider, RunRequest};
 use qclang_compiler::promise::PromiseCounts;
 use qclang_compiler::{CompilationResult, CompileStats, Compiler};
@@ -99,6 +99,10 @@ enum Commands {
         /// Print the syntax tree of each file
         #[arg(long)]
         ast: bool,
+
+        /// Fail if a promise was not checked, for example because it is too large
+        #[arg(long)]
+        fail_on_unchecked: bool,
     },
 
     /// Compile programs to OpenQASM 3
@@ -183,6 +187,10 @@ enum Commands {
         /// Write the results to test_report.json
         #[arg(long)]
         report: bool,
+
+        /// Fail if a promise was not checked, for example because it is too large
+        #[arg(long)]
+        fail_on_unchecked: bool,
     },
 
     /// Compile programs as you type them, one per line
@@ -416,7 +424,11 @@ fn run_cli() -> ExitCode {
     };
 
     let ok = match cli.command {
-        Commands::Check { input, ast } => check_files(ui, &input, ast),
+        Commands::Check {
+            input,
+            ast,
+            fail_on_unchecked,
+        } => check_files(ui, &input, ast, fail_on_unchecked),
         Commands::Compile {
             input,
             output,
@@ -449,7 +461,8 @@ fn run_cli() -> ExitCode {
             dir,
             pattern,
             report,
-        } => run_tests(ui, &dir, pattern.as_deref(), report),
+            fail_on_unchecked,
+        } => run_tests(ui, &dir, pattern.as_deref(), report, fail_on_unchecked),
         Commands::Repl => start_repl(),
         Commands::Providers => show_providers(),
         Commands::Backends { provider } => show_backends(provider),
@@ -658,6 +671,7 @@ struct Summary {
     files: usize,
     failed: usize,
     promises: PromiseCounts,
+    fail_on_unchecked: bool,
 }
 
 impl Summary {
@@ -667,6 +681,7 @@ impl Summary {
             files,
             failed: 0,
             promises: PromiseCounts::default(),
+            fail_on_unchecked: false,
         }
     }
 
@@ -685,11 +700,15 @@ impl Summary {
 
     /// The last line. Returns whether everything went well.
     fn finish(self, ui: Ui) -> bool {
+        let accepted = accept_unchecked(self.promises, self.fail_on_unchecked);
         if self.failed > 0 {
             // For a single file, its own error has said so.
             if self.files > 1 {
                 error(format!("{} of {} files failed", self.failed, self.files));
             }
+            return false;
+        }
+        if !accepted {
             return false;
         }
         let promises = match self.promises.to_string() {
@@ -709,13 +728,28 @@ impl Summary {
     }
 }
 
+/// Whether promises that were not checked are fine. If they are not, say so.
+fn accept_unchecked(promises: PromiseCounts, fail_on_unchecked: bool) -> bool {
+    let accepted = promises.unchecked == 0 || !fail_on_unchecked;
+    if !accepted {
+        let count = plural(promises.unchecked, "promise");
+        error(format!(
+            "{count} not checked, and `--fail-on-unchecked` is set"
+        ));
+    }
+    accepted
+}
+
 fn seconds(time: Duration) -> String {
     format!("{:.2}s", time.as_secs_f64())
 }
 
 /// Run the whole compiler on each file, exactly as `compile` does, without writing output.
-fn check_files(ui: Ui, inputs: &[PathBuf], show_ast: bool) -> bool {
-    let mut summary = Summary::new(inputs.len());
+fn check_files(ui: Ui, inputs: &[PathBuf], show_ast: bool, fail_on_unchecked: bool) -> bool {
+    let mut summary = Summary {
+        fail_on_unchecked,
+        ..Summary::new(inputs.len())
+    };
     for path in inputs {
         let Some(source) = read_source(path) else {
             summary.fail();
@@ -1129,7 +1163,13 @@ fn start_repl() -> bool {
 /// output with the sibling `.qasm` file, if one exists. A `.qc` file whose
 /// first line is `// expect-error: <text>` must instead fail with an error
 /// containing `<text>`.
-fn run_tests(ui: Ui, dir: &Path, pattern: Option<&str>, report: bool) -> bool {
+fn run_tests(
+    ui: Ui,
+    dir: &Path,
+    pattern: Option<&str>,
+    report: bool,
+    fail_on_unchecked: bool,
+) -> bool {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) => {
@@ -1166,7 +1206,8 @@ fn run_tests(ui: Ui, dir: &Path, pattern: Option<&str>, report: bool) -> bool {
     let width = files.iter().map(|p| name(p).chars().count()).max();
     let width = width.unwrap_or(0);
     let mut results = Vec::new();
-    let mut failures = Vec::new();
+    let mut tests = Vec::new();
+    let mut promises = PromiseCounts::default();
     for path in &files {
         let test = run_one_test(path);
         if !test.passed || !ui.quiet {
@@ -1184,20 +1225,29 @@ fn run_tests(ui: Ui, dir: &Path, pattern: Option<&str>, report: bool) -> bool {
             "detail": test.detail,
             "errors": test.errors.iter().map(Diagnostic::to_string).collect::<Vec<_>>(),
         }));
-        if !test.passed {
-            failures.push((path, test));
-        }
+        promises.kept += test.promises.kept;
+        promises.unchecked += test.promises.unchecked;
+        tests.push((path, test));
     }
 
-    let (failed, passed) = (failures.len(), files.len() - failures.len());
-    if failures.iter().any(|(_, test)| !test.errors.is_empty()) {
+    let passed = tests.iter().filter(|(_, test)| test.passed).count();
+    let failed = tests.len() - passed;
+    let table = failed > 0 || !ui.quiet;
+    let silent = |test: &TestResult| test.warnings.is_empty() && test.errors.is_empty();
+    if table && !tests.iter().all(|(_, test)| silent(test)) {
         note!("");
     }
-    for (path, test) in &failures {
+    for (path, test) in &tests {
+        show_all(&test.warnings, &test.source, path);
         show_all(&test.errors, &test.source, path);
     }
-    if failed > 0 || !ui.quiet {
-        out!("\n{passed} passed, {failed} failed");
+    let accepted = accept_unchecked(promises, fail_on_unchecked);
+    if table || !accepted {
+        let not_checked = match promises.unchecked {
+            0 => String::new(),
+            n => format!(", {} not checked", plural(n, "promise")),
+        };
+        out!("\n{passed} passed, {failed} failed{not_checked}");
     }
 
     if report {
@@ -1206,6 +1256,10 @@ fn run_tests(ui: Ui, dir: &Path, pattern: Option<&str>, report: bool) -> bool {
             "directory": dir.display().to_string(),
             "passed": passed,
             "failed": failed,
+            "promises": {
+                "kept": promises.kept,
+                "unchecked": promises.unchecked,
+            },
             "results": results,
         });
         let json = serde_json::to_string_pretty(&json).unwrap_or_default();
@@ -1214,7 +1268,7 @@ fn run_tests(ui: Ui, dir: &Path, pattern: Option<&str>, report: bool) -> bool {
         }
         ui.status("Wrote", "test_report.json");
     }
-    failed == 0
+    failed == 0 && accepted
 }
 
 struct TestResult {
@@ -1223,6 +1277,9 @@ struct TestResult {
     source: String,
     /// What to show if the test failed.
     errors: Vec<Diagnostic>,
+    promises: PromiseCounts,
+    /// One for each promise that was not checked. `check` shows all warnings.
+    warnings: Vec<Diagnostic>,
 }
 
 fn run_one_test(path: &Path) -> TestResult {
@@ -1231,6 +1288,8 @@ fn run_one_test(path: &Path) -> TestResult {
         detail: detail.to_string(),
         source: source.to_string(),
         errors,
+        promises: PromiseCounts::default(),
+        warnings: Vec::new(),
     };
     let source = match fs::read_to_string(path) {
         Ok(s) => s,
@@ -1241,7 +1300,14 @@ fn run_one_test(path: &Path) -> TestResult {
     // Same convention as compiler/tests/golden.rs: `name.O.qc` compiles with -O.
     let optimize = path.to_string_lossy().ends_with(".O.qc");
 
-    let (passed, detail, errors) = match (Compiler::build(&source, optimize), expected) {
+    let built = Compiler::build(&source, optimize);
+    let (promises, mut warnings) = match &built {
+        Ok(res) => (res.promises, res.warnings.clone()),
+        Err(_) => Default::default(),
+    };
+    warnings.retain(|warning| warning.phase == Phase::Promise);
+
+    let (passed, detail, errors) = match (built, expected) {
         (Err(errors), Some(expected)) => {
             // Errors are shown without a capital letter, so do not insist on one.
             let wanted = expected.to_lowercase();
@@ -1273,7 +1339,11 @@ fn run_one_test(path: &Path) -> TestResult {
             }
         }
     };
-    result(passed, &detail, &source, errors)
+    TestResult {
+        promises,
+        warnings,
+        ..result(passed, &detail, &source, errors)
+    }
 }
 
 fn normalize(s: &str) -> String {

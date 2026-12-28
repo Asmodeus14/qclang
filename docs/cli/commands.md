@@ -44,12 +44,14 @@ Compiles each `.qc` file. Outputs are written next to the input, or into `-o DIR
 }
 ```
 
+`promises.unchecked` counts the promises that were [too large to check](../language/promises.md#when-a-promise-is-too-large). It is a field of this file. For `check` and `test`, see [`--fail-on-unchecked`](#check).
+
 ![compile --show](../assets/cli-compile.svg)
 
 ## `check`
 
 ```bash
-qclang check [--ast] <INPUT>...
+qclang check [--ast] [--fail-on-unchecked] <INPUT>...
 ```
 
 Runs the whole compiler without writing files. It reports the same errors and warnings as `compile`, and exits with status `1` whenever `compile` would reject the program. For programs with [promises](../language/promises.md) it says how many were kept:
@@ -58,6 +60,14 @@ Runs the whole compiler without writing files. It reports the same errors and wa
      Checked teleport.qc
     Finished 1 file in 0.02s, 3 promises kept
 ```
+
+A promise that is [too large to check](../language/promises.md#when-a-promise-is-too-large) gets a warning, and is counted as `1 promise not checked`. The exit status is still `0`. With `--fail-on-unchecked` it is `1`, and an error at the end says why:
+
+```text
+error: 1 promise not checked, and `--fail-on-unchecked` is set
+```
+
+`--fail-on-unchecked` is newer than version 0.3.0, which `pip install qclang` installs. Until the next release, [this command](../language/promises.md#in-ci) does the same.
 
 `--ast` also prints the AST of every file that parses.
 
@@ -111,7 +121,7 @@ Reports which providers are usable on this machine: the Python interpreter, inst
 ## `test`
 
 ```bash
-qclang test [DIR] [-p PATTERN] [--report]
+qclang test [DIR] [-p PATTERN] [--report] [--fail-on-unchecked]
 ```
 
 A golden-file runner for QCLang programs (default directory: `tests`). For every `.qc` file whose name contains `PATTERN`:
@@ -120,6 +130,14 @@ A golden-file runner for QCLang programs (default directory: `tests`). For every
 * otherwise it must compile (with `-O` only if the file name ends in `.O.qc`), and if a sibling `.qasm` exists the output must match it.
 
 If a program does not compile, its errors are shown. `--report` writes `test_report.json`. The exit status is `1` if any file fails or none is found.
+
+A promise that was not checked does not make a file fail. It gets the same warning as in `check`, and the summary counts it:
+
+```text
+1 passed, 0 failed, 1 promise not checked
+```
+
+With `--fail-on-unchecked`, the exit status is then `1`, as for [`check`](#check). The report has the numbers as `promises.kept` and `promises.unchecked`. All of this is newer than version 0.3.0, where `test` does not mention these promises.
 
 ![qclang test](../assets/cli-test.svg)
 
