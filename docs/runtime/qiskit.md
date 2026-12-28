@@ -124,4 +124,8 @@ Last run on 2026-12-27 with Python 3.12, once with each set:
 | `qiskit-ibm-runtime` | 0.45.1 | 0.53.0 |
 | `qiskit-aer` | 0.17.0 | 0.18.4 |
 
-QCLang has no Toffoli gate and no controlled rotations yet. [Quantum operations](../language/quantum-operations.md) lists its gates.
+## Gates
+
+Version 0.3.0, which `pip install qclang` installs today, has no Toffoli gate and no controlled rotations. `CCX`, `CRX`, `CRY`, `CRZ` and more are on `master`, and come to PyPI with the next release. Until then, [build from source](../getting-started/installation.md) or use the [playground](https://asmodeus14.github.io/qclang/playground/).
+
+[Quantum operations](../language/quantum-operations.md) lists all gates with their OpenQASM 3 names. Qiskit reads each of them from `stdgates.inc`.
