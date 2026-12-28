@@ -65,7 +65,7 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | Gates `sdg tdg sx p cy cz ch cp crx cry crz ccx cswap` | Implemented, newer than 0.3.0 | all layers | the same | a function of the same name replaces them |
 | `U(θ, φ, λ)`, `PI` | Planned (ST-4) | — | — | `u3` is supported by the emitter but not producible from source |
 | Statistics and depth | Implemented | codegen | `tests/lowering.rs`, `tests/cli.rs` | |
-| Comparison with Qiskit | Implemented | `tests/stage1/` | itself | runs in CI; `script/validate_qasm.py` is a separate manual check |
+| Comparison with Qiskit | Implemented | `tests/stage1/` | itself | runs in CI, together with `script/validate_qasm.py` |
 | OpenQASM 3 `if`, loops, `def`, `barrier`, `reset`, custom `gate` | Not implemented | — | — | |
 | OpenQASM 2 | Not supported | — | — | replaced by OpenQASM 3 |
 

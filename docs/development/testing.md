@@ -24,7 +24,7 @@ cargo test
 | `golden.rs` | `examples/*.qc`, `tests/golden/*.qc` and `tests/stage2/*.qc` vs. checked-in `.qasm`; structural QASM checks | 4 |
 | `ui.rs` | `tests/ui/fail/*.qc` and `examples/invalid/*.qc` must fail with the expected error | 2 (27 programs) |
 | `src/bin/qclang.rs` | which release `qclang update` chooses: versions compared as numbers, never an older one | 3 |
-| `cli.rs` | the real `qclang` binary: exit codes, formats, most commands, promises, colours, `--quiet`; every invalid program shows its place, line, caret and hint | 37 |
+| `cli.rs` | the real `qclang` binary: exit codes, formats, most commands, promises, colours, `--quiet`; every invalid program shows its place, line, caret and hint | 39 |
 | `diagnostics.rs` | the complete text of typical errors, and of the example in both READMEs for users | 16 |
 | `execution.rs` | execution providers, and the state after every gate compared with Qiskit; the Qiskit ones only if `QCLANG_PYTHON` is set | 13 |
 | `src/diagnostic.rs` | layout, tabs and wide letters, control characters, suggestions for misspelled names | 11 |
@@ -162,7 +162,19 @@ python -m venv .venv
 .venv/bin/python script/validate_qasm.py
 ```
 
-Last recorded run (2026-12-26, Qiskit 2.6.3, qiskit-qasm3-import 0.6.0): 21 files parsed, 3 statevector checks, 0 failures. The compiler itself does not depend on Qiskit, and CI does not run this script.
+CI runs this script on every branch and pull request, in the job "Stage 1 score". The compiler itself does not depend on Qiskit.
+
+Last recorded run (2026-12-28, Qiskit 2.6.3, qiskit-qasm3-import 0.6.0): 21 files parsed, 3 statevector checks, 0 failures.
+
+## Links in the documentation
+
+`script/check_links.py` checks that every relative link and image in the Markdown files leads to a file, and to a heading if it names one. It needs only Python and takes about a second. It does not open links to other websites.
+
+```bash
+python script/check_links.py
+```
+
+CI runs it in the job "Stage 1 score" too. A broken link makes that job fail.
 
 ## Full quality gate
 
@@ -175,6 +187,7 @@ cargo build --release
 cd ../runtime && cargo build
 cd ../wasm && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 cd ../playground && npm ci && npm run wasm && npm run build && npm test
+cd .. && python script/check_links.py
 ```
 
 CI (`.github/workflows/ci.yml`) runs the compiler's part on Linux and Windows, plus `qclang test` on `tests/`, `tests/stage2/`, `examples/` and `examples/invalid/`. A separate job on Linux, "WebAssembly and playground", runs the WebAssembly tests, `parity.mjs`, the playground tests in Chrome and the [website tests](#website-tests). The other browsers are only tested by hand.
