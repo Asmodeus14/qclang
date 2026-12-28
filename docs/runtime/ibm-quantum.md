@@ -77,6 +77,8 @@ Results are printed as a histogram and saved to `prog.counts.json`, which includ
 
 **Bit order:** keys are classical-register bit strings in Qiskit's convention, `c[n-1] … c[0]`. Classical bit 0 is the **rightmost** character. QCLang allocates classical bits in program order, so the first `measure` in your program is the rightmost bit.
 
+**Promises read the other way:** in `given ... expect ...` and its error messages, `q[0]` is the **leftmost** digit. After `X(q[0])` on two qubits that are measured in order, a promise says `10` and the counts say `01`. Both mean that `q[0]` is 1. [QCLang for Qiskit users](qiskit.md) has the complete example.
+
 ## Before spending QPU time: `ibm-fake`
 
 ```bash
