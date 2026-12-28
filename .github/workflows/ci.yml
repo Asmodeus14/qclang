@@ -51,7 +51,8 @@ jobs:
         run: cargo build
 
   # Compares QCLang's output with Qiskit's. Fails until every Stage 1 test
-  # passes; the score is on the run's summary page.
+  # passes; the score is on the run's summary page. The last two steps are
+  # here because this job already has Python and Qiskit.
   stage1:
     name: Stage 1 score
     runs-on: ubuntu-latest
@@ -75,6 +76,12 @@ jobs:
 
       - name: Score
         run: python tests/stage1/run.py
+
+      - name: Checked-in OpenQASM files
+        run: python script/validate_qasm.py
+
+      - name: Links in the documentation
+        run: python script/check_links.py
 
   # Breaks gates in three textbook programs. Fails unless every build stops with
   # the right error; the score is on the run's summary page.
