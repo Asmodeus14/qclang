@@ -202,7 +202,7 @@ qclang update [--latest | --tag <TAG>] [--yes] [--force]
 
 Downloads the program from GitHub Releases and replaces the one that is running. It needs network access. On Linux, installing to a system directory may need `sudo`; on Windows, an elevated terminal. There are releases for Windows and Linux with x86-64.
 
-If pip installed the program, `update` stops with exit status `1` before it downloads anything. Use `pip install --upgrade qclang` instead.
+If pip installed the program, `update` stops with exit status `1` before it downloads anything. Use `pip install --upgrade qclang` instead. It may not recognize [copies that pipx or uv made](../getting-started/installation.md#updating).
 
 * **Question.** With `--latest` or `--tag`, it shows the file and both versions, and asks `[y/N]`. Only `y` or `yes` continues. After Enter, any other answer or the end of the input, nothing changes, and the exit status is `0`. In a script, use `--yes`.
 * **Checksum.** The SHA-256 checksum of the download must be the one that GitHub lists for the file. If it differs, or if GitHub lists none, nothing is installed, and the exit status is `1`.

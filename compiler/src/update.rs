@@ -908,6 +908,36 @@ mod tests {
         assert!(server.requests().is_empty());
     }
 
+    /// The same from the answer of GitHub on: the only request is the one for the release.
+    #[test]
+    fn github_has_to_list_a_checksum() {
+        let Some(name) = ARCHIVE else { return };
+        let digits = "0123456789abcdef".repeat(4);
+        for file in [
+            json!({ "name": name }),
+            json!({ "name": name, "digest": null }),
+            json!({ "name": name, "digest": 256 }),
+            json!({ "name": name, "digest": [format!("sha256:{digits}")] }),
+            json!({ "name": name, "digest": "" }),
+            json!({ "name": name, "digest": digits }),
+            json!({ "name": name, "digest": format!("sha512:{digits}{digits}") }),
+            json!({ "name": name, "digest": format!("sha256:{}", &digits[1..]) }),
+        ] {
+            let data = json!({ "tag_name": "v9.9.9", "assets": [file] });
+            let server = server(vec![ok(data.to_string()), ok(good_archive())]);
+            let github = server.github();
+            let release = github.release("v9.9.9").unwrap();
+            for failure in [
+                release.check().unwrap_err(),
+                github.download(&release).unwrap_err(),
+            ] {
+                let reason = "GitHub has no SHA-256 checksum for ";
+                assert!(failure.reason.starts_with(reason), "{file}: {failure:?}");
+            }
+            assert_eq!(server.requests(), ["GET /releases/tags/v9.9.9 HTTP/1.1"]);
+        }
+    }
+
     #[test]
     fn a_short_problem_gets_two_more_attempts() {
         let busy = || answer("503 Service Unavailable", "", b"");

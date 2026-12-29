@@ -26,7 +26,7 @@ cargo test
 | `golden.rs` | `examples/*.qc`, `tests/golden/*.qc`, `tests/*.qc` and `tests/stage2/*.qc` vs. checked-in `.qasm`; structural QASM checks | 5 |
 | `ui.rs` | `tests/ui/fail/*.qc` and `examples/invalid/*.qc` must fail with the expected error | 2 (29 programs) |
 | `src/bin/qclang.rs` | which release `qclang update` chooses: versions compared as numbers, never an older one; which answers mean yes | 4 |
-| `src/update.rs` | which program belongs to pip; releases, checksums, redirects, new attempts and errors, with a local server instead of GitHub; what leaves the archive | 17 (one only on Linux and macOS) |
+| `src/update.rs` | which program belongs to pip; releases, checksums, redirects, new attempts and errors, with a local server instead of GitHub; what leaves the archive | 18 (one only on Linux and macOS) |
 | `update.rs` | `qclang update` with the real binary: from pip, from an archive, wrong options. Never uses the network | 4 |
 | `cli.rs` | the real `qclang` binary: exit codes, formats, most commands, options without effect, promises, colours, `--quiet`; every invalid program shows its place, line, caret and hint; where `compile` writes | 48 (one only on Windows) |
 | `diagnostics.rs` | the complete text of typical errors, and of the example in both READMEs for users | 16 |

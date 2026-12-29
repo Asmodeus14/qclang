@@ -73,6 +73,7 @@ qclang update --tag <TAG>  # this release, even if it is older
 - It compares the SHA-256 checksum of the download with the one that GitHub lists for the file. If they differ, or if there is none, it installs nothing.
 - If your version is newer than every release, as after a build from source, `--latest` changes nothing.
 - If pip installed the program, `update` stops with an error, because pip would not know about the new version. Up to version 0.4.0, it replaced the program anyway. If that happened to you, `pip install --force-reinstall --no-deps qclang` repairs it.
+  - It recognizes the program by the files that pip has listed. Tools such as pipx and uv can put a copy into another folder, above all on Windows. `update` does not recognize such a copy, so use the same tool to update it.
 
 An installed v0.2.1 can update itself with `qclang update --latest`. It wrote OpenQASM 2.0 and accepted some wrong programs, so read the [changelog](../../CHANGELOG.md) before you compile old programs again.
 
