@@ -32,6 +32,8 @@ Where a feature is parsed but not compiled, or is only planned, the page says so
 - [Promises](language/promises.md): `given ... expect ...`, checked by the compiler on every build
 - [Classical control flow](language/classical-control-flow.md): compile-time evaluation, unrolling, and what is rejected
 - [Quantum operations](language/quantum-operations.md): qubits, registers, gates, measurement
+- [Modules](language/modules.md): programs with several files, and `pub fn` (not in a release yet)
+- [The library `std`](language/standard-library.md): functions that come with the compiler (not in a release yet)
 
 ## Compiler
 - [Architecture](compiler/architecture.md): source tree and design
@@ -64,8 +66,8 @@ Where a feature is parsed but not compiled, or is only planned, the page says so
 - [Testing](development/testing.md): test suites, golden files, QASM validation
 - [Contributing](development/contributing.md): workflow and conventions
 - [Roadmap](development/ROADMAP.md) and [next steps](development/NEXT_STEPS.md)
-- [RFC: modules and a standard library](development/rfc-stdlib-and-modules.md): a proposal, not implemented yet
-- [RFC: QCLang 1.0 as a standalone language](development/rfc-standalone-v1-architecture.md): a proposal for the milestones up to 1.0, not implemented yet
+- [RFC: modules and a standard library](development/rfc-stdlib-and-modules.md): modules work on `master`, and most of the library is still a plan
+- [RFC: QCLang 1.0 as a standalone language](development/rfc-standalone-v1-architecture.md): a proposal for the milestones up to 1.0. Modules are the first part that works
 - History, not updated: the [audit](development/INITIAL_AUDIT.md) and the [report](development/FINAL_REPORT.md) of November 2026
 
 ## Research notes

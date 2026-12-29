@@ -28,7 +28,7 @@ Both take the source as a string and return plain objects. The full types are in
 | `promises` | Every promise with its function, place and `status`: `kept`, `broken`, `skipped` or `invalid`. Empty if an error stops the check before the promises |
 | `diagnostics` | Errors, or warnings if `ok`: `severity`, `kind`, `message`, `expected`, `actual`, `hint`, related places and the printed `text` |
 
-Every place has `line`, `col` and `length`, counted in characters as in the printed text. For an editor there are also `start` and `end`, counted in UTF-16 units like all strings in JavaScript.
+Every place has `file`, `line`, `col` and `length`. `file` is `main.qc` for the program, and for example `std/gates.qc` for the library. Mark only places in `main.qc` in an editor. `line`, `col` and `length` are counted in characters as in the printed text. For an editor there are also `start` and `end`, counted in UTF-16 units like all strings in JavaScript.
 
 **`simulate(source)`** runs `main` and returns exact results, not samples. It does not check promises, so a program with a broken promise can still be run.
 

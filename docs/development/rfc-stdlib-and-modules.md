@@ -1,6 +1,6 @@
 # RFC: modules and a standard library
 
-**Status:** proposal of 27 December 2026, changed on 28 and 29 December. The rules of [step 2](#step-2-named-registers-st-1) and [step 4](#step-4-qubits-that-come-back-inout) are decided. Steps 1, 2 and 4 have code. Nothing else on this page works yet, unless it says so.
+**Status:** proposal of 27 December 2026, changed on 28 and 29 December. The rules of steps 2, 3 and 4 are decided. Steps 1 to 4 have code: 1, 2 and 4 are in version 0.4.0, and [step 3](#step-3-modules) is on `master`, but not in a release yet. Of [step 5](#step-5-the-library), two functions exist. Nothing else on this page works yet, unless it says so.
 
 QCLang programs are single files, and every program starts from zero. In the [bug contest](../../benchmarks/stage3/RESULTS.md), eleven of 20 programs had to build a Toffoli or a controlled rotation before they could begin. This page plans two things that belong together: programs with several files, and a library `std` that comes with the compiler. The [plan for version 1.0](rfc-standalone-v1-architecture.md#what-this-changes-in-earlier-plans) goes on from here. Three points of this page changed with it, and are decided: [`pub`](#which-name-means-what) for functions that other files may call, `q[a..b]` for slices, and [when `qclang.toml` comes](#step-6-what-waits-and-for-what).
 
@@ -33,7 +33,7 @@ Checked on 27 December 2026 against `master` at `268467e`.
 | **LT-1 Borrowed and sized quantum types** | Open. Borrowing is step 4 here, sizes are in step 6 |
 | LT-2 `controlled` and `adjoint` | Open, step 6 here |
 | LT-3 QIR export, LT-4 Hardware-aware compilation, LT-6 Language server | Open |
-| **LT-5 Modules and packages** | Open. Modules are step 3 here |
+| **LT-5 Modules and packages** | Open. Modules are step 3 here (done since) |
 
 ### What the compiler can do
 
@@ -197,6 +197,16 @@ The pull request for this step therefore also
 
 ## Step 3: modules
 
+**Done** on `master`, and not in a release yet. [Modules](../language/modules.md) is the page for users. Five points were open, and are decided since 29 December 2026:
+
+| Point | Decision |
+|---|---|
+| Which files a program can import | Those in its own folder and below. `..` is allowed as long as the path stays there, and symbolic links may not lead out of it. For `qclang test DIR`, the folder is `DIR` |
+| How a call names the module | Only in the short form, `states::ghz3(...)`. `std::states::ghz3(...)` is an error that shows it. `as` also works for `std` |
+| Files without `main` | `check` and `test` accept them. `compile` and `run` need a `main` |
+| How a path is spelled | With `/`, and with upper and lower case as on disk, on every system |
+| The first content of `std` | `states::ghz3` and `gates::ccz`. Everything else in [step 5](#step-5-the-library) is open for contributions |
+
 ### Syntax
 
 ```rust
@@ -205,17 +215,16 @@ import "adders.qc";            // a file, relative to this one
 import "lib/adders.qc" as wide;
 
 fn main() -> int {
-    qubit a = |0>;
-    qubit b = |0>;
-    states::bell(a, b);
+    qreg q[3] = |000>;
+    states::ghz3(q);
     ...
 }
 ```
 
 * Imports stand at the top, before the first `fn`, `struct` or `type`.
 * A module is named after its file, without `.qc`. If that is not a valid name, `as` is required.
-* `import` and `pub` are only special at the top level, where they are an error today. A variable called `import` keeps working, just as `given` does.
-* Promises can use the same names: `expect same as states::bell`.
+* `import` and `pub` are only special at the top level, where they were an error before. A variable called `import` keeps working, just as `given` does.
+* Promises can use the same names: `expect same as gates::ccz`.
 * The first version imports **functions only**. A function whose parameters or result use a `struct` of its own file cannot be called from another file, and the error says so.
 
 There is no way to import a name without its module in front, neither all names nor single ones. It would save a few letters, but then a new function in `std` could collide with a function in somebody's program.
@@ -241,7 +250,7 @@ Two files cannot import each other, directly or through others. Functions cannot
 
 ### Errors
 
-All of them use the new tag `error[import]`, show the place, and end with exit status 1. The proposed texts:
+All of them use the tag `error[import]`, show the place, and end with exit status 1. Tests in `compiler/tests/modules.rs`, `compiler/tests/cli_modules.rs` and `wasm/tests/api.rs` have the texts:
 
 | Situation | Message | Hint |
 |---|---|---|
@@ -252,9 +261,14 @@ All of them use the new tag `error[import]`, show the place, and end with exit s
 | Private function | 'carry' is private to `adders.qc` | write `pub fn carry` there, so that other files can call it |
 | Cycle | `a.qc` imports itself: `a.qc` -> `b.qc` -> `a.qc` | move the functions that both need into a third file |
 | Same name twice | two modules are called 'adders' | give one of them another name: `import "lib/adders.qc" as ...;` |
-| Import below a function | imports have to stand at the top of the file | move this line above the first `fn` |
+| Same file twice | 'adders' is imported twice | remove one of the two imports |
+| Long form | `std::states::ghz3` is too long: only the module and the function belong in a call | write `states::ghz3(...)` |
+| Import below a function | imports have to stand at the top of the file | move this line above the first `fn`, `struct` or `type` |
 | `main` in an imported file | `adders.qc` has a `main` function | only the program itself has a `main`. Move it into a file of its own |
-| Absolute path or address | cannot import an absolute path | use a path relative to this file, so that the program works on other computers |
+| Absolute path | cannot import an absolute path | use a path relative to this file, so that the program works on other computers |
+| Outside the folder | `../secret.qc` is outside the folder of the program | move the file into the folder of `main.qc`, or compile a program in a folder above both |
+| `\` in a path | write `/` between folders, not `\` | `import "lib/adders.qc";` works on every system |
+| Upper and lower case | `Lib/adders.qc` is spelled `lib/adders.qc` on disk | write it in the same way: on some systems, upper and lower case are different files |
 | Not a text file | `adders.qc` is not UTF-8 text | save the file as UTF-8 |
 | File import in the playground | the playground has only one file | copy the functions into this program. `import std::...` works |
 
@@ -276,7 +290,7 @@ error[ownership]: qubit 'q' used after measurement
 ### Promises of imported files
 
 * **Your own files** are checked like the program itself, once per build.
-* **`std` is not checked again** on your computer. Its text is part of the compiler program and cannot differ from what CI checked. `qclang test std` runs all of its promises for anyone who wants to see it.
+* **`std` is not checked again** on your computer. Its text is part of the compiler program and cannot differ from what CI checked. In a copy of the repository, `qclang test std` runs all of its promises for anyone who wants to see it.
 
 ### How the library gets to everyone
 
@@ -294,7 +308,9 @@ Two things to watch: `cargo publish` and a Python source distribution do not pic
 
 ### Work in the compiler
 
-* `Span` and `SourceLoc` know a line and a column, but no file. Both need a file number, and `Diagnostic::render` needs all texts instead of one. This is the largest part.
+This is done.
+
+* `Span` and `SourceLoc` knew a line and a column, but no file. Both needed a file number, and showing an error needed all texts instead of one. This was the largest part.
 * A new pass reads the imports, finds the files, detects cycles, and gives every function its full name. The later phases then work as today.
 * `Compiler::build(source, ...)` stays, for programs without files.
 * `qclang check` accepts a file without `main`. `compile` and `run` still need one.
@@ -438,6 +454,8 @@ Nearly every function in `std` gives its qubits back. If `inout` came later, all
 
 **Tier 1** comes first. Everything in it fits into the limits for promises, so every function is proved for all inputs or for its one meaningful input.
 
+`gates::ccz` and `states::ghz3` [exist](../language/standard-library.md) already.
+
 | Module | Contents |
 |---|---|
 | `std::gates` | What `stdgates.inc` lacks: `ccz`, `csx`, `sxdg`, and gates with three controls (`c3x`) |
@@ -492,7 +510,7 @@ fn add2_into(inout a: qreg[2], inout b: qreg[2], inout sum: qreg[3])
 
 In `full_adder`, the two single inputs are for the reader. The last promise covers all 16 inputs and every superposition of them, including phases. `add2_into` still needs a promise like that one: with its three single inputs, one of its gates can be left out and nobody notices, because the first carry is always 0. [Rule 4](#rules-for-every-function) finds this.
 
-This compiles, and all of its promises hold. A test in `compiler/tests/inout.rs` checks the block above. In `std`, `full_adder` and `add2_into` are `pub fn`. The block leaves the word out, because `pub` does not exist yet.
+This compiles, and all of its promises hold. A test in `compiler/tests/inout.rs` checks the block above. In `std`, `full_adder` and `add2_into` will be `pub fn`. The block leaves the word out, because it stands in one file.
 
 To see whether this plan can work, 15 functions of both tiers were written as a test, with returned qubits instead of `inout`: `bell`, `uniform4`, `ghz4`, `w3`, `ccz`, `c3x`, `full_adder`, `increment3`, `add2`, `qft3`, `grover_diffuser3`, `bernstein_vazirani3`, `superdense_coding`, `exp_zz` and a corrected bit-flip code. All 56 promises hold. In the functions for states, arithmetic and algorithms, each of the 80 gates was also left out once, and a promise noticed every time. The bit-flip code did not pass this test: it returned only one of its three qubits, so two of its corrections had no effect on any result. A library version has to return all three.
 
@@ -512,7 +530,7 @@ A pull request that adds a function to `std` is ready when:
 10. **It is one function**, with at most the helpers that only it needs.
 11. **It takes a qubit as `inout`** if the caller keeps it. It returns only what is new: bits, numbers or new qubits.
 
-Points 3, 4 and 7 are tests that run for the whole library, so contributors do not have to write them.
+Points 3 and 4, and parts of 1 and 2, are tests that run for the whole library (`compiler/tests/std_library.rs`), so contributors do not have to write them. For point 7, add a call to `compiler/tests/golden/std_library.qc`.
 
 ### Issues for library functions
 
@@ -538,14 +556,12 @@ It would use the label `enhancement`, and a new label `std`.
 | **`controlled` and `adjoint`** (LT-2) | `std` has three pairs such as `qft3` and `inverse_qft3` that are kept in step by hand |
 | **Register slices** `q[a..b]` | sizes as parameters exist. Without them, a slice saves little. The form is decided: `q[b]` is [not part of it](rfc-standalone-v1-architecture.md#slices) |
 | **Own `gate` definitions in the output** | the importer with the fix for issue 70 is on PyPI, and the output of a real program is too long to read |
-| **A manifest `qclang.toml`** | modules and `std` work without it. This is decided: it is the last part of [the same milestone](rfc-standalone-v1-architecture.md#m2-projects-and-modules-v05). A single file, relative paths and `std` never need one |
+| **A manifest `qclang.toml`** | modules and `std` work without it, which they do now. This is decided: it is the last part of [the same milestone](rfc-standalone-v1-architecture.md#m2-projects-and-modules-v05). A single file, relative paths and `std` never need one |
 | **A registry** | see [Why one repository](#why-one-repository) |
 
 ## Open questions
 
-* Should `import` accept `../`? This page says yes, because `examples/` could then use a shared file. The playground would refuse it like every other file.
-* Should `qclang test std` be part of the command line, or only of the test suite?
+* Should `qclang test std` also work without a copy of the repository?
 * `fn f(mut q: qubit)` is accepted today, but `mut` does nothing there. Should it become an error that suggests `inout`?
-* Is `states::bell` clear enough, or should the call repeat `std`: `std::states::bell`? The short form is less to read, and `as` solves collisions.
 
 Comments are welcome in the [discussions](https://github.com/Asmodeus14/qclang/discussions).

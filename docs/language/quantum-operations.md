@@ -41,6 +41,8 @@ All qubits start in |0⟩ in OpenQASM. A `1` in the ket is prepared with an `x` 
 * Multi-qubit gates need distinct qubits ([affine rule 2](affine-ownership.md#2-gates-borrow-in-place)).
 * There is no `PI` constant yet. Write the number, or compute it from a `let`.
 
+More gates are functions of the [library](standard-library.md#stdgates), such as `gates::ccz(a, b, c);`. It is not in a release yet, only on `master`.
+
 Not available yet: `U(θ, φ, λ)`, gates with more than two controls, user-defined gates. See [NEXT_STEPS](../development/NEXT_STEPS.md).
 
 ### Functions with the name of a gate
@@ -56,6 +58,8 @@ ccx(a, b, c);    // your function
 CCX(a, b, c);    // error: function 'CCX' not found (hint: did you mean 'ccx'?)
 CZ(a, b);        // still the gate
 ```
+
+In a program with [several files](modules.md), this counts only for the file that has the function.
 
 ## Measurement
 

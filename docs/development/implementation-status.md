@@ -23,6 +23,8 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | Affine: loops | Implemented | ownership checker + verifier | `tests/affine.rs` | rejects consuming outer values even in 1-iteration loops |
 | Gates on a dropped qubit | Implemented | ownership checker | `tests/affine.rs` | not in `main`; a call counts as a use; a helper qubit that is still entangled is found only by a promise |
 | Ownership across calls (passing and returning qubits) | Implemented | ownership checker, builder | `tests/affine.rs`, `tests/stage1/` | without `inout`, an element passed as `q[i]` cannot be put back into its register |
+| `import`, `pub fn`, several files | Implemented after 0.4.1, not in a release yet | `modules.rs`, `disk.rs`, `parser.rs` | `tests/modules.rs`, `tests/cli_modules.rs`, `tests/ui`, `examples/modules/` | functions only, no structs or types from other files; files in the folder of the program and below; no packages |
+| The library `std` | Partially implemented after 0.4.1, not in a release yet | `std/`, `modules.rs::STD` | `tests/std_library.rs`, `tests/golden/std_library.qc` | two functions: `gates::ccz` and `states::ghz3` |
 | `inout` parameters: the qubit stays with the caller | Implemented | ownership checker, `inline_call` in the builder | `tests/inout.rs`, `tests/ui` | only `qubit` and `qreg[n]`, no structs or tuples |
 
 ## Lowering and IR
@@ -44,7 +46,7 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | Internal IR with explicit qubit/cbit ids | Implemented | `qir/` | `tests/lowering.rs` | single block, with `If` for measured conditions; other classical/control-flow ops defined but unused |
 | IR text dump (`-f qir`) | Implemented | `qir/mod.rs::to_text` | `tests/lowering.rs`, `tests/cli.rs` | no parser; format not stable |
 | IR verifier | Implemented | `qir/analysis.rs` | `tests/affine.rs`, `tests/ui` | one block, plus the blocks inside `If` |
-| Source locations in IR (line:column per op, qubit source names) | Implemented | `qir/mod.rs` (`QirBlock::locs`, `QirFunction::qubit_names`) | `tests/lowering.rs`, `tests/affine.rs` | parser `Span::start/end` still count tokens; `diagnostic.rs` turns them into text ranges |
+| Source locations in IR (line:column per op, qubit source names) | Implemented | `qir/mod.rs` (`QirBlock::locs`, `QirFunction::qubit_names`) | `tests/lowering.rs`, `tests/affine.rs` | parser `Span::start/end` still count tokens; `diagnostic.rs` turns them into text ranges; each span knows its file |
 | Promises: percentages, exact states, `same as`, `given any`, `exactly` | Implemented | `promise.rs`, `qir/builder/trial.rs` | `tests/expect.rs`, `tests/stage2.rs`, `tests/cli.rs`, `tests/ui` | up to 20 qubits, 10 input qubits for every input at once; larger ones get a warning; not on `main` |
 | QIR-Alliance (LLVM) QIR import/export | Not implemented | — | — | the `qir/` module is unrelated |
 
@@ -89,6 +91,6 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | Python package (`pip install qclang`) | Implemented, on [PyPI](https://pypi.org/project/qclang/) | `pyproject.toml`, `python/` | `python/test_wheel.py` | wheels for Windows and Linux on x86-64; no source package |
 | Release workflow | Implemented | `.github/workflows/release.yaml` | a pull request that changes the packages builds everything without publishing | the Linux archive, but not the wheel, needs GitHub's `ubuntu-22.04`, which goes away in April 2027 ([#9](https://github.com/Asmodeus14/qclang/issues/9)) |
 | WebAssembly build (`check_and_compile`, `simulate`) | Implemented | `wasm/` | `wasm/tests/api.rs`, `wasm/parity.mjs` | needs its own build step |
-| Playground in the browser | Implemented | `playground/`, `.github/workflows/pages.yml` | `playground/tests/` | CI tests it in Chrome only |
+| Playground in the browser | Implemented | `playground/`, `.github/workflows/pages.yml` | `playground/tests/` | CI tests it in Chrome only; one file, so it can import `std` but no other file |
 | Five lessons in the playground | Implemented | `playground/src/lessons/` | `lessons.rs`, `playground/tests/` | |
-| LSP, editor plugins, package manager | Planned | — | — | |
+| LSP, editor plugins, projects and packages (`qclang.toml`) | Planned | — | — | |

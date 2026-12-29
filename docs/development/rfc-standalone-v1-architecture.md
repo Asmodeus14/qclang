@@ -1,6 +1,6 @@
 # RFC: QCLang 1.0 as a standalone language
 
-**Status:** proposal of 29 December 2026. [Three points](#what-this-changes-in-earlier-plans) are decided: `pub`, the slices `q[a..b]`, and `qclang.toml` at the end of M2. Nothing on this page works yet, unless it says so. The version numbers are an order, not dates.
+**Status:** proposal of 29 December 2026. [Three points](#what-this-changes-in-earlier-plans) are decided: `pub`, the slices `q[a..b]`, and `qclang.toml` at the end of M2. The first part of [M2](#m2-projects-and-modules-v05) is on `master`: imports, `pub fn`, and the first functions of `std`. Nothing else on this page works yet, unless it says so. The version numbers are an order, not dates.
 
 QCLang started as a safer way to write circuits for Qiskit, with a playground to show it. This page plans what it should become: a language of its own, whose compiler tells you what it has checked and what it has not. It begins where [modules and the standard library](rfc-stdlib-and-modules.md) end, and it [changes some points](#what-this-changes-in-earlier-plans) of that plan.
 
@@ -256,9 +256,9 @@ A milestone is finished when its list is, not at a date. If something in it turn
 
 **What is in it**
 
-1. **Imports**, as in [step 3 of the other RFC](rfc-stdlib-and-modules.md#step-3-modules): `import std::states;`, `import "adders.qc";`, and calls such as `states::bell(a, b);`.
-2. **`pub fn`** for functions that other files may call. Everything else is private to its file, also for files of the same project. A `_` at the beginning of a name means nothing to the compiler. This is **decided**, and the other RFC has [the rules](rfc-stdlib-and-modules.md#which-name-means-what).
-3. **`std/`** inside the compiler: in the program, in the wheel and in WebAssembly, with [tier 1 of the library](rfc-stdlib-and-modules.md#two-tiers).
+1. **Imports**. This is done, on `master`. They work as in [step 3 of the other RFC](rfc-stdlib-and-modules.md#step-3-modules): `import std::states;`, `import "adders.qc";`, and calls such as `states::ghz3(q);`.
+2. **`pub fn`** for functions that other files may call. This is done, on `master`. Everything else is private to its file, also for files of the same project. A `_` at the beginning of a name means nothing to the compiler. This is **decided**, and the other RFC has [the rules](rfc-stdlib-and-modules.md#which-name-means-what).
+3. **`std/`** inside the compiler: in the program, in the wheel and in WebAssembly, with [tier 1 of the library](rfc-stdlib-and-modules.md#two-tiers). It is there, with [two functions](../language/standard-library.md) so far.
 4. **Output files that do not overwrite each other.** This is done, in version 0.4.0. With several inputs, [the directories below their common one are kept](../cli/commands.md#several-files-in-one-directory): `qclang compile a/x.qc b/x.qc -o out` writes `out/a/x.qasm` and `out/b/x.qasm`. If two inputs would still give the same file, that is an error before anything is written. In 0.3.0, the second output replaced the first one without a message.
 5. **`qclang.toml`**, at the end, after 1 to 3 work without it. This is **decided:** a single file, a program that imports its own files, and `std` never need a manifest.
 6. **Four small decisions** about classical code, below.
@@ -296,7 +296,7 @@ codes = { git = "https://example.org/codes.git", rev = "4f1c2ab…" }
 
 **Done when**
 
-- [ ] Every row of the [error table](rfc-stdlib-and-modules.md#errors) has a test with its complete text
+- [x] Every row of the [error table](rfc-stdlib-and-modules.md#errors) has a test with its complete text
 - [ ] A program with three files, a path dependency and a git dependency builds on Windows and Linux without a network after one `qclang fetch`
 - [ ] Changing one byte of a fetched dependency is an error
 - [ ] `import std::...` works in the program, the wheel and the playground, and all promises of `std` are kept, none "not checked"
@@ -423,7 +423,7 @@ The first three rows are **decided** since 29 December 2026. The [other RFC](rfc
 
 | Before | Here | Why |
 |---|---|---|
-| A name that begins with `_` is private, and there is no `pub` | **Decided:** `pub fn` is public, the rest is [private](rfc-stdlib-and-modules.md#which-name-means-what) | A file shows what others may use, and forgetting the word is noticed at once. Forgetting a `_` is not. No program breaks, because there are no modules yet |
+| A name that begins with `_` is private, and there is no `pub` | **Decided:** `pub fn` is public, the rest is [private](rfc-stdlib-and-modules.md#which-name-means-what) | A file shows what others may use, and forgetting the word is noticed at once. Forgetting a `_` is not. No program broke, because there were no modules before |
 | `qclang.toml` when a program needs code from another repository | **Decided:** at the end of [M2](#m2-projects-and-modules-v05) | `build` and `test` for a whole project are useful before that. Modules and `std` still come first and work without it |
 | Slices `q[0:2]`, without saying where they end | **Decided:** [`q[a..b]`](#slices), without `q[b]` | It is the rule of `range`. In OpenQASM, `0:2` has three elements |
 | [One IR](ROADMAP.md#guiding-decisions) | A second layer above it | The first one stays as it was planned. Functions and promises need a place too |

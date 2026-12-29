@@ -14,7 +14,7 @@ The project moves in stages, and each one has to pass its tests before the next 
 
 The rest of this page is the plan for the compiler. [implementation-status.md](implementation-status.md) describes where it stands. The plan is organised by time horizon. Each task has an ID, objective, technical explanation, dependencies, affected areas, acceptance criteria, complexity (S/M/L/XL) and testing requirements. The first concrete batch is [NEXT_STEPS.md](NEXT_STEPS.md). Two proposals look further ahead:
 
-* [RFC: modules and a standard library](rfc-stdlib-and-modules.md): programs with several files, and `std`.
+* [RFC: modules and a standard library](rfc-stdlib-and-modules.md): programs with several files, which work on `master`, and what comes into `std`.
 * [RFC: QCLang 1.0 as a standalone language](rfc-standalone-v1-architecture.md): the milestones from 0.5 to 1.0, what the compiler checks and how, its internal layers, and where contributors can start.
 
 ## Guiding decisions
@@ -161,9 +161,10 @@ Original plan:
 * Basis translation, qubit allocation and routing under a coupling map, with verification by simulation on small devices. This duplicates mature work in Qiskit's transpiler, so prefer delegating to the provider (MT-4) unless QCLang's ownership information enables something better (e.g. early qubit reuse after measurement).
 
 ### LT-5 Modules and packages (Phase F)
-* `import` with one module for each file, and `std`. Depends on ST-2. **L**.
+* **Done on `master`:** [`import`](../language/modules.md) with one module for each file, `pub fn`, and [`std`](../language/standard-library.md) with its first two functions. Depends on ST-2. **L**.
+* **Open:** the rest of the library, projects and packages.
 * **Decided:** other files can only call functions with `pub`, and the manifest `qclang.toml` comes last. Single files, imports and `std` work without one.
-* The [RFC](rfc-stdlib-and-modules.md#step-3-modules) proposes the syntax, the rules for names and the errors. The [plan for 1.0](rfc-standalone-v1-architecture.md#m2-projects-and-modules-v05) has the order and the manifest.
+* The [RFC](rfc-stdlib-and-modules.md#step-3-modules) has the syntax, the rules for names and the errors. The [plan for 1.0](rfc-standalone-v1-architecture.md#m2-projects-and-modules-v05) has the order and the manifest.
 
 ### LT-6 Language Server Protocol
 * Diagnostics and hover through `tower-lsp`, reusing the front end. Depends on IM-1 and MT-5. **M**.

@@ -27,6 +27,8 @@ npm run preview    # http://localhost:4173
 - **Reset** brings the example or the start of the lesson back and can be undone.
 - Numbers are exact where they have a short form (`1/√2`, `6.25%`). All others start with `≈`.
 
+- A program is one file. [`import std::...`](../docs/language/standard-library.md) works, and importing another file is an error that says so.
+
 ## Lessons
 
 One qubit, entanglement, teleportation, Deutsch-Jozsa and Grover. Each has a short explanation and a program whose promises are already written, but not kept. The student repairs the program until they are. The solutions need only `H`, `X`, `Z` and `CNOT`.
