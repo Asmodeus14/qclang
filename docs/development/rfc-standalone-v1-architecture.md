@@ -259,7 +259,7 @@ A milestone is finished when its list is, not at a date. If something in it turn
 1. **Imports**, as in [step 3 of the other RFC](rfc-stdlib-and-modules.md#step-3-modules): `import std::states;`, `import "adders.qc";`, and calls such as `states::bell(a, b);`.
 2. **`pub fn`** for functions that other files may call. Everything else is private to its file, also for files of the same project. A `_` at the beginning of a name means nothing to the compiler. This is **decided**, and the other RFC has [the rules](rfc-stdlib-and-modules.md#which-name-means-what).
 3. **`std/`** inside the compiler: in the program, in the wheel and in WebAssembly, with [tier 1 of the library](rfc-stdlib-and-modules.md#two-tiers).
-4. **Output files that do not overwrite each other.** Today, `qclang compile a/x.qc b/x.qc -o out` writes `out/x.qasm` twice, keeps the second one and ends with status 0. With several inputs, the folders below their common one are kept: `out/a/x.qasm`. If two inputs would still give the same file, that is an error before anything is written. This is a bug and does not have to wait for the rest.
+4. **Output files that do not overwrite each other.** This is done, and newer than version 0.3.0. With several inputs, [the directories below their common one are kept](../cli/commands.md#several-files-in-one-directory): `qclang compile a/x.qc b/x.qc -o out` writes `out/a/x.qasm` and `out/b/x.qasm`. If two inputs would still give the same file, that is an error before anything is written. In 0.3.0, the second output replaces the first one without a message.
 5. **`qclang.toml`**, at the end, after 1 to 3 work without it. This is **decided:** a single file, a program that imports its own files, and `std` never need a manifest.
 6. **Four small decisions** about classical code, below.
 
@@ -300,7 +300,7 @@ codes = { git = "https://example.org/codes.git", rev = "4f1c2ab…" }
 - [ ] A program with three files, a path dependency and a git dependency builds on Windows and Linux without a network after one `qclang fetch`
 - [ ] Changing one byte of a fetched dependency is an error
 - [ ] `import std::...` works in the program, the wheel and the playground, and all promises of `std` are kept, none "not checked"
-- [ ] Two inputs never write the same file. A test has the same name in two folders, and one that differs only in upper and lower case
+- [x] Two inputs never write the same file. A test has the same name in two folders, and one that differs only in upper and lower case
 - [ ] `PI`, `%`, `&&`, `||` and `U` are in the reference, the playground colours them, and Qiskit agrees with every use in a gate
 - [ ] All programs of 0.4 give the same output as before
 

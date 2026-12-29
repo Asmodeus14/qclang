@@ -42,7 +42,7 @@ Without any of these (`--color=auto`), stdout and stderr are looked at **separat
 
 | Command | Files |
 |---|---|
-| `compile` | `<name>.qasm` / `<name>.json` / `<name>.qir.txt` depending on `-f`, next to the input or in `-o DIR` |
+| `compile` | `<name>.qasm` / `<name>.json` / `<name>.qir.txt` depending on `-f`, next to the input or [in `-o DIR`](commands.md#several-files-in-one-directory) |
 | `run` | `<input>.qasm` next to the input; with `--provider`, also `<input>.counts.json` |
 | `test --report` | `test_report.json` in the current directory |
 
