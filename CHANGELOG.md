@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `qclang compile a/x.qc b/x.qc -o out` wrote both programs to `out/x.qasm`, kept only the second one, and ended with status `0`. With `-f json`, this could hide a promise that was not checked. Now the output is in `out/a/x.qasm` and `out/b/x.qasm`.
+  - **This moves some files.** Programs from different directories always keep the directories below their common one, so `a/x.qc b/y.qc` go to `out/a/` and `out/b/` too. A single program, or several from one directory, are written to the same place as before.
+  - If two programs would still write the same file, for example because one is named twice, `compile` writes nothing and ends with status `1`. This also holds without `-o`. See [`compile`](docs/cli/commands.md#several-files-in-one-directory).
+
 ### Changed
 - **Breaking:** the OpenQASM 3 output has a register for each variable, instead of one `q` and one `c`. In Python, replace `result[0].data.c` with `result[0].join_data()`. The counts are the same as before.
   - **`data.c` can be wrong without an error.** If a program has a variable `c` next to other measured variables, `data.c` still exists, but holds only the bits of that variable.

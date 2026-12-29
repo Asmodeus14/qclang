@@ -21,11 +21,11 @@ Exit status: `0` on success, `1` if any input or operation fails, `2` for wrong 
 qclang compile [OPTIONS] <INPUT>...
 ```
 
-Compiles each `.qc` file. Outputs are written next to the input, or into `-o DIR` (created if missing). Diagnostics and warnings go to stderr.
+Compiles each `.qc` file. Outputs are written next to the input, or into [`-o DIR`](#several-files-in-one-directory) (created if missing). Diagnostics and warnings go to stderr.
 
 | Option | Description |
 |---|---|
-| `-o, --output <DIR>` | Output directory |
+| `-o, --output <DIR>` | Output directory. It is always a directory, also for a single file |
 | `-f, --format <FMT>` | `qasm` (default) → `.qasm`; `json` → `.json` with stats, promises, warnings and QASM; `both` → both files; `qir` → `.qir.txt`, a dump of QCLang's internal IR (**not** QIR-Alliance QIR) |
 | `-s, --show` | Print the generated code to stdout, exactly as it is written to the file |
 | `-O, --optimize` | Enable [optimizations](../compiler/optimization.md) |
@@ -47,6 +47,25 @@ Compiles each `.qc` file. Outputs are written next to the input, or into `-o DIR
 `promises.unchecked` counts the promises that were [too large to check](../language/promises.md#when-a-promise-is-too-large). It is a field of this file. For `check` and `test`, see [`--fail-on-unchecked`](#check).
 
 ![compile --show](../assets/cli-compile.svg)
+
+### Several files in one directory
+
+With `-o`, one file, or several from the same directory, go directly into `DIR`. Files from different directories keep the directories below their common one, whatever their names are:
+
+```bash
+qclang compile a/x.qc b/x.qc -o out      # writes out/a/x.qasm and out/b/x.qasm
+```
+
+If two files would still write the same output, that is an error. The exit status is `1`, and nothing is written for any file:
+
+```text
+error: `a/x.qc` and `./a/x.qc` would write the same `.qasm` file
+  = hint: name each file once
+```
+
+`x.qc` next to `x.txt` is such a case too. Names that differ only in upper and lower case count as the same, because they are one file on Windows and macOS.
+
+**Version 0.3.0**, which `pip install qclang` installs, writes everything directly into `DIR`. There, a second file with the same name replaces the output of the first one without a message. Until the next release, give every file its own name.
 
 ## `check`
 

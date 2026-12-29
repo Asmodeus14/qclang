@@ -14,11 +14,12 @@ use qclang_compiler::promise::PromiseCounts;
 use qclang_compiler::{CompilationResult, CompileStats, Compiler};
 use self_update::cargo_crate_version;
 use self_update::version::bump_is_greater;
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fmt::{Arguments, Display};
 use std::fs;
 use std::io::{self, ErrorKind, IsTerminal, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
@@ -112,7 +113,7 @@ enum Commands {
         #[arg(required = true, value_name = "FILE")]
         input: Vec<PathBuf>,
 
-        /// Write to this directory instead of next to each file
+        /// Write to this directory instead of next to each file, and keep subdirectories
         #[arg(short, long, value_name = "DIR")]
         output: Option<PathBuf>,
 
@@ -348,6 +349,16 @@ fn write_file(path: &Path, contents: impl AsRef<[u8]>) -> bool {
         Ok(()) => true,
         Err(e) => {
             error(format!("cannot write `{}`: {}", path.display(), e));
+            false
+        }
+    }
+}
+
+fn create_dir(dir: &Path) -> bool {
+    match fs::create_dir_all(dir) {
+        Ok(()) => true,
+        Err(e) => {
+            error(format!("cannot create `{}`: {}", dir.display(), e));
             false
         }
     }
@@ -780,22 +791,22 @@ fn compile_files(
     show: bool,
     optimize: bool,
 ) -> bool {
-    if let Some(dir) = output_dir {
-        if let Err(e) = fs::create_dir_all(dir) {
-            error(format!("cannot create `{}`: {}", dir.display(), e));
-            return false;
-        }
+    // Before the first file is written.
+    let Some(bases) = output_bases(inputs, output_dir, format) else {
+        return false;
+    };
+    if !output_dir.is_none_or(create_dir) {
+        return false;
     }
 
     let mut summary = Summary::new(inputs.len());
-    for path in inputs {
+    for (path, base) in inputs.iter().zip(&bases) {
         let done = read_source(path).and_then(|source| {
             let res = build(path, &source, optimize)?;
-            let base = match output_dir {
-                Some(dir) => dir.join(path.file_name().unwrap_or_default()),
-                None => path.clone(),
-            };
-            let outputs = outputs(path, &base, format, &res);
+            if output_dir.is_some() && !base.parent().is_none_or(create_dir) {
+                return None;
+            }
+            let outputs = outputs(path, base, format, &res);
             let written = outputs.iter().all(|(path, text)| write_file(path, text));
             written.then_some((res, outputs))
         });
@@ -819,6 +830,96 @@ fn compile_files(
         }
     }
     summary.finish(ui)
+}
+
+/// Where the output of each program goes, still with the extension of the program: next to
+/// it, or into `output_dir` with the directories below the common one of all programs.
+/// `None`, after an error, if two programs would write the same file.
+fn output_bases(
+    inputs: &[PathBuf],
+    output_dir: Option<&Path>,
+    format: &OutputFormat,
+) -> Option<Vec<PathBuf>> {
+    let files: Vec<PathBuf> = inputs.iter().map(|path| full_path(path)).collect();
+
+    // Two different files never get the same directory and name below, so it is enough to
+    // look at the files themselves.
+    let extension = match format {
+        OutputFormat::Qasm | OutputFormat::Both => "qasm",
+        OutputFormat::Json => "json",
+        OutputFormat::Qir => "qir.txt",
+    };
+    let mut writers = HashMap::new();
+    let mut unique = true;
+    for (i, file) in files.iter().enumerate() {
+        let first = *writers
+            .entry(names(&file.with_extension(extension)))
+            .or_insert(i);
+        if first == i {
+            continue;
+        }
+        unique = false;
+        error(format!(
+            "`{}` and `{}` would write the same `.{extension}` file",
+            inputs[first].display(),
+            inputs[i].display()
+        ));
+        hint(if files[first] == *file {
+            "name each file once"
+        } else if names(&files[first]) == names(file) {
+            "names that differ only in upper and lower case are one file on Windows and macOS"
+        } else {
+            "rename one of them, or compile them one at a time into different directories"
+        });
+    }
+    if !unique {
+        return None;
+    }
+
+    let Some(dir) = output_dir else {
+        return Some(inputs.to_vec());
+    };
+    let parent = |file: &Path| names(file.parent().unwrap_or(file));
+    let mut common = parent(files.first()?);
+    for file in &files {
+        let same = common
+            .iter()
+            .zip(&parent(file))
+            .take_while(|(a, b)| a == b)
+            .count();
+        common.truncate(same);
+    }
+    if common.is_empty() {
+        error("files on different drives have no common directory, which `-o` needs");
+        hint("compile the files of each drive on their own");
+        return None;
+    }
+    let below = |file: &PathBuf| file.components().skip(common.len()).collect::<PathBuf>();
+    Some(files.iter().map(|file| dir.join(below(file))).collect())
+}
+
+/// The path from the root, without `.` and `..`. It does not have to exist.
+fn full_path(path: &Path) -> PathBuf {
+    let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut full = PathBuf::new();
+    for part in absolute.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                full.pop();
+            }
+            part => full.push(part),
+        }
+    }
+    full
+}
+
+/// The parts of a path, for comparing. Upper and lower case count as the same everywhere, so
+/// that a command does not lose a file on another system.
+fn names(path: &Path) -> Vec<String> {
+    path.components()
+        .map(|part| part.as_os_str().to_string_lossy().to_lowercase())
+        .collect()
 }
 
 /// The files to write for one program.

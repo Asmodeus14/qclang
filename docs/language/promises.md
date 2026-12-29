@@ -279,10 +279,10 @@ qclang check --fail-on-unchecked *.qc
 The flag is newer than version 0.3.0, which `pip install qclang` installs. With that version, use this command. It also fails if a program does not compile or a promise is broken:
 
 ```bash
-qclang compile *.qc -f json -o qc-json && python3 -c "import json,sys; sys.exit(any(json.load(open(f, encoding='utf-8'))['promises']['unchecked'] for f in sys.argv[1:]))" qc-json/*.json
+qclang compile *.qc -f json -o qc-json && python3 -c "import json,pathlib,sys; sys.exit(any(json.loads(f.read_text('utf-8'))['promises']['unchecked'] for f in pathlib.Path('qc-json').rglob('*.json')))"
 ```
 
-Every file needs its own name, because all results go into one directory. Run the command as a step of its own, so that a later command cannot hide its exit status.
+In version 0.3.0, every file needs its own name, because all results go into one directory, and a second one with the same name replaces the first. The next release [keeps the directories](../cli/commands.md#several-files-in-one-directory). Run the command as a step of its own, so that a later command cannot hide its exit status.
 
 ## Rules
 

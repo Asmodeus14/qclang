@@ -966,3 +966,221 @@ fn backends_local_lists_statevector_without_python_or_network() {
     let out = stdout(&o);
     assert!(out.contains("qclang-statevector"), "{}", out);
 }
+
+// ------------------------------------------------- where `compile` writes
+
+fn qclang_in(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_qclang"))
+        .current_dir(dir)
+        .args(["--color", "never"])
+        .args(args)
+        .output()
+        .expect("failed to run qclang")
+}
+
+/// `X` or `H` on one qubit, so that the outputs can be told apart.
+fn one_gate(gate: &str) -> String {
+    format!("fn main() -> int {{ qubit q = |0>; {gate}(q); cbit c = measure(q); return 0; }}")
+}
+
+/// A directory with `a/x.qc`, which uses `X`, and `b/x.qc`, which uses `H`.
+fn two_with_the_same_name(name: &str) -> PathBuf {
+    let dir = scratch(name);
+    for (sub, gate) in [("a", "X"), ("b", "H")] {
+        fs::create_dir(dir.join(sub)).unwrap();
+        write(&dir.join(sub), "x.qc", &one_gate(gate));
+    }
+    dir
+}
+
+/// All files below `dir`, with `/` between the parts.
+fn files_below(dir: &Path) -> Vec<String> {
+    let mut files = Vec::new();
+    let mut open = vec![dir.to_path_buf()];
+    while let Some(next) = open.pop() {
+        for entry in fs::read_dir(next).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                open.push(path);
+            } else {
+                let name = path.strip_prefix(dir).unwrap().to_str().unwrap();
+                files.push(name.replace('\\', "/"));
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+#[test]
+fn programs_with_the_same_name_do_not_overwrite_each_other() {
+    // Regression: both went to `out/x.qasm`, and the exit status was 0.
+    let dir = two_with_the_same_name("cli_same_name");
+    let o = qclang_in(&dir, &["compile", "a/x.qc", "b/x.qc", "-o", "out"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let out = dir.join("out");
+    assert_eq!(files_below(&out), ["a/x.qasm", "b/x.qasm"]);
+    let text = |file: &str| fs::read_to_string(out.join(file)).unwrap();
+    assert!(text("a/x.qasm").contains("x q[0];"));
+    assert!(text("b/x.qasm").contains("h q[0];"));
+    let shown = stderr(&o).replace('\\', "/");
+    assert!(
+        shown.contains("Compiled b/x.qc -> out/b/x.qasm\n"),
+        "{shown}"
+    );
+
+    for (format, files) in [
+        (
+            "both",
+            &["a/x.json", "a/x.qasm", "b/x.json", "b/x.qasm"][..],
+        ),
+        ("qir", &["a/x.qir.txt", "b/x.qir.txt"]),
+    ] {
+        let args = ["compile", "a/x.qc", "b/x.qc", "-f", format, "-o", format];
+        assert!(qclang_in(&dir, &args).status.success());
+        assert_eq!(files_below(&dir.join(format)), files);
+    }
+}
+
+#[test]
+fn a_promise_that_was_not_checked_is_not_lost_behind_the_same_name() {
+    // Regression: the second report replaced the first one, which has the unchecked promise.
+    let dir = scratch("cli_same_name_json");
+    for (sub, qubits) in [("a", 11), ("b", 2)] {
+        fs::create_dir(dir.join(sub)).unwrap();
+        write(&dir.join(sub), "x.qc", &flip(qubits, "X"));
+    }
+    let args = ["compile", "a/x.qc", "b/x.qc", "-f", "json", "-o", "out"];
+    let o = qclang_in(&dir, &args);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(files_below(&dir.join("out")), ["a/x.json", "b/x.json"]);
+    for (sub, kept, unchecked) in [("a", 0, 1), ("b", 1, 0)] {
+        let report = fs::read_to_string(dir.join("out").join(sub).join("x.json")).unwrap();
+        let report: serde_json::Value = serde_json::from_str(&report).unwrap();
+        assert_eq!(report["file"], format!("{sub}/x.qc"));
+        let promises = serde_json::json!({"kept": kept, "unchecked": unchecked});
+        assert_eq!(report["promises"], promises);
+    }
+}
+
+#[test]
+fn two_programs_for_the_same_output_are_an_error() {
+    const TWICE: &str = "name each file once";
+    const CASE: &str =
+        "names that differ only in upper and lower case are one file on Windows and macOS";
+    const RENAME: &str =
+        "rename one of them, or compile them one at a time into different directories";
+    let dir = two_with_the_same_name("cli_same_output");
+    write(&dir, "x.qc", &one_gate("X"));
+    write(&dir, "x.txt", &one_gate("H"));
+    let full = dir.join("x.qc");
+    let full = full.to_str().unwrap();
+    for (first, second, why) in [
+        ("x.qc", "x.qc", TWICE),
+        ("x.qc", "./x.qc", TWICE),
+        ("a/x.qc", "a/../a/x.qc", TWICE),
+        ("x.qc", full, TWICE),
+        ("x.qc", "X.QC", CASE),
+        ("a/x.qc", "A/x.qc", CASE),
+        ("x.qc", "x.txt", RENAME),
+    ] {
+        for (format, extension) in [("qasm", "qasm"), ("json", "json"), ("qir", "qir.txt")] {
+            let place = [&["-o", "out"][..], &[]];
+            for place in place {
+                let mut args = vec!["compile", "b/x.qc", first, second, "-f", format];
+                args.extend(place);
+                let o = qclang_in(&dir, &args);
+                assert_eq!(o.status.code(), Some(1), "{args:?}");
+                assert_eq!(
+                    stderr(&o),
+                    format!(
+                        "error: `{first}` and `{second}` would write the same `.{extension}` file\n  \
+                         = hint: {why}\n"
+                    )
+                );
+            }
+        }
+    }
+    // Nothing was written, not even for the program that is fine.
+    assert_eq!(files_below(&dir), ["a/x.qc", "b/x.qc", "x.qc", "x.txt"]);
+    assert!(!dir.join("out").exists());
+}
+
+#[test]
+fn only_directories_below_the_common_one_are_kept() {
+    let dir = two_with_the_same_name("cli_directories");
+    fs::create_dir_all(dir.join("b/c")).unwrap();
+    write(&dir.join("b/c"), "y.O.qc", BELL);
+    write(&dir.join("b"), "z.qc", BELL);
+    let full = dir.join("a").join("x.qc");
+    let full = full.to_str().unwrap();
+    let cases: [(&str, &[&str], &[&str]); 8] = [
+        // As before: one file, or files from one directory.
+        ("b", &["x.qc"], &["x.qasm"]),
+        ("", &["b/x.qc"], &["x.qasm"]),
+        ("", &["b/c/y.O.qc"], &["y.O.qasm"]),
+        ("", &[full], &["x.qasm"]),
+        ("", &["b/x.qc", "b/z.qc"], &["x.qasm", "z.qasm"]),
+        // The place does not depend on whether the names are different.
+        ("", &["a/x.qc", "b/z.qc"], &["a/x.qasm", "b/z.qasm"]),
+        ("b", &["x.qc", "c/y.O.qc"], &["c/y.O.qasm", "x.qasm"]),
+        // Nothing leaves the directory, however the files are named.
+        (
+            "b/c",
+            &["../x.qc", full, "y.O.qc"],
+            &["a/x.qasm", "b/c/y.O.qasm", "b/x.qasm"],
+        ),
+    ];
+    let before = files_below(&dir);
+    for (place, inputs, outputs) in cases {
+        let out = dir.join("out");
+        let mut args = vec!["compile", "-o", out.to_str().unwrap()];
+        args.extend(inputs);
+        let o = qclang_in(&dir.join(place), &args);
+        assert!(o.status.success(), "{inputs:?}: {}", stderr(&o));
+        assert_eq!(files_below(&out), outputs, "{inputs:?}");
+        fs::remove_dir_all(&out).unwrap();
+        assert_eq!(files_below(&dir), before, "{inputs:?}");
+    }
+
+    // Without `-o`, each output is next to its program.
+    let o = qclang_in(&dir, &["compile", "a/x.qc", "b/x.qc"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(dir.join("a/x.qasm").exists() && dir.join("b/x.qasm").exists());
+}
+
+#[test]
+fn a_directory_that_cannot_be_created_fails_only_its_own_program() {
+    let dir = two_with_the_same_name("cli_no_directory");
+    let bad = dir.join("c");
+    fs::create_dir(&bad).unwrap();
+    write(&bad, "x.qc", BAD);
+    let out = dir.join("out");
+    fs::create_dir(&out).unwrap();
+    write(&out, "a", "a file, not a directory");
+    let args = ["compile", "a/x.qc", "b/x.qc", "c/x.qc", "-o", "out"];
+    let o = qclang_in(&dir, &args);
+    assert_eq!(o.status.code(), Some(1));
+    let text = stderr(&o).replace('\\', "/");
+    assert!(text.contains("error: cannot create `out/a`: "), "{text}");
+    assert!(!text.contains("cannot write"), "{text}");
+    assert!(text.ends_with("error: 2 of 3 files failed\n"), "{text}");
+    // There is no empty directory for a program that does not compile.
+    assert_eq!(files_below(&out), ["a", "b/x.qasm"]);
+    assert!(!out.join("c").exists());
+}
+
+#[cfg(windows)]
+#[test]
+fn files_on_different_drives_are_an_error_with_an_output_directory() {
+    let dir = scratch("cli_drives");
+    let args = ["compile", r"Q:\a\x.qc", r"R:\b\y.qc", "-o", "out"];
+    let o = qclang_in(&dir, &args);
+    assert_eq!(o.status.code(), Some(1));
+    assert_eq!(
+        stderr(&o),
+        "error: files on different drives have no common directory, which `-o` needs\n  \
+         = hint: compile the files of each drive on their own\n"
+    );
+    assert!(!dir.join("out").exists());
+}
