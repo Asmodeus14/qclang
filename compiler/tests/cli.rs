@@ -1,4 +1,5 @@
 //! CLI integration tests: run the real `qclang` binary.
+use qclang_compiler::modules::{NoFiles, Start};
 use qclang_compiler::Compiler;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -709,16 +710,19 @@ fn every_error_shows_the_place_the_line_a_caret_and_a_hint() {
     for path in programs {
         let source = fs::read_to_string(&path).unwrap();
         let file = path.to_str().unwrap();
-        let o = qclang(&["check", file]);
+        // `check` also takes a file without `main`. Nothing is written if there is an error.
+        let o = qclang(&["compile", file]);
         assert_eq!(o.status.code(), Some(1), "{}", file);
         assert_eq!(stdout(&o), "", "{}", file);
         let text = stderr(&o);
         let (errors, end) = text.split_at(text.rfind("\nerror: could not").unwrap());
         assert!(end.contains(file), "{}", end);
-        let plain = Compiler::build(&source, false).unwrap_err();
+        let files = NoFiles("This program");
+        let build = Compiler::build_files(Start::text(file, &source), &files, false, true);
+        let plain = build.result.unwrap_err();
         let plain: Vec<_> = plain
             .iter()
-            .map(|e| e.render_plain(&source, file))
+            .map(|e| build.sources.render_plain(e))
             .collect();
         assert_eq!(plain.join("\n"), errors, "without colours it is the same");
         let errors: Vec<&str> = errors.split("\nerror[").collect();

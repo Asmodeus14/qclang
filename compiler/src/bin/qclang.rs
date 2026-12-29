@@ -9,13 +9,15 @@ use anstream::ColorChoice;
 use clap::builder::styling::{AnsiColor, Styles};
 use clap::error::ErrorKind as UsageError;
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
-use qclang_compiler::diagnostic::{plural, Diagnostic, Phase, BOLD, ERROR, GOOD, WARNING};
+use qclang_compiler::ast::Span;
+use qclang_compiler::diagnostic::{plural, Diagnostic, Phase, Sources, BOLD, ERROR, GOOD, WARNING};
+use qclang_compiler::disk::Folder;
 use qclang_compiler::execution::{self, ExecutionResult, Provider, RunRequest};
-use qclang_compiler::promise::PromiseCounts;
+use qclang_compiler::promise::{PromiseCounts, PromiseStatus};
 use qclang_compiler::update::{self, Failure, GitHub};
-use qclang_compiler::{CompilationResult, CompileStats, Compiler};
+use qclang_compiler::{Build, CompilationResult, CompileStats, Compiler};
 use self_update::version::bump_is_greater;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::fmt::{Arguments, Display};
 use std::fs;
@@ -315,9 +317,48 @@ impl Ui {
 }
 
 /// Show errors or warnings with the lines that they are about.
-fn show_all(diagnostics: &[Diagnostic], source: &str, file: &Path) {
+fn show_all(diagnostics: &[Diagnostic], sources: &Sources) {
     for diagnostic in diagnostics {
-        note!("{}", diagnostic.render(source, &file.display().to_string()));
+        note!("{}", sources.render(diagnostic));
+    }
+}
+
+/// Several programs can import the same file. This tells which promises have been counted and
+/// which warnings have been shown.
+#[derive(Default)]
+struct Seen(HashSet<(PathBuf, usize, usize, String)>);
+
+impl Seen {
+    /// Whether nothing with this text was at this place before.
+    fn is_new(&mut self, sources: &Sources, span: &Span, text: &str) -> bool {
+        let file = full_path(Path::new(&sources.file(span.file).name));
+        self.0
+            .insert((file, span.line, span.column, text.to_string()))
+    }
+
+    /// The promises that are new.
+    fn count(&mut self, build: &Build) -> PromiseCounts {
+        let mut counts = PromiseCounts::default();
+        for report in &build.reports {
+            if self.is_new(&build.sources, &report.span, "") {
+                match report.status {
+                    PromiseStatus::Kept => counts.kept += 1,
+                    PromiseStatus::Unchecked => counts.unchecked += 1,
+                    _ => {}
+                }
+            }
+        }
+        counts
+    }
+
+    /// The warnings that are new.
+    fn warnings(&mut self, build: &Build) -> Vec<Diagnostic> {
+        let warnings = build.warnings.iter();
+        let new = warnings.filter(|warning| match &warning.span {
+            Some(span) => self.is_new(&build.sources, span, &warning.message),
+            None => true,
+        });
+        new.cloned().collect()
     }
 }
 
@@ -364,15 +405,29 @@ fn create_dir(dir: &Path) -> bool {
     }
 }
 
-/// Compile a file and show its warnings or errors.
-fn build(path: &Path, source: &str, optimize: bool) -> Option<CompilationResult> {
-    match Compiler::build(source, optimize) {
-        Ok(res) => {
-            show_all(&res.warnings, source, path);
-            Some(res)
+/// Compile a file with everything that it imports.
+fn compile(path: &Path, source: &str, optimize: bool, need_main: bool) -> Build {
+    let folder = Folder::of(path);
+    let name = path.display().to_string();
+    Compiler::build_files(folder.start(&name, source), &folder, optimize, need_main)
+}
+
+/// Like [`compile`], and show the warnings or errors. `None` if there are errors.
+fn build(
+    path: &Path,
+    source: &str,
+    optimize: bool,
+    need_main: bool,
+    seen: &mut Seen,
+) -> Option<Build> {
+    let build = compile(path, source, optimize, need_main);
+    match &build.result {
+        Ok(_) => {
+            show_all(&seen.warnings(&build), &build.sources);
+            Some(build)
         }
         Err(errors) => {
-            show_all(&errors, source, path);
+            show_all(errors, &build.sources);
             error(format!(
                 "could not compile `{}` due to {}",
                 path.display(),
@@ -743,6 +798,7 @@ struct Summary {
     failed: usize,
     promises: PromiseCounts,
     fail_on_unchecked: bool,
+    seen: Seen,
 }
 
 impl Summary {
@@ -753,10 +809,12 @@ impl Summary {
             failed: 0,
             promises: PromiseCounts::default(),
             fail_on_unchecked: false,
+            seen: Seen::default(),
         }
     }
 
-    fn add(&mut self, promises: PromiseCounts) {
+    fn add(&mut self, build: &Build) {
+        let promises = self.seen.count(build);
         self.promises.kept += promises.kept;
         self.promises.unchecked += promises.unchecked;
     }
@@ -826,10 +884,14 @@ fn check_files(ui: Ui, inputs: &[PathBuf], show_ast: bool, fail_on_unchecked: bo
             summary.fail();
             continue;
         };
-        match build(path, &source, false) {
-            Some(res) => {
-                ui.status("Checked", path.display());
-                summary.add(res.promises);
+        match build(path, &source, false, false, &mut summary.seen) {
+            Some(build) => {
+                let note = match build.result {
+                    Ok(None) => " (no `main`)",
+                    _ => "",
+                };
+                ui.status("Checked", format!("{}{note}", path.display()));
+                summary.add(&build);
             }
             None => summary.fail(),
         }
@@ -862,19 +924,20 @@ fn compile_files(
     let mut summary = Summary::new(inputs.len());
     for (path, base) in inputs.iter().zip(&bases) {
         let done = read_source(path).and_then(|source| {
-            let res = build(path, &source, optimize)?;
+            let mut build = build(path, &source, optimize, true, &mut summary.seen)?;
+            let res = std::mem::replace(&mut build.result, Ok(None)).ok()??;
             if output_dir.is_some() && !base.parent().is_none_or(create_dir) {
                 return None;
             }
-            let outputs = outputs(path, base, format, &res);
+            let outputs = outputs(path, base, format, &build.sources, &res);
             let written = outputs.iter().all(|(path, text)| write_file(path, text));
-            written.then_some((res, outputs))
+            written.then_some((build, res, outputs))
         });
-        let Some((res, outputs)) = done else {
+        let Some((build, res, outputs)) = done else {
             summary.fail();
             continue;
         };
-        summary.add(res.promises);
+        summary.add(&build);
 
         let names = outputs.iter().map(|(path, _)| path.display().to_string());
         let names = names.collect::<Vec<_>>().join(", ");
@@ -987,6 +1050,7 @@ fn outputs(
     input: &Path,
     base: &Path,
     format: &OutputFormat,
+    sources: &Sources,
     res: &CompilationResult,
 ) -> Vec<(PathBuf, String)> {
     let mut outputs = Vec::new();
@@ -994,7 +1058,8 @@ fn outputs(
         outputs.push((base.with_extension("qasm"), res.qasm.clone()));
     }
     if matches!(format, OutputFormat::Json | OutputFormat::Both) {
-        let json = serde_json::to_string_pretty(&json_report(input, res)).unwrap_or_default();
+        let json = json_report(input, sources, res);
+        let json = serde_json::to_string_pretty(&json).unwrap_or_default();
         outputs.push((base.with_extension("json"), json + "\n"));
     }
     if *format == OutputFormat::Qir {
@@ -1003,8 +1068,8 @@ fn outputs(
     outputs
 }
 
-fn json_report(file: &Path, res: &CompilationResult) -> serde_json::Value {
-    let warnings: Vec<String> = res.warnings.iter().map(Diagnostic::to_string).collect();
+fn json_report(file: &Path, sources: &Sources, res: &CompilationResult) -> serde_json::Value {
+    let warnings: Vec<String> = res.warnings.iter().map(|w| sources.text(w)).collect();
     serde_json::json!({
         "file": file.display().to_string(),
         "compiler_version": qclang_compiler::VERSION,
@@ -1053,7 +1118,8 @@ fn run_file(
     let Some(source) = read_source(path) else {
         return false;
     };
-    let Some(res) = build(path, &source, optimize) else {
+    let built = build(path, &source, optimize, true, &mut Seen::default());
+    let Some(res) = built.and_then(|build| build.result.ok().flatten()) else {
         return false;
     };
     let output = path.with_extension("qasm");
@@ -1303,16 +1369,19 @@ fn start_repl() -> bool {
         match input.trim() {
             "" => {}
             "quit" | "exit" => break,
-            program => match Compiler::build(program, false) {
-                Ok(res) => {
-                    show_all(&res.warnings, program, Path::new("repl"));
-                    show_code(&res.qasm);
+            program => {
+                let sources = Sources::single("repl", program);
+                match Compiler::build(program, false) {
+                    Ok(res) => {
+                        show_all(&res.warnings, &sources);
+                        show_code(&res.qasm);
+                    }
+                    Err(errors) => {
+                        show_all(&errors, &sources);
+                        ok = false;
+                    }
                 }
-                Err(errors) => {
-                    show_all(&errors, program, Path::new("repl"));
-                    ok = false;
-                }
-            },
+            }
         }
     }
     ok || typed
@@ -1323,7 +1392,8 @@ fn start_repl() -> bool {
 /// Compile every `.qc` file in `dir` (with `-O` only for `*.O.qc` files) and compare the
 /// output with the sibling `.qasm` file, if one exists. A `.qc` file whose
 /// first line is `// expect-error: <text>` must instead fail with an error
-/// containing `<text>`.
+/// containing `<text>`. A file without `main` has functions for other files,
+/// and is only checked.
 fn run_tests(
     ui: Ui,
     dir: &Path,
@@ -1369,8 +1439,9 @@ fn run_tests(
     let mut results = Vec::new();
     let mut tests = Vec::new();
     let mut promises = PromiseCounts::default();
+    let mut seen = Seen::default();
     for path in &files {
-        let test = run_one_test(path);
+        let test = run_one_test(path, &mut seen);
         if !test.passed || !ui.quiet {
             let (style, word) = if test.passed {
                 (GOOD, "pass")
@@ -1384,23 +1455,23 @@ fn run_tests(
             "file": name(path),
             "passed": test.passed,
             "detail": test.detail,
-            "errors": test.errors.iter().map(Diagnostic::to_string).collect::<Vec<_>>(),
+            "errors": test.errors.iter().map(|e| test.sources.text(e)).collect::<Vec<_>>(),
         }));
         promises.kept += test.promises.kept;
         promises.unchecked += test.promises.unchecked;
-        tests.push((path, test));
+        tests.push(test);
     }
 
-    let passed = tests.iter().filter(|(_, test)| test.passed).count();
+    let passed = tests.iter().filter(|test| test.passed).count();
     let failed = tests.len() - passed;
     let table = failed > 0 || !ui.quiet;
     let silent = |test: &TestResult| test.warnings.is_empty() && test.errors.is_empty();
-    if table && !tests.iter().all(|(_, test)| silent(test)) {
+    if table && !tests.iter().all(silent) {
         note!("");
     }
-    for (path, test) in &tests {
-        show_all(&test.warnings, &test.source, path);
-        show_all(&test.errors, &test.source, path);
+    for test in &tests {
+        show_all(&test.warnings, &test.sources);
+        show_all(&test.errors, &test.sources);
     }
     let accepted = accept_unchecked(promises, fail_on_unchecked);
     if table || !accepted {
@@ -1435,44 +1506,49 @@ fn run_tests(
 struct TestResult {
     passed: bool,
     detail: String,
-    source: String,
+    sources: Sources,
     /// What to show if the test failed.
     errors: Vec<Diagnostic>,
+    /// Without those in files that an earlier test has imported.
     promises: PromiseCounts,
     /// One for each promise that was not checked. `check` shows all warnings.
     warnings: Vec<Diagnostic>,
 }
 
-fn run_one_test(path: &Path) -> TestResult {
-    let result = |passed, detail: &str, source: &str, errors| TestResult {
-        passed,
-        detail: detail.to_string(),
-        source: source.to_string(),
-        errors,
-        promises: PromiseCounts::default(),
-        warnings: Vec::new(),
-    };
+fn run_one_test(path: &Path, seen: &mut Seen) -> TestResult {
     let source = match fs::read_to_string(path) {
         Ok(s) => s,
-        Err(e) => return result(false, &format!("cannot read it: {e}"), "", Vec::new()),
+        Err(e) => {
+            return TestResult {
+                passed: false,
+                detail: format!("cannot read it: {e}"),
+                sources: Sources::single(&path.display().to_string(), ""),
+                errors: Vec::new(),
+                promises: PromiseCounts::default(),
+                warnings: Vec::new(),
+            }
+        }
     };
     let first = source.lines().next().unwrap_or("").trim();
     let expected = first.strip_prefix("// expect-error:").map(str::trim);
     // Same convention as compiler/tests/golden.rs: `name.O.qc` compiles with -O.
     let optimize = path.to_string_lossy().ends_with(".O.qc");
 
-    let built = Compiler::build(&source, optimize);
-    let (promises, mut warnings) = match &built {
-        Ok(res) => (res.promises, res.warnings.clone()),
+    let built = compile(path, &source, optimize, expected.is_some());
+    let (promises, mut warnings) = match &built.result {
+        Ok(_) => (seen.count(&built), seen.warnings(&built)),
         Err(_) => Default::default(),
     };
     warnings.retain(|warning| warning.phase == Phase::Promise);
 
-    let (passed, detail, errors) = match (built, expected) {
+    let sources = built.sources;
+    let golden = path.with_extension("qasm");
+    let file = golden.file_name().unwrap_or_default().to_string_lossy();
+    let (passed, detail, errors) = match (built.result, expected) {
         (Err(errors), Some(expected)) => {
             // Errors are shown without a capital letter, so do not insist on one.
             let wanted = expected.to_lowercase();
-            let found = |e: &Diagnostic| e.to_string().to_lowercase().contains(&wanted);
+            let found = |e: &Diagnostic| sources.text(e).to_lowercase().contains(&wanted);
             if errors.iter().any(found) {
                 (true, "rejected as expected".to_string(), Vec::new())
             } else {
@@ -1488,22 +1564,27 @@ fn run_one_test(path: &Path) -> TestResult {
             let count = plural(errors.len(), "error");
             (false, format!("does not compile ({count})"), errors)
         }
-        (Ok(res), None) => {
-            let golden = path.with_extension("qasm");
-            let file = golden.file_name().unwrap_or_default().to_string_lossy();
-            match fs::read_to_string(&golden) {
-                Ok(expected) if normalize(&expected) == normalize(&res.qasm) => {
-                    (true, format!("matches {file}"), Vec::new())
-                }
-                Ok(_) => (false, format!("differs from {file}"), Vec::new()),
-                Err(_) => (true, format!("compiles (there is no {file})"), Vec::new()),
+        (Ok(None), None) if golden.exists() => (
+            false,
+            format!("has no `main` to compare with {file}"),
+            Vec::new(),
+        ),
+        (Ok(None), None) => (true, "checked (no `main`)".to_string(), Vec::new()),
+        (Ok(Some(res)), None) => match fs::read_to_string(&golden) {
+            Ok(expected) if normalize(&expected) == normalize(&res.qasm) => {
+                (true, format!("matches {file}"), Vec::new())
             }
-        }
+            Ok(_) => (false, format!("differs from {file}"), Vec::new()),
+            Err(_) => (true, format!("compiles (there is no {file})"), Vec::new()),
+        },
     };
     TestResult {
+        passed,
+        detail,
+        sources,
+        errors,
         promises,
         warnings,
-        ..result(passed, &detail, &source, errors)
     }
 }
 
@@ -1517,7 +1598,8 @@ fn run_benchmark(ui: Ui, iterations: usize) -> bool {
     let source =
         "fn main() -> int { qreg q[3] = |000>; H(q[0]); CNOT(q[0], q[1]); CNOT(q[1], q[2]); \
                   for i in range(0, 3) { let r: cbit = measure(q[i]); } return 0; }";
-    if build(Path::new("benchmark"), source, true).is_none() {
+    if let Err(errors) = Compiler::build(source, true) {
+        show_all(&errors, &Sources::single("benchmark", source));
         return false;
     }
     ui.status(
