@@ -31,6 +31,8 @@ Real devices only accept circuits written in their native gate set (e.g. `ecr`, 
    ~/.qclang-venv/bin/pip install qiskit qiskit-qasm3-import qiskit-ibm-runtime qiskit-aer   # qiskit-aer is only needed for ibm-fake
    ```
 
+   If you use QCLang from PyPI, `pip install "qclang[qiskit]"` installs the same packages next to it. While that virtual environment is active, QCLang finds them by itself, and you can skip the rest of this step.
+
    Then point QCLang at that interpreter:
 
    ```bash

@@ -30,7 +30,7 @@ All qubits start in |0⟩ in OpenQASM. A `1` in the ket is prepared with an `x` 
 | `CCX(c1, c2, t)` | 3 | `ccx` | Toffoli: `X` on `t` if both controls are 1 |
 | `CSWAP(c, a, b)` | 3 | `cswap` | Fredkin: exchanges `a` and `b` if `c` is 1 |
 
-`Sdg Tdg SX P CY CZ CH CP CRX CRY CRZ CCX CSWAP` are newer than version 0.3.0, which `pip install qclang` installs. Until the next release, use the [playground](https://asmodeus14.github.io/qclang/playground/) or a [build from source](../getting-started/installation.md).
+`Sdg Tdg SX P CY CZ CH CP CRX CRY CRZ CCX CSWAP` need version 0.4.0 or newer.
 
 * Gate names are case-insensitive.
 * The angle comes first, then the controls, then the qubits that the gate acts on.

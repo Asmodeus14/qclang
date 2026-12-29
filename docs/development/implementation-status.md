@@ -1,6 +1,6 @@
 # Implementation status
 
-Last checked on 2026-12-26 against `master` (version 0.3.0). A feature is marked **Implemented** only if it is lowered correctly end-to-end *and* covered by tests.
+Last checked on 2026-12-29 against `master` (version 0.4.0). A feature is marked **Implemented** only if it is lowered correctly end-to-end *and* covered by tests.
 
 Legend: **Implemented** · **Partially implemented** · **Experimental** · **Planned** · **Not implemented**
 
@@ -23,7 +23,7 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | Affine: loops | Implemented | ownership checker + verifier | `tests/affine.rs` | rejects consuming outer values even in 1-iteration loops |
 | Gates on a dropped qubit | Implemented | ownership checker | `tests/affine.rs` | not in `main`; a call counts as a use; a helper qubit that is still entangled is found only by a promise |
 | Ownership across calls (passing and returning qubits) | Implemented | ownership checker, builder | `tests/affine.rs`, `tests/stage1/` | without `inout`, an element passed as `q[i]` cannot be put back into its register |
-| `inout` parameters: the qubit stays with the caller | Implemented, newer than 0.3.0 | ownership checker, `inline_call` in the builder | `tests/inout.rs`, `tests/ui` | only `qubit` and `qreg[n]`, no structs or tuples |
+| `inout` parameters: the qubit stays with the caller | Implemented | ownership checker, `inline_call` in the builder | `tests/inout.rs`, `tests/ui` | only `qubit` and `qreg[n]`, no structs or tuples |
 
 ## Lowering and IR
 
@@ -62,9 +62,9 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | Feature | Status | Location | Tests | Known limitations |
 |---|---|---|---|---|
 | OpenQASM 3 emission | Implemented | `codegen/qasm.rs` | `tests/golden.rs`, Qiskit script | |
-| A register for each variable (ST-1) | Implemented, newer than 0.3.0 | `codegen/registers.rs`, `qir/builder.rs` | `tests/registers.rs`, `tests/golden.rs` | a declaration in a loop makes a register in each round |
+| A register for each variable (ST-1) | Implemented | `codegen/registers.rs`, `qir/builder.rs` | `tests/registers.rs`, `tests/golden.rs` | a declaration in a loop makes a register in each round |
 | Gates `h x y z s t rx ry rz cx swap` | Implemented | all layers | `tests/gates.rs`, `tests/golden.rs`, `tests/execution.rs` | |
-| Gates `sdg tdg sx p cy cz ch cp crx cry crz ccx cswap` | Implemented, newer than 0.3.0 | all layers | the same | a function of the same name replaces them |
+| Gates `sdg tdg sx p cy cz ch cp crx cry crz ccx cswap` | Implemented | all layers | the same | a function of the same name replaces them |
 | `U(θ, φ, λ)`, `PI` | Planned (ST-4) | — | — | `u3` is supported by the emitter but not producible from source |
 | Statistics and depth | Implemented | codegen | `tests/lowering.rs`, `tests/cli.rs` | |
 | Comparison with Qiskit | Implemented | `tests/stage1/` | itself | runs in CI, together with `script/validate_qasm.py` |

@@ -1,6 +1,6 @@
 # Next steps: the first implementation batch
 
-These eight tasks for the compiler follow the stabilisation pass of November 2026, in dependency order. Four are done, and most of task 5. They wait until Stage 5, the first proper release, is finished; see [ROADMAP.md](ROADMAP.md#stages). Each is small enough to review in one PR. IDs refer to [ROADMAP.md](ROADMAP.md).
+These eight tasks for the compiler follow the stabilisation pass of November 2026, in dependency order. Four are done, and most of task 5. The first proper release, Stage 5, came before the rest and is done; see [ROADMAP.md](ROADMAP.md#stages). Each is small enough to review in one PR. IDs refer to [ROADMAP.md](ROADMAP.md).
 
 | # | Task | Roadmap | Depends on | Size |
 |---|---|---|---|---|

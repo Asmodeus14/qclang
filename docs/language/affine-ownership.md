@@ -176,7 +176,7 @@ fn main() -> int {
 }
 ```
 
-`inout` is for `qubit` and `qreg[n]` only. The argument has to be a variable, an element of a register or a field of a struct. `inout` is newer than version 0.3.0, which `pip install qclang` installs.
+`inout` is for `qubit` and `qreg[n]` only. The argument has to be a variable, an element of a register or a field of a struct. `inout` needs version 0.4.0 or newer.
 
 **The qubit has to survive.** At every end of the function, each qubit of an `inout` parameter has to be there. So the function cannot measure it, move it or return it, on any path. The compiler checks this even if nobody calls the function:
 
