@@ -13,7 +13,8 @@
 //! ```
 //!
 //! Every phase reports a [`Diagnostic`]. [`Diagnostic::render`] shows it with the source line, and
-//! `Display` gives the same facts as plain text without the source.
+//! `Display` gives the same facts as plain text without the source. For a program with several
+//! files, [`Sources`] does both.
 
 use crate::ast::Span;
 use crate::lexer::Token;
@@ -43,6 +44,8 @@ pub enum Severity {
 pub enum Phase {
     Lexer,
     Parser,
+    /// Finding other files and their functions.
+    Import,
     Analyzer,
     Ownership,
     Lowering,
@@ -58,6 +61,7 @@ impl Phase {
     pub fn tag(self) -> &'static str {
         match self {
             Phase::Lexer | Phase::Parser => "syntax",
+            Phase::Import => "import",
             Phase::Analyzer => "semantic",
             Phase::Ownership | Phase::Verifier => "ownership",
             Phase::Lowering => "circuit",
@@ -70,6 +74,7 @@ impl Phase {
         match self {
             Phase::Lexer => "Lexical error",
             Phase::Parser => "Syntax error",
+            Phase::Import => "Import error",
             Phase::Analyzer | Phase::Ownership => "Semantic error",
             Phase::Lowering => "Lowering error",
             Phase::Verifier => "IR verification error",
@@ -145,17 +150,18 @@ impl Diagnostic {
     }
 
     /// Show the problem with its source lines, in colour. Print it through `anstream`, which
-    /// removes the colours where they are not wanted.
+    /// removes the colours where they are not wanted. Places in other files are left out:
+    /// [`Sources::render`] shows them.
     pub fn render(&self, source: &str, file: &str) -> String {
-        self.show(source, file, |style| style)
+        Sources::single(file, source).render(self)
     }
 
     /// Like [`Diagnostic::render`], without colours.
     pub fn render_plain(&self, source: &str, file: &str) -> String {
-        self.show(source, file, |_| Style::new())
+        Sources::single(file, source).render_plain(self)
     }
 
-    fn show(&self, source: &str, file: &str, paint: fn(Style) -> Style) -> String {
+    fn show(&self, sources: &Sources, paint: fn(Style) -> Style) -> String {
         let (word, color) = match self.severity {
             Severity::Error => ("error", paint(ERROR)),
             Severity::Warning => ("warning", paint(WARNING)),
@@ -165,23 +171,40 @@ impl Diagnostic {
         let message = tidy(&self.message);
         let mut out = format!("{color}{word}[{tag}]{color:#}{bold}: {message}{bold:#}\n");
 
-        let mut gutter = 0;
-        if let Some(span) = &self.span {
-            let map = SourceMap::new(source);
-            let place = map.mark(span);
-            let mut marks = vec![(place.clone(), None)];
-            for (span, label) in &self.related {
-                marks.push((map.mark(span), Some(label)));
-            }
+        // The places in each file, first those in the file of the problem.
+        let mut files: Vec<(&SourceFile, SourceMap, Vec<_>)> = Vec::new();
+        let related = self.related.iter().map(|(span, label)| (span, Some(label)));
+        let places = self.span.iter().map(|span| (span, None));
+        for (span, label) in places.chain(related.filter(|_| self.span.is_some())) {
+            let Some(file) = sources.files.get(span.file) else {
+                continue;
+            };
+            let known = files.iter().position(|(f, _, _)| std::ptr::eq(*f, file));
+            let known = known.unwrap_or_else(|| {
+                files.push((file, SourceMap::new(&file.text), Vec::new()));
+                files.len() - 1
+            });
+            let (_, map, marks) = &mut files[known];
+            marks.push((map.mark(span), label));
+        }
+        let lines = files.iter().flat_map(|(_, _, marks)| marks);
+        let gutter = lines.map(|(m, _)| m.line).max();
+        let gutter = gutter.map_or(0, |line| line.to_string().len());
+        let bar = format!("{:gutter$} {frame}|{frame:#}", "");
+        let has_place = !files.is_empty();
+        for (i, (file, map, mut marks)) in files.into_iter().enumerate() {
+            let place = marks[0].0.clone();
             // The caret goes directly under its line.
             marks.sort_by_key(|(mark, label)| (mark.line, label.is_some(), mark.column));
-            gutter = marks.last().map_or(0, |(m, _)| m.line.to_string().len());
 
-            let bar = format!("{:gutter$} {frame}|{frame:#}", "");
+            let arrow = if i == 0 { "-->" } else { ":::" };
+            if i > 0 {
+                out += &format!("{bar}\n");
+            }
             out += &format!(
-                "{:gutter$}{frame}-->{frame:#} {}:{}:{}\n{bar}\n",
+                "{:gutter$}{frame}{arrow}{frame:#} {}:{}:{}\n{bar}\n",
                 "",
-                clean(file),
+                clean(&file.name),
                 place.line,
                 place.column
             );
@@ -205,14 +228,16 @@ impl Diagnostic {
                 let line = sign.repeat(width);
                 out += &format!("{bar} {:indent$}{style}{line}{label}{style:#}\n", "");
             }
-            if !self.notes.is_empty() || self.hint.is_some() {
-                out += &format!("{bar}\n");
-            }
         }
 
         let hint = self.hint.iter().map(|hint| ("hint", tidy(hint)));
         let notes = self.notes.iter().map(|(name, text)| (*name, clean(text)));
-        let notes: Vec<_> = notes.chain(hint).collect();
+        let way = self.span.iter().flat_map(|span| sources.way_to(span.file));
+        let way = way.map(|text| ("note", clean(&text)));
+        let notes: Vec<_> = notes.chain(way).chain(hint).collect();
+        if has_place && !notes.is_empty() {
+            out += &format!("{bar}\n");
+        }
         let width = notes.iter().map(|(name, _)| name.len()).max().unwrap_or(0) + 1;
         for (name, text) in notes {
             let style = match name {
@@ -230,14 +255,24 @@ impl Diagnostic {
     }
 }
 
-impl fmt::Display for Diagnostic {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Diagnostic {
+    /// `file` is only named if it is not the program itself.
+    fn text(&self, f: &mut impl Write, file: Option<&str>) -> fmt::Result {
+        let file = file.map(|file| format!("{} ", clean(file)));
+        let file = file.unwrap_or_default();
         match (&self.span, self.severity) {
             (Some(span), Severity::Error) => {
                 let name = self.phase.name();
-                write!(f, "{} at line {}:{}: ", name, span.line, span.column)?;
+                let of = if file.is_empty() { "" } else { "in " };
+                write!(
+                    f,
+                    "{name} {of}{file}at line {}:{}: ",
+                    span.line, span.column
+                )?;
             }
-            (Some(span), Severity::Warning) => write!(f, "line {}:{}: ", span.line, span.column)?,
+            (Some(span), Severity::Warning) => {
+                write!(f, "{file}line {}:{}: ", span.line, span.column)?
+            }
             (None, _) => write!(f, "{}: ", self.phase.name())?,
         }
         write!(f, "{}{}", self.message, self.detail)?;
@@ -248,6 +283,106 @@ impl fmt::Display for Diagnostic {
             Some(hint) => write!(f, "\n  hint: {}", hint),
             None => Ok(()),
         }
+    }
+}
+
+impl fmt::Display for Diagnostic {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.text(f, None)
+    }
+}
+
+/// One file of a program.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SourceFile {
+    /// As messages show it.
+    pub name: String,
+    pub text: String,
+    /// The first import that led to it. The program itself has none.
+    pub imported: Option<Span>,
+}
+
+/// The files of a program, numbered as in [`Span::file`]. The program itself is number 0.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sources {
+    files: Vec<SourceFile>,
+}
+
+impl Sources {
+    /// A program without other files.
+    pub fn single(name: &str, text: &str) -> Self {
+        let file = SourceFile {
+            name: name.to_string(),
+            text: text.to_string(),
+            imported: None,
+        };
+        Self { files: vec![file] }
+    }
+
+    /// The number of the new file.
+    pub fn add(&mut self, file: SourceFile) -> usize {
+        self.files.push(file);
+        self.files.len() - 1
+    }
+
+    pub fn files(&self) -> &[SourceFile] {
+        &self.files
+    }
+
+    /// The file with a number that [`Sources::add`] has given to it.
+    pub fn file(&self, number: usize) -> &SourceFile {
+        &self.files[number]
+    }
+
+    /// Show a problem with its source lines, in colour. Print it through `anstream`, which removes
+    /// the colours where they are not wanted.
+    pub fn render(&self, diagnostic: &Diagnostic) -> String {
+        diagnostic.show(self, |style| style)
+    }
+
+    /// Like [`Sources::render`], without colours.
+    pub fn render_plain(&self, diagnostic: &Diagnostic) -> String {
+        diagnostic.show(self, |_| Style::new())
+    }
+
+    /// The same facts as plain text, without the source lines.
+    pub fn text(&self, diagnostic: &Diagnostic) -> String {
+        let other = diagnostic.span.as_ref().map(|span| span.file);
+        let other = other.filter(|file| *file != 0);
+        let mut out = String::new();
+        let _ = diagnostic.text(&mut out, other.map(|file| self.file(file).name.as_str()));
+        out
+    }
+
+    /// Where the file was imported, where the file with that import was imported, and so on. The
+    /// middle of a long way is left out.
+    fn way_to(&self, file: usize) -> Vec<String> {
+        let mut way = Vec::new();
+        let mut next = self.files.get(file).and_then(|f| f.imported.as_ref());
+        while let Some(span) = next.filter(|_| way.len() < self.files.len()) {
+            let from = self.file(span.file);
+            way.push(format!(
+                "imported at {}:{}:{}",
+                from.name, span.line, span.column
+            ));
+            next = from.imported.as_ref();
+        }
+        if way.len() > 6 {
+            let more = way.len() - 4;
+            way.splice(
+                3..way.len() - 1,
+                [format!("imported through {more} more files")],
+            );
+        }
+        way
+    }
+}
+
+/// `line 5`, or `line 5 of another file`, for the plain text.
+pub(crate) fn line_of(line: usize, same_file: bool) -> String {
+    match same_file {
+        true => format!("line {line}"),
+        false => format!("line {line} of another file"),
     }
 }
 

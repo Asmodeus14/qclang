@@ -24,6 +24,8 @@ pub struct ParseError {
 #[derive(Debug)]
 pub struct Parser<I: Iterator<Item = (Token, usize, usize)> + Clone> {
     tokens: Peekable<I>,
+    /// The number of the file, for every [`Span`].
+    file: usize,
     pub errors: Vec<ParseError>,
     source: String,
     position: usize,
@@ -46,7 +48,7 @@ pub struct Parser<I: Iterator<Item = (Token, usize, usize)> + Clone> {
 }
 
 impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
-    pub fn new(tokens: I, source: String) -> Self {
+    pub fn new(tokens: I, source: String, file: usize) -> Self {
         // A function can stand below its first call, so its name has to be known from the start.
         let mut after_fn = false;
         let mut replaced_gates = std::collections::HashSet::new();
@@ -61,6 +63,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         }
         Self {
             tokens: tokens.peekable(),
+            file,
             replaced_gates,
             errors: Vec::new(),
             source,
@@ -76,12 +79,32 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         }
     }
 
+    fn span(&self, line: usize, column: usize, start: usize, end: usize) -> Span {
+        Span {
+            file: self.file,
+            ..Span::new(line, column, start, end)
+        }
+    }
+
     pub fn parse_program(&mut self) -> Program {
+        let mut imports = Vec::new();
+        // Whether something else than an import has been read.
+        let mut started = false;
         let mut functions = Vec::new();
         let mut type_aliases = Vec::new();
         let mut struct_defs = Vec::new();
 
         while self.peek_token().is_some() {
+            // Only special here: a variable can also be called `import` or `pub`.
+            if self.peek_word("import") {
+                match self.parse_import(started) {
+                    Some(import) => imports.push(import),
+                    None => self.recover_to_next_import(),
+                }
+                continue;
+            }
+            started = true;
+            let public = self.parse_pub();
             match self.peek_token() {
                 Some(Token::KwType) => {
                     if let Some(Stmt::TypeAlias(alias, _)) = self.parse_stmt() {
@@ -98,16 +121,17 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                 }
                 Some(Token::KwFn) => {
                     if let Some(func) = self.parse_function() {
-                        functions.push(func);
+                        functions.push(Function { public, ..func });
                     } else {
                         self.recover_to_next_function();
                     }
                 }
+                _ if public => self.recover_to_next_function(),
                 _ => {
                     if let Some((token, line, col)) = self.peek_token_with_pos().cloned() {
                         self.add_error(
                             format!(
-                                "Expected `fn`, `struct` or `type` at top level, found '{}'",
+                                "Expected `import`, `fn`, `struct` or `type` at top level, found '{}'",
                                 self.token_to_string(&token)
                             ),
                             line,
@@ -122,11 +146,108 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         }
 
         Program {
+            imports,
             functions,
             type_aliases,
             struct_defs,
             source: Some(self.source.clone()),
         }
+    }
+
+    /// `import std::states;` or `import "lib/adders.qc" as wide;`
+    fn parse_import(&mut self, late: bool) -> Option<Import> {
+        self.next_token();
+        let start = self.position;
+        let (line, column) = self.here();
+        let module = match self.peek_token().cloned() {
+            Some(Token::StringLiteral(path)) => {
+                self.next_token();
+                ModulePath::File(path)
+            }
+            Some(Token::Ident(name)) if name == "std" => {
+                self.next_token();
+                self.expect_with_hint(
+                    &Token::PathSep,
+                    "after `std`",
+                    Some("Name a module of the library, as in `import std::states;`"),
+                )?;
+                ModulePath::Std(self.expect_ident("a module of `std`")?)
+            }
+            found => {
+                let (name, found) = match found {
+                    Some(Token::Ident(name)) => (name.clone(), format!("found '{}'", name)),
+                    Some(other) => (
+                        "states".to_string(),
+                        format!("found '{}'", self.token_to_string(&other)),
+                    ),
+                    None => ("states".to_string(), "but reached end of file".to_string()),
+                };
+                self.add_error(
+                    format!("Expected a file or a module of `std` after `import`, {}", found),
+                    line,
+                    column,
+                    format!(
+                        "Write `import \"{}.qc\";` for a file, or `import std::{};` for the library",
+                        name, name
+                    ),
+                );
+                return None;
+            }
+        };
+        let span = self.span(line, column, start, self.position);
+        if let (Some((Token::PathSep, line, column)), ModulePath::Std(module)) =
+            (self.peek_token_with_pos().cloned(), &module)
+        {
+            self.add_error(
+                "An import names a module, not a function",
+                line,
+                column,
+                format!(
+                    "Write `import std::{};`, and call its functions as `{}::name(...)`",
+                    module, module
+                ),
+            );
+            return None;
+        }
+        let alias = match self.consume_word("as") {
+            true => Some(self.expect_ident("the module after `as`")?),
+            false => None,
+        };
+        self.expect(&Token::Semicolon, "after the import")?;
+        Some(Import {
+            module,
+            alias,
+            late,
+            span,
+        })
+    }
+
+    /// `pub`, which only goes in front of `fn`.
+    fn parse_pub(&mut self) -> bool {
+        let (line, column) = self.here();
+        if !self.consume_word("pub") {
+            return false;
+        }
+        let (message, hint) = match self.peek_token().cloned() {
+            Some(Token::KwFn) => return true,
+            Some(Token::KwStruct | Token::KwType) => (
+                "Only functions can be `pub`".to_string(),
+                "Remove `pub`: a `struct` or `type` can only be used in its own file",
+            ),
+            Some(token) => (
+                format!(
+                    "Expected `fn` after `pub`, found '{}'",
+                    self.token_to_string(&token)
+                ),
+                "Write `pub fn` in front of a function that other files may call",
+            ),
+            None => (
+                "Expected `fn` after `pub`, but reached end of file".to_string(),
+                "Write `pub fn` in front of a function that other files may call",
+            ),
+        };
+        self.add_error(message, line, column, hint);
+        true
     }
 
     fn parse_function(&mut self) -> Option<Function> {
@@ -163,10 +284,11 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         self.expect(&Token::BraceClose, "to close function body")?;
 
         let end_pos = self.position;
-        let span = Span::new(start_line, start_col, start_pos, end_pos);
+        let span = self.span(start_line, start_col, start_pos, end_pos);
 
         Some(Function {
             name,
+            public: false,
             params,
             return_type,
             promises,
@@ -206,7 +328,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             values,
             expect,
             exactly,
-            span: Span::new(line, column, start, self.position),
+            span: self.span(line, column, start, self.position),
         })
     }
 
@@ -242,7 +364,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             );
         }
         let value = self.parse_additive_expr()?;
-        let span = Span::new(line, column, start, self.position);
+        let span = self.span(line, column, start, self.position);
         Some((name, value, span))
     }
 
@@ -256,10 +378,12 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             }
             let name = self.expect_ident("the function to compare with")?;
             let (line, column) = self.last_pos;
+            let start = self.position;
+            let name = self.parse_path(name)?;
             return Some(if name == "input" {
                 Expect::SameAsInput
             } else {
-                Expect::SameAs(name, Span::new(line, column, self.position, self.position))
+                Expect::SameAs(name, self.span(line, column, start, self.position))
             });
         }
         let (line, column) = self.here();
@@ -277,7 +401,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                     digits: ket.bits,
                     re: one,
                     im: Decimal::default(),
-                    span: Span::new(line, column, self.position, self.position),
+                    span: self.span(line, column, self.position, self.position),
                 }])
             }
             Some(Token::IntLiteral(_)) => {
@@ -337,7 +461,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             list.push(Percentage {
                 digits,
                 percent,
-                span: Span::new(line, column, self.position, self.position),
+                span: self.span(line, column, self.position, self.position),
             });
             if !self.consume_if(&Token::Comma) {
                 return Some(Expect::Percent(list));
@@ -403,7 +527,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                     digits: ket.bits,
                     re,
                     im,
-                    span: Span::new(line, column, self.position, self.position),
+                    span: self.span(line, column, self.position, self.position),
                 })
             }
             _ => self.promise_error(
@@ -573,7 +697,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                 (name, ty)
             };
 
-            let param_span = Span::new(param_line, param_col, param_start, self.position);
+            let param_span = self.span(param_line, param_col, param_start, self.position);
 
             params.push(Param {
                 name,
@@ -650,6 +774,15 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                     }
                 }
             }
+            Token::Ident(name) if self.peek_token() == Some(&Token::PathSep) => {
+                self.add_error(
+                    format!("Only functions can be used from the module '{}'", name),
+                    line,
+                    col,
+                    "Define the `struct` or `type` in this file",
+                );
+                self.parse_path(name).map(Type::Named)
+            }
             Token::Ident(name) => {
                 // Check if this is a type alias
                 if let Some(aliased_type) = self.type_aliases.get(&name) {
@@ -692,7 +825,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         let target = self.parse_type()?;
         self.expect(&Token::Semicolon, "after type alias")?;
 
-        let span = Span::new(start_line, start_col, start_pos, self.position);
+        let span = self.span(start_line, start_col, start_pos, self.position);
         let type_alias = TypeAlias {
             name,
             target,
@@ -730,7 +863,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
 
             self.consume_if(&Token::Comma);
 
-            let field_span = Span::new(field_line, field_col, field_start, self.position);
+            let field_span = self.span(field_line, field_col, field_start, self.position);
             fields.push(StructField {
                 name: field_name,
                 ty: field_type,
@@ -741,7 +874,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         self.expect(&Token::BraceClose, "to close struct definition")?;
         self.expect(&Token::Semicolon, "after struct definition")?;
 
-        let span = Span::new(start_line, start_col, start_pos, self.position);
+        let span = self.span(start_line, start_col, start_pos, self.position);
         let struct_def = StructDef {
             name,
             fields,
@@ -811,8 +944,12 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             // Check if identifier is a type alias or struct name
             Some(Token::Ident(ref name)) => {
                 let name_clone = name.clone();
-                if self.type_aliases.contains_key(&name_clone)
-                    || self.struct_defs.contains_key(&name_clone)
+                // `states::f(q);` is a call, also if there is a type called `states`.
+                let mut next = self.tokens.clone().skip(1);
+                let is_path = matches!(next.next(), Some((Token::PathSep, _, _)));
+                if !is_path
+                    && (self.type_aliases.contains_key(&name_clone)
+                        || self.struct_defs.contains_key(&name_clone))
                 {
                     self.parse_old_style_var_decl_stmt(false)
                 } else {
@@ -828,6 +965,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
 
                 let mut temp_parser = Parser {
                     tokens: saved_tokens,
+                    file: self.file,
                     errors: Vec::new(),
                     source: self.source.clone(),
                     position: saved_position,
@@ -857,7 +995,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         };
 
         if let Some(stmt) = stmt {
-            let span = Span::new(start_line, start_col, start_pos, self.position);
+            let span = self.span(start_line, start_col, start_pos, self.position);
             Some(self.add_span_to_stmt(stmt, span))
         } else {
             None
@@ -921,10 +1059,10 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             self.expect(&Token::Semicolon, "after variable declaration")?;
 
             let default_expr = if let Some(_size) = array_size {
-                let expr_span = Span::new(line, col, self.position, self.position);
+                let expr_span = self.span(line, col, self.position, self.position);
                 Expr::LiteralInt(0, expr_span)
             } else {
-                let expr_span = Span::new(line, col, self.position, self.position);
+                let expr_span = self.span(line, col, self.position, self.position);
                 match actual_ty {
                     Type::Int => Expr::LiteralInt(0, expr_span),
                     Type::Float => Expr::LiteralFloat(0.0, expr_span),
@@ -949,7 +1087,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                 actual_ty,
                 default_expr,
                 true,
-                Span::new(line, col, self.position, self.position),
+                self.span(line, col, self.position, self.position),
             ));
         }
 
@@ -961,7 +1099,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             actual_ty,
             expr,
             true,
-            Span::new(line, col, self.position, self.position),
+            self.span(line, col, self.position, self.position),
         ))
     }
 
@@ -1046,10 +1184,10 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             self.expect(&Token::Semicolon, "after variable declaration")?;
 
             let default_expr = if let Some(_size) = array_size {
-                let expr_span = Span::new(start_line, start_col, self.position, self.position);
+                let expr_span = self.span(start_line, start_col, self.position, self.position);
                 Expr::LiteralInt(0, expr_span)
             } else {
-                let expr_span = Span::new(start_line, start_col, self.position, self.position);
+                let expr_span = self.span(start_line, start_col, self.position, self.position);
                 match &actual_ty {
                     Type::Int => Expr::LiteralInt(0, expr_span),
                     Type::Float => Expr::LiteralFloat(0.0, expr_span),
@@ -1082,7 +1220,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                 actual_ty,
                 default_expr,
                 mutable,
-                Span::new(start_line, start_col, start_pos, self.position),
+                self.span(start_line, start_col, start_pos, self.position),
             ));
         }
 
@@ -1094,7 +1232,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             actual_ty,
             expr,
             mutable,
-            Span::new(start_line, start_col, start_pos, self.position),
+            self.span(start_line, start_col, start_pos, self.position),
         ))
     }
 
@@ -1147,7 +1285,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
 
         self.expect(&Token::Semicolon, "after qreg declaration")?;
 
-        let bits_span = Span::new(bits_line, bits_col, self.position, self.position);
+        let bits_span = self.span(bits_line, bits_col, self.position, self.position);
         let bit_string = BitString::new(bits.bits.clone(), bits_span);
 
         Some(Stmt::Let(
@@ -1155,10 +1293,10 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             Type::Qreg(size),
             Expr::LiteralQubit(
                 bit_string,
-                Span::new(line, col, self.position, self.position),
+                self.span(line, col, self.position, self.position),
             ),
             false,
-            Span::new(line, col, self.position, self.position),
+            self.span(line, col, self.position, self.position),
         ))
     }
 
@@ -1214,7 +1352,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             );
             Some(Stmt::Expr(
                 expr,
-                Span::new(line, col, self.position, self.position),
+                self.span(line, col, self.position, self.position),
             ))
         } else {
             // Original single variable parsing
@@ -1251,7 +1389,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                 ty,
                 expr,
                 mutable,
-                Span::new(line, col, self.position, self.position),
+                self.span(line, col, self.position, self.position),
             ))
         }
     }
@@ -1293,7 +1431,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             Box::new(end_expr),
             step_expr,
             body,
-            Span::new(line, col, self.position, self.position),
+            self.span(line, col, self.position, self.position),
         ))
     }
 
@@ -1334,7 +1472,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             Box::new(end_expr),
             step_expr,
             body,
-            Span::new(line, col, self.position, self.position),
+            self.span(line, col, self.position, self.position),
         ))
     }
 
@@ -1347,7 +1485,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
 
         self.expect(&Token::KwBreak, "")?;
         self.expect(&Token::Semicolon, "after break")?;
-        Some(Stmt::Break(Span::new(
+        Some(Stmt::Break(self.span(
             line,
             col,
             self.position,
@@ -1364,7 +1502,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
 
         self.expect(&Token::KwContinue, "")?;
         self.expect(&Token::Semicolon, "after continue")?;
-        Some(Stmt::Continue(Span::new(
+        Some(Stmt::Continue(self.span(
             line,
             col,
             self.position,
@@ -1388,7 +1526,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         self.expect(&Token::Semicolon, "after return")?;
         Some(Stmt::Return(
             expr,
-            Span::new(line, col, self.position, self.position),
+            self.span(line, col, self.position, self.position),
         ))
     }
 
@@ -1414,7 +1552,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             condition,
             then_branch,
             else_branch,
-            Span::new(line, col, self.position, self.position),
+            self.span(line, col, self.position, self.position),
         ))
     }
 
@@ -1440,7 +1578,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             Box::new(condition),
             then_branch,
             else_branch,
-            Span::new(line, col, self.position, self.position),
+            self.span(line, col, self.position, self.position),
         ))
     }
 
@@ -1458,7 +1596,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         Some(Stmt::While(
             condition,
             body,
-            Span::new(line, col, self.position, self.position),
+            self.span(line, col, self.position, self.position),
         ))
     }
 
@@ -1485,7 +1623,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         self.expect(&Token::BraceClose, "to close block")?;
         Some(Stmt::Block(
             stmts,
-            Span::new(line, col, self.position, self.position),
+            self.span(line, col, self.position, self.position),
         ))
     }
 
@@ -1504,14 +1642,14 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                 return Some(Stmt::Assign(
                     var_name.clone(),
                     (**rhs).clone(),
-                    Span::new(line, col, self.position, self.position),
+                    self.span(line, col, self.position, self.position),
                 ));
             }
         }
 
         Some(Stmt::Expr(
             expr,
-            Span::new(line, col, self.position, self.position),
+            self.span(line, col, self.position, self.position),
         ))
     }
 
@@ -1536,7 +1674,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
 
         if self.consume_if(&Token::OpAssign) {
             let rhs = self.parse_expr()?;
-            let span = Span::new(start_line, start_col, start_pos, self.position);
+            let span = self.span(start_line, start_col, start_pos, self.position);
             Some(Expr::BinaryOp(
                 Box::new(lhs),
                 BinaryOp::Assign,
@@ -1545,7 +1683,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             ))
         } else if self.consume_if(&Token::OpAddAssign) {
             let rhs = self.parse_expr()?;
-            let span = Span::new(start_line, start_col, start_pos, self.position);
+            let span = self.span(start_line, start_col, start_pos, self.position);
             Some(Expr::BinaryOp(
                 Box::new(lhs),
                 BinaryOp::AddAssign,
@@ -1554,7 +1692,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             ))
         } else if self.consume_if(&Token::OpSubAssign) {
             let rhs = self.parse_expr()?;
-            let span = Span::new(start_line, start_col, start_pos, self.position);
+            let span = self.span(start_line, start_col, start_pos, self.position);
             Some(Expr::BinaryOp(
                 Box::new(lhs),
                 BinaryOp::SubAssign,
@@ -1563,7 +1701,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             ))
         } else if self.consume_if(&Token::OpMulAssign) {
             let rhs = self.parse_expr()?;
-            let span = Span::new(start_line, start_col, start_pos, self.position);
+            let span = self.span(start_line, start_col, start_pos, self.position);
             Some(Expr::BinaryOp(
                 Box::new(lhs),
                 BinaryOp::MulAssign,
@@ -1572,7 +1710,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             ))
         } else if self.consume_if(&Token::OpDivAssign) {
             let rhs = self.parse_expr()?;
-            let span = Span::new(start_line, start_col, start_pos, self.position);
+            let span = self.span(start_line, start_col, start_pos, self.position);
             Some(Expr::BinaryOp(
                 Box::new(lhs),
                 BinaryOp::DivAssign,
@@ -1606,7 +1744,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                 return None;
             }
             let rhs = self.parse_and_expr()?;
-            let span = Span::new(start_line, start_col, start_pos, self.position);
+            let span = self.span(start_line, start_col, start_pos, self.position);
             self.count_operator()?;
             expr = Expr::BinaryOp(Box::new(expr), BinaryOp::Or, Box::new(rhs), span);
         }
@@ -1636,7 +1774,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                 return None;
             }
             let rhs = self.parse_equality_expr()?;
-            let span = Span::new(start_line, start_col, start_pos, self.position);
+            let span = self.span(start_line, start_col, start_pos, self.position);
             self.count_operator()?;
             expr = Expr::BinaryOp(Box::new(expr), BinaryOp::And, Box::new(rhs), span);
         }
@@ -1655,7 +1793,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
 
         while let Some(op) = self.parse_equality_op() {
             let rhs = self.parse_relational_expr()?;
-            let span = Span::new(start_line, start_col, start_pos, self.position);
+            let span = self.span(start_line, start_col, start_pos, self.position);
             self.count_operator()?;
             expr = Expr::BinaryOp(Box::new(expr), op, Box::new(rhs), span);
         }
@@ -1688,7 +1826,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
 
         while let Some(op) = self.parse_relational_op() {
             let rhs = self.parse_additive_expr()?;
-            let span = Span::new(start_line, start_col, start_pos, self.position);
+            let span = self.span(start_line, start_col, start_pos, self.position);
             self.count_operator()?;
             expr = Expr::BinaryOp(Box::new(expr), op, Box::new(rhs), span);
         }
@@ -1729,7 +1867,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
 
         while let Some(op) = self.parse_additive_op() {
             let rhs = self.parse_multiplicative_expr()?;
-            let span = Span::new(start_line, start_col, start_pos, self.position);
+            let span = self.span(start_line, start_col, start_pos, self.position);
             self.count_operator()?;
             expr = Expr::BinaryOp(Box::new(expr), op, Box::new(rhs), span);
         }
@@ -1762,7 +1900,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
 
         while let Some(op) = self.parse_multiplicative_op() {
             let rhs = self.parse_unary_expr()?;
-            let span = Span::new(start_line, start_col, start_pos, self.position);
+            let span = self.span(start_line, start_col, start_pos, self.position);
             self.count_operator()?;
             expr = Expr::BinaryOp(Box::new(expr), op, Box::new(rhs), span);
         }
@@ -1793,7 +1931,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
 
         if let Some(op) = self.parse_unary_op() {
             let expr = self.deeper(Self::parse_unary_expr)?;
-            let span = Span::new(start_line, start_col, start_pos, self.position);
+            let span = self.span(start_line, start_col, start_pos, self.position);
             Some(Expr::UnaryOp(op, Box::new(expr), span))
         } else {
             self.parse_primary_expr()
@@ -1819,29 +1957,42 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
 
         match token {
             Token::IntLiteral(n) => {
-                let span = Span::new(line, col, self.position, self.position);
+                let span = self.span(line, col, self.position, self.position);
                 Some(Expr::LiteralInt(n, span))
             }
             Token::FloatLiteral(f) => {
-                let span = Span::new(line, col, self.position, self.position);
+                let span = self.span(line, col, self.position, self.position);
                 Some(Expr::LiteralFloat(f, span))
             }
             Token::StringLiteral(s) => {
-                let span = Span::new(line, col, self.position, self.position);
+                let span = self.span(line, col, self.position, self.position);
                 Some(Expr::LiteralString(s, span))
             }
             Token::QubitLiteral(bits) => {
-                let span = Span::new(line, col, self.position, self.position);
+                let span = self.span(line, col, self.position, self.position);
                 Some(Expr::LiteralQubit(bits, span))
             }
             Token::KwTrue => Some(Expr::LiteralBool(
                 true,
-                Span::new(line, col, self.position, self.position),
+                self.span(line, col, self.position, self.position),
             )),
             Token::KwFalse => Some(Expr::LiteralBool(
                 false,
-                Span::new(line, col, self.position, self.position),
+                self.span(line, col, self.position, self.position),
             )),
+            Token::Ident(name) if self.peek_token() == Some(&Token::PathSep) => {
+                let start = self.position - 1;
+                let name = self.parse_path(name)?;
+                self.expect_with_hint(
+                    &Token::ParenOpen,
+                    &format!("after '{}'", name),
+                    Some("Only functions can be used from another module, as in `states::ghz3(q)`"),
+                )?;
+                let args = self.nested(|p| p.parse_args())?;
+                self.expect(&Token::ParenClose, "to close function call")?;
+                let span = self.span(line, col, start, self.position);
+                Some(Expr::Call(name, args, span))
+            }
             Token::Ident(name) => {
                 if self.peek_token() == Some(&Token::BraceOpen) && !self.no_struct_literal {
                     self.parse_struct_literal(&name, line, col)
@@ -1850,7 +2001,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                     let args = self.nested(|p| p.parse_args())?;
                     self.expect(&Token::ParenClose, "to close function call")?;
 
-                    let span = Span::new(line, col, self.position, self.position);
+                    let span = self.span(line, col, self.position, self.position);
 
                     if is_gate_name(&name) && !self.replaced_gates.contains(&name.to_lowercase()) {
                         self.parse_gate_application(&name, args, span)
@@ -1871,12 +2022,12 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                     }
                 } else if self.peek_token() == Some(&Token::BracketOpen) {
                     let array_expr =
-                        Expr::Variable(name, Span::new(line, col, self.position, self.position));
+                        Expr::Variable(name, self.span(line, col, self.position, self.position));
                     self.next_token();
                     let index_expr = self.nested(|p| p.parse_expr())?;
                     self.expect(&Token::BracketClose, "to close array index")?;
 
-                    let span = Span::new(line, col, self.position, self.position);
+                    let span = self.span(line, col, self.position, self.position);
                     Some(Expr::Index(
                         Box::new(array_expr),
                         Box::new(index_expr),
@@ -1884,7 +2035,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                     ))
                 } else {
                     let base_expr =
-                        Expr::Variable(name, Span::new(line, col, self.position, self.position));
+                        Expr::Variable(name, self.span(line, col, self.position, self.position));
                     self.parse_member_access(base_expr, line, col)
                 }
             }
@@ -1902,6 +2053,15 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                 None
             }
         }
+    }
+
+    /// The rest of a name such as `states::ghz3`, after its first part.
+    fn parse_path(&mut self, mut name: String) -> Option<String> {
+        while self.consume_if(&Token::PathSep) {
+            name += "::";
+            name += &self.expect_ident("the function after `::`")?;
+        }
+        Some(name)
     }
 
     /// Parse a parenthesised expression or tuple; the opening `(` has been consumed.
@@ -1924,7 +2084,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             }
 
             self.expect(&Token::ParenClose, "to close tuple")?;
-            let span = Span::new(line, col, self.position, self.position);
+            let span = self.span(line, col, self.position, self.position);
             Some(Expr::Tuple(elements, span))
         } else {
             self.expect(&Token::ParenClose, "")?;
@@ -1967,7 +2127,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                 }
             };
 
-            let span = Span::new(line, col, self.position, self.position);
+            let span = self.span(line, col, self.position, self.position);
             current_expr = Expr::MemberAccess(Box::new(current_expr), field_name, span);
         }
 
@@ -1999,7 +2159,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
 
         self.expect(&Token::BraceClose, "to close struct literal")?;
 
-        let span = Span::new(line, col, self.position, self.position);
+        let span = self.span(line, col, self.position, self.position);
         Some(Expr::StructLiteral(struct_name.to_string(), fields, span))
     }
 
@@ -2203,6 +2363,20 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         // leading keyword, or the current token is not an item keyword.
         while let Some(token) = self.peek_token() {
             if matches!(token, Token::KwFn | Token::KwStruct | Token::KwType) {
+                break;
+            }
+            self.next_token();
+        }
+    }
+
+    /// After a mistake in an import: the next line that starts something.
+    fn recover_to_next_import(&mut self) {
+        while !self.consume_if(&Token::Semicolon) {
+            let item = matches!(
+                self.peek_token(),
+                None | Some(Token::KwFn | Token::KwStruct | Token::KwType)
+            );
+            if item || self.peek_word("import") || self.peek_word("pub") {
                 break;
             }
             self.next_token();
@@ -2448,6 +2622,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             Token::BracketClose => "]".to_string(),
             Token::Comma => ",".to_string(),
             Token::Colon => ":".to_string(),
+            Token::PathSep => "::".to_string(),
             Token::Semicolon => ";".to_string(),
             Token::Arrow => "->".to_string(),
             Token::Dot => ".".to_string(),

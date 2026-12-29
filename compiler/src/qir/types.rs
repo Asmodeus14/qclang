@@ -21,6 +21,8 @@ pub struct SourceLoc {
     pub column: usize,
     /// As in [`Span::end`]; 0 for the token at this position.
     pub end: usize,
+    /// As in [`Span::file`].
+    pub file: usize,
 }
 
 impl SourceLoc {
@@ -29,6 +31,7 @@ impl SourceLoc {
             line,
             column,
             end: 0,
+            file: 0,
         }
     }
 }
@@ -39,13 +42,17 @@ impl From<&Span> for SourceLoc {
             line: span.line,
             column: span.column,
             end: span.end,
+            file: span.file,
         }
     }
 }
 
 impl From<SourceLoc> for Span {
     fn from(loc: SourceLoc) -> Self {
-        Span::new(loc.line, loc.column, 0, loc.end)
+        Span {
+            file: loc.file,
+            ..Span::new(loc.line, loc.column, 0, loc.end)
+        }
     }
 }
 

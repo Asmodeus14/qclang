@@ -93,12 +93,29 @@ impl std::fmt::Display for BitString {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Span {
     pub line: usize,
     pub column: usize,
     pub start: usize,
     pub end: usize,
+    /// The number of the file in [`Sources`](crate::diagnostic::Sources). The program itself is 0.
+    pub file: usize,
+}
+
+impl std::fmt::Debug for Span {
+    /// The file is only shown if it is another one than the program itself.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut out = f.debug_struct("Span");
+        out.field("line", &self.line)
+            .field("column", &self.column)
+            .field("start", &self.start)
+            .field("end", &self.end);
+        if self.file != 0 {
+            out.field("file", &self.file);
+        }
+        out.finish()
+    }
 }
 
 impl Span {
@@ -108,6 +125,7 @@ impl Span {
             column,
             start,
             end,
+            file: 0,
         }
     }
 
@@ -117,6 +135,7 @@ impl Span {
             column: self.column,
             start: self.start.min(other.start),
             end: self.end.max(other.end),
+            file: self.file,
         }
     }
 }
@@ -159,6 +178,8 @@ pub enum Expr {
     Variable(String, Span),
     BinaryOp(Box<Expr>, BinaryOp, Box<Expr>, Span),
     UnaryOp(UnaryOp, Box<Expr>, Span),
+    /// The name can have a module in front, as in `states::ghz3`. Then `start` of the span is the
+    /// first token of the name.
     Call(String, Vec<Expr>, Span),
     Index(Box<Expr>, Box<Expr>, Span),
     MemberAccess(Box<Expr>, String, Span),
@@ -278,6 +299,8 @@ pub struct Param {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Function {
     pub name: String,
+    /// `pub fn`: other files may call it.
+    pub public: bool,
     pub params: Vec<Param>,
     pub return_type: Type,
     /// `given ... expect ...`, between the header and the body.
@@ -355,8 +378,29 @@ impl Decimal {
     }
 }
 
+/// `import std::states;` or `import "lib/adders.qc" as wide;`
 #[derive(Debug, Clone, PartialEq)]
+pub struct Import {
+    pub module: ModulePath,
+    /// The name after `as`.
+    pub alias: Option<String>,
+    /// Below the first function, struct or type, where it is an error.
+    pub late: bool,
+    /// The path only, without `import`.
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ModulePath {
+    /// `std::states`
+    Std(String),
+    /// `"lib/adders.qc"`, as written.
+    File(String),
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Program {
+    pub imports: Vec<Import>,
     pub functions: Vec<Function>,
     pub type_aliases: Vec<TypeAlias>,
     pub struct_defs: Vec<StructDef>,
@@ -449,6 +493,21 @@ impl Gate {
             | Gate::CRZ(_)
             | Gate::SWAP => 2,
             Gate::CCX | Gate::CSWAP => 3,
+        }
+    }
+
+    /// Like [`Gate::angle`], to change it.
+    pub fn angle_mut(&mut self) -> Option<&mut Expr> {
+        match self {
+            Gate::P(angle)
+            | Gate::RX(angle)
+            | Gate::RY(angle)
+            | Gate::RZ(angle)
+            | Gate::CP(angle)
+            | Gate::CRX(angle)
+            | Gate::CRY(angle)
+            | Gate::CRZ(angle) => Some(angle),
+            _ => None,
         }
     }
 
