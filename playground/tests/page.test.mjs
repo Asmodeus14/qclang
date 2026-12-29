@@ -186,6 +186,30 @@ test("the playground", all, async (t) => {
         assert.match(await program(page), /X\(CLICKED\);/);
       })),
 
+    it("has the library, but no other files", async () => {
+      const ghz = "    qreg q[3] = |000>;\n    states::ghz3(q);\n    cbit c = measure(q[0]);";
+      await visit(link(`import std::states;\n${main(ghz)}`), async (page) => {
+        await ended(page);
+        assert.equal(await verdict(page), "Valid, with no promises to check");
+        assert.equal(await page.textContent(".cm-line >> nth=0"), "import std::states;");
+      });
+      await visit(link(`import "lib/adders.qc";\n${main("")}`), async (page) => {
+        await ended(page);
+        assert.equal(await page.textContent(".problem h2"), "The playground has only one file");
+        assert.equal(await page.textContent(".kind"), "error[import] line 1, column 8");
+        assert.deepEqual(await texts(page, ".excerpt mark"), ['"lib/adders.qc"']);
+      });
+      // The other place of this error is in a file that the page does not show.
+      const own = "    qreg q[3] = |000>;\n    gates::_ccz_by_phases(q[0], q[1], q[2]);";
+      await visit(link(`import std::gates;\n${main(own)}`), async (page) => {
+        await ended(page);
+        assert.equal(await page.textContent(".problem h2"), "'_ccz_by_phases' is private to `std::gates`");
+        assert.deepEqual(await texts(page, ".excerpt th"), ["4"]);
+        assert.equal(await page.textContent(".cm-line .at-error"), "gates::_ccz_by_phases");
+        assert.equal(await page.locator(".cm-line .at-related").count(), 0);
+      });
+    }),
+
     it("runs with the keyboard and with the button", () =>
       visit(server.page, async (page) => {
         await ended(page);

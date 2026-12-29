@@ -1,18 +1,20 @@
 /** A place in the source. All fields are null for an error that belongs to no place. */
 export interface Place {
+  /** `main.qc` is the program. A place can also be in the library, such as `std/states.qc`. */
+  file: string | null;
   /** Lines and columns count from 1, in characters, as in the printed text. */
   line: number | null;
   col: number | null;
   /** In characters, at least 1. */
   length: number | null;
-  /** From the start of the source in UTF-16 units, for `slice` and editors. Can be equal to `end`. */
+  /** From the start of the file in UTF-16 units, for `slice` and editors. Can be equal to `end`. */
   start: number | null;
   end: number | null;
 }
 
 export interface Diagnostic extends Place {
   severity: "error" | "warning";
-  kind: "syntax" | "semantic" | "ownership" | "circuit" | "promise" | "internal";
+  kind: "syntax" | "import" | "semantic" | "ownership" | "circuit" | "promise" | "internal";
   message: string;
   /** For promises: the input, and what should and what does come out. */
   given: string | null;

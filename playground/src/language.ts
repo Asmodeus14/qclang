@@ -19,6 +19,8 @@ interface State {
   comment: boolean;
   /** Between `given` or `expect` and the `{` of the function. */
   promise: boolean;
+  /** Between `import` and its `;`. */
+  import: boolean;
   depth: number;
 }
 
@@ -26,7 +28,7 @@ const quantum = Tag.define();
 
 const parser: StreamParser<State> = {
   name: "qclang",
-  startState: () => ({ comment: false, promise: false, depth: 0 }),
+  startState: () => ({ comment: false, promise: false, import: false, depth: 0 }),
   copyState: (state) => ({ ...state }),
   token(stream, state) {
     if (state.comment || stream.match("/*")) {
@@ -48,6 +50,7 @@ const parser: StreamParser<State> = {
         state.depth++;
       }
       if (c === "}") state.depth = Math.max(0, state.depth - 1);
+      if (c === ";") state.import = false;
       return null;
     }
     const name = word[0];
@@ -58,6 +61,15 @@ const parser: StreamParser<State> = {
       return "keyword";
     }
     if (state.promise && /^(any|same|as|input)$/.test(name)) return "keyword";
+    // The words of modules can be names too.
+    if (state.depth === 0) {
+      if (name === "import" && stream.match(/^\s+["A-Za-z_]/, false)) {
+        state.import = true;
+        return "keyword";
+      }
+      if (name === "pub" && stream.match(/^\s+fn\b/, false)) return "keyword";
+      if (name === "as" && state.import) return "keyword";
+    }
     // Only in front of a parameter: `inout` can also be a name.
     if (name === "inout" && state.depth === 0 && stream.match(/^\s+[A-Za-z_]/, false)) return "keyword";
     const applied = stream.match(/^\s*\(/, false);

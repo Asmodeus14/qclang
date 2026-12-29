@@ -103,10 +103,20 @@ pub fn line(src: &str, in_block: bool) -> Vec<Run> {
                 i += 1;
             }
             let word = &src[start..i];
-            // `inout` is only special in front of the name of a parameter, as in the parser.
+            // These words are only special in one place, as in the parser. `inout` stands in front
+            // of the name of a parameter, `pub` in front of `fn`, `import` in front of a module at
+            // the start of a line, and `as` behind it.
             let names = |c: u8| c.is_ascii_alphabetic() || c == b'_';
-            let inout = word == "inout" && next_nonspace(b, i).is_some_and(names);
-            let tone = if is_keyword(word) || inout {
+            let next = next_nonspace(b, i);
+            let first = src[..start].trim().is_empty();
+            let special = match word {
+                "inout" => next.is_some_and(names),
+                "pub" => first && src[i..].trim_start().starts_with("fn"),
+                "import" => first && next.is_some_and(|c| names(c) || c == b'"'),
+                "as" => src.trim_start().starts_with("import ") && next.is_some_and(names),
+                _ => false,
+            };
+            let tone = if is_keyword(word) || special {
                 Tone::Keyword
             } else if is_gate_name(word) && next_nonspace(b, i) == Some(b'(') {
                 // A gate only where it is being *applied*. `h` is a perfectly ordinary variable
@@ -254,6 +264,22 @@ mod tests {
             assert!(!keyword(src), "{:?}", tones(src));
         }
         assert_eq!(tones("inout inout: qubit")[1], (" inout: ", Tone::Plain));
+    }
+
+    #[test]
+    fn the_words_of_modules_are_keywords_only_where_they_stand_for_one() {
+        let keywords = |src| -> Vec<&str> {
+            let words = tones(src).into_iter().filter(|(_, t)| *t == Tone::Keyword);
+            words.map(|(word, _)| word).collect()
+        };
+        assert_eq!(keywords("import std::states;"), ["import"]);
+        let import = "import \"lib/adders.qc\" as wide; // as here";
+        assert_eq!(keywords(import), ["import", "as"]);
+        assert_eq!(keywords("  pub fn f() {"), ["pub", "fn"]);
+        assert_eq!(keywords("fn import(pub: int) {"), ["fn", "int"]);
+        for src in ["import = pub;", "x = import(as);", "pub = as;", "as = 1;"] {
+            assert_eq!(keywords(src), [""; 0], "{src}");
+        }
     }
 
     /// ...and ordinary names are not. `main` is an identifier; so is a variable called `q0`.

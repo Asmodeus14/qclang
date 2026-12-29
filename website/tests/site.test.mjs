@@ -65,6 +65,21 @@ test("inout is a word only in front of a parameter", async () => {
   highlighter.dispose();
 });
 
+test("the words of modules are words only where they stand for one", async () => {
+  const highlighter = await createHighlighter({ themes, langs: [grammar] });
+  const BOLD = 2;
+  const words = (code) =>
+    highlighter
+      .codeToTokensBase(code, { lang: "qc", theme: "qclang-light" })
+      .flat()
+      .filter(({ content, fontStyle }) => /^(import|as|pub)$/.test(content.trim()) && fontStyle === BOLD)
+      .map(({ content }) => content.trim());
+  const code = 'import std::states;\nimport "lib/adders.qc" as wide;\nimport std::gates as more;\npub fn f() {}';
+  assert.deepEqual(words(code), ["import", "import", "as", "import", "as", "pub"]);
+  assert.deepEqual(words("fn import(pub: int) {\n    let as: int = import(pub);\n    import = 1;\n    pub = as;\n}"), []);
+  highlighter.dispose();
+});
+
 test("promises are coloured, and variables with the same names are not", async () => {
   const highlighter = await createHighlighter({ themes, langs: [grammar] });
   const accent = themes[0].settings.find(({ scope }) => scope?.includes("keyword.other.promise")).settings.foreground;

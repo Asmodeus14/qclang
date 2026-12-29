@@ -5,6 +5,7 @@
   "patterns": [
     { "include": "#comments" },
     { "include": "#promise" },
+    { "include": "#import" },
     { "include": "#inout" },
     { "include": "#code" }
   ],
@@ -24,6 +25,20 @@
         { "include": "#comments" },
         { "name": "keyword.other.promise.qc", "match": "\\b(given|expect|any|exactly|same|as|input)\\b" },
         { "include": "#code" }
+      ]
+    },
+    "import": {
+      "comment": "Only at the start of a line, or behind the module. These words can also be names of variables.",
+      "patterns": [
+        {
+          "match": "^\\s*(import)\\s+(?:(\"[^\"]*\")|[A-Za-z_]\\w*\\s*(?:::\\s*[A-Za-z_]\\w*)?)(?:\\s+(as)\\b)?",
+          "captures": {
+            "1": { "name": "keyword.control.qc" },
+            "2": { "name": "string.quoted.double.qc" },
+            "3": { "name": "keyword.control.qc" }
+          }
+        },
+        { "name": "storage.modifier.qc", "match": "^\\s*pub\\b(?=\\s+fn\\b)" }
       ]
     },
     "inout": {
