@@ -1,0 +1,122 @@
+//! `qclang update` with the real program. None of these tests uses the network.
+use std::fs;
+use std::io::ErrorKind;
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+/// A copy of the program in a fresh directory, and the files that pip writes next to it.
+fn program_in(name: &str, program: &str, record: Option<(&str, &str)>) -> (PathBuf, PathBuf) {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = fs::remove_dir_all(&dir);
+    let program = dir.join(format!("{program}{}", std::env::consts::EXE_SUFFIX));
+    fs::create_dir_all(program.parent().unwrap()).unwrap();
+    fs::copy(env!("CARGO_BIN_EXE_qclang"), &program).unwrap();
+    if let Some((packages, path)) = record {
+        let metadata = dir.join(packages).join("qclang-0.4.0.dist-info");
+        fs::create_dir_all(&metadata).unwrap();
+        let line = format!("{path}{},sha256=x,1\n", std::env::consts::EXE_SUFFIX);
+        fs::write(metadata.join("RECORD"), line).unwrap();
+    }
+    (dir, program)
+}
+
+/// Run `qclang update`. All connections go to a proxy that never answers; says if there were any.
+fn update(program: &Path, args: &[&str]) -> (Output, bool) {
+    let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
+    proxy.set_nonblocking(true).unwrap();
+    let address = format!("http://{}", proxy.local_addr().unwrap());
+    let mut child = Command::new(program)
+        .arg("update")
+        .args(args)
+        .env("NO_COLOR", "1")
+        .envs(["HTTPS_PROXY", "https_proxy", "ALL_PROXY"].map(|name| (name, &address)))
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut connected = false;
+    while child.try_wait().unwrap().is_none() {
+        match proxy.accept() {
+            // Closing the connection ends the attempt.
+            Ok(_) => connected = true,
+            Err(e) => assert_eq!(e.kind(), ErrorKind::WouldBlock),
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    connected |= proxy.accept().is_ok();
+    (child.wait_with_output().unwrap(), connected)
+}
+
+fn stderr(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stderr).to_string()
+}
+
+#[test]
+fn a_program_from_pip_is_left_to_pip() {
+    let layouts = [
+        (
+            "update_pip_windows",
+            "Scripts/qclang",
+            "Lib/site-packages",
+            "../../Scripts/qclang",
+        ),
+        (
+            "update_pip_user",
+            "Scripts/qclang",
+            "site-packages",
+            "../Scripts/qclang",
+        ),
+        (
+            "update_pip_unix",
+            "bin/qclang",
+            "lib/python3.12/site-packages",
+            "../../../bin/qclang",
+        ),
+    ];
+    for (name, program, packages, record) in layouts {
+        let (_, program) = program_in(name, program, Some((packages, record)));
+        let before = fs::read(&program).unwrap();
+        for args in [
+            &["--latest"][..],
+            &["--tag", "v0.3.0", "--force"],
+            &["-q"],
+            &[],
+        ] {
+            let (o, connected) = update(&program, args);
+            assert_eq!(o.status.code(), Some(1), "{name} {args:?}");
+            assert!(!connected, "{name} {args:?}");
+            assert!(o.stdout.is_empty());
+            let text = stderr(&o);
+            assert!(
+                text.starts_with("error: cannot update: pip installed `"),
+                "{text}"
+            );
+            assert!(
+                text.contains("hint: run `pip install --upgrade qclang`"),
+                "{text}"
+            );
+            assert!(text.contains("--force-reinstall"), "{text}");
+        }
+        assert!(fs::read(&program).unwrap() == before);
+    }
+}
+
+#[test]
+fn a_program_from_an_archive_asks_github() {
+    for (name, program) in [("update_folder", "qclang"), ("update_bin", "bin/qclang")] {
+        let (dir, program) = program_in(name, program, None);
+        // pip has installed a program too, but elsewhere.
+        let metadata = dir.join("lib/python3.12/site-packages/qclang-0.4.0.dist-info");
+        fs::create_dir_all(&metadata).unwrap();
+        fs::write(metadata.join("RECORD"), "../../../other/qclang,,\n").unwrap();
+
+        let (o, connected) = update(&program, &["--latest"]);
+        assert!(connected, "{}", stderr(&o));
+        assert_eq!(o.status.code(), Some(1));
+        assert!(!stderr(&o).contains("pip"), "{}", stderr(&o));
+    }
+}

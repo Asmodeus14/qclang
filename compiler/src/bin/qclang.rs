@@ -11,6 +11,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use qclang_compiler::diagnostic::{plural, Diagnostic, Phase, BOLD, ERROR, GOOD, WARNING};
 use qclang_compiler::execution::{self, ExecutionResult, Provider, RunRequest};
 use qclang_compiler::promise::PromiseCounts;
+use qclang_compiler::update::{check_not_from_pip, Failure};
 use qclang_compiler::{CompilationResult, CompileStats, Compiler};
 use self_update::cargo_crate_version;
 use self_update::version::bump_is_greater;
@@ -499,9 +500,9 @@ fn run_cli() -> ExitCode {
         Commands::Benchmark { iterations } => run_benchmark(ui, iterations.max(1)),
         Commands::Update { tag, latest, force } => match update(ui, tag, latest, force) {
             Ok(()) => true,
-            Err(e) => {
-                let reason = e.to_string();
+            Err(Failure { reason, hints }) => {
                 error(format!("cannot update: {reason}"));
+                hints.iter().for_each(hint);
                 if cfg!(unix) && reason.contains("Permission denied") {
                     hint("run it as `sudo qclang update`");
                 } else if cfg!(windows) && reason.contains("Access is denied") {
@@ -550,12 +551,8 @@ fn show_capabilities() {
 
 // ------------------------------------------------------------------ update
 
-fn update(
-    ui: Ui,
-    tag: Option<String>,
-    latest: bool,
-    force: bool,
-) -> Result<(), Box<dyn std::error::Error>> {
+fn update(ui: Ui, tag: Option<String>, latest: bool, force: bool) -> Result<(), Failure> {
+    check_not_from_pip(&std::env::current_exe()?)?;
     if let Some(tag) = tag {
         return install(ui, &tag, force);
     }
@@ -592,11 +589,7 @@ fn update(
 }
 
 /// Install the newest release, but never replace a newer version with it.
-fn install_newest(
-    ui: Ui,
-    releases: &[String],
-    force: bool,
-) -> Result<(), Box<dyn std::error::Error>> {
+fn install_newest(ui: Ui, releases: &[String], force: bool) -> Result<(), Failure> {
     let current = cargo_crate_version!();
     let newest = newest_release(releases)?;
     if is_newer(current, newest)? {
@@ -628,7 +621,7 @@ fn is_newer(a: &str, b: &str) -> Result<bool, String> {
 }
 
 /// The tags of all releases, latest first.
-fn fetch_releases() -> Result<Vec<String>, Box<dyn std::error::Error>> {
+fn fetch_releases() -> Result<Vec<String>, Failure> {
     let releases = self_update::backends::github::ReleaseList::configure()
         .repo_owner("Asmodeus14")
         .repo_name("qclang")
@@ -640,7 +633,7 @@ fn fetch_releases() -> Result<Vec<String>, Box<dyn std::error::Error>> {
         .collect())
 }
 
-fn install(ui: Ui, tag: &str, force: bool) -> Result<(), Box<dyn std::error::Error>> {
+fn install(ui: Ui, tag: &str, force: bool) -> Result<(), Failure> {
     let target_os = if cfg!(target_os = "windows") {
         "windows-x86_64"
     } else {
