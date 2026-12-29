@@ -50,7 +50,7 @@ pip install "qclang[qiskit]"
 qclang run program.qc --provider qiskit-sim
 ```
 
-To update, use `pip install --upgrade qclang`, not `qclang update`: pip would not notice the change.
+To update, use `pip install --upgrade qclang`. `qclang update` is only for the program from GitHub Releases. If the version stays old, [another `qclang` comes first](https://github.com/Asmodeus14/qclang/blob/master/docs/getting-started/installation.md#more-than-one-qclang) on your `PATH`.
 
 * [Documentation](https://asmodeus14.github.io/qclang/docs/)
 * [How it compares with Guppy and Q# on 20 real quantum bugs](https://github.com/Asmodeus14/qclang/blob/master/benchmarks/stage3/RESULTS.md): QCLang caught 19, the others all 20

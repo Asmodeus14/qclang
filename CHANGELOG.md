@@ -5,6 +5,22 @@ All notable changes to the **QCLang** project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- **`qclang update` asks `[y/N]`, and only `y` or `yes` continues.** Before, Enter and a missing input meant yes. Scripts need the new option `--yes`.
+- **`qclang update` leaves a program from pip to pip.** It stops with status `1` and names the command for pip. Before, it replaced the program, and pip still listed the old version.
+- **Options without effect are an error** (status `2`) for `qclang run`: `--shots`, `--backend`, `--optimization-level`, `--no-wait` and `--timeout` without `--provider`, and all of them except `--shots` with `local` and `qiskit-sim`. `--timeout` cannot be used with `--no-wait`. Before, they were ignored. `qclang benchmark -i 0` is an error too, instead of one iteration.
+- `qclang update` compares the SHA-256 checksum of the download with the one that GitHub lists, and installs nothing without a match. It accepts only HTTPS and the hosts of GitHub, tries twice more if a connection breaks, and says when to try again if GitHub's limit is reached. With `--quiet`, it shows only the question and errors.
+- `qclang update --tag` also accepts a version without `v`, and cannot be used together with `--latest`. On systems without releases, such as macOS, `update` stops with an error.
+- The Qiskit providers use a new private folder for their helper script in each run, and remove it at the end.
+
+### Fixed
+- On Windows, `qclang update` left two files in the folder for temporary files if another `qclang` was still running. The next update removes them now.
+
+### Added
+- The documentation describes how to [uninstall](docs/getting-started/installation.md#uninstalling) QCLang, what to do if there is [more than one `qclang`](docs/getting-started/installation.md#more-than-one-qclang), and [which Python](docs/cli/configuration.md#which-python) runs Qiskit.
+
 ## [0.4.0] - 2026-12-29
 
 13 more gates, functions that leave their qubits with the caller (`inout`), and OpenQASM output with the names of your variables. In CI, a promise that was too large to check can now stop the build.

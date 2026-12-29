@@ -19,8 +19,25 @@ Without any of these (`--color=auto`), stdout and stderr are looked at **separat
 
 | Variable | Effect |
 |---|---|
-| `QCLANG_PYTHON` | Python interpreter used for the `qiskit-sim`, `ibm-fake` and `ibm` providers (default: `python3`, or `python` on Windows) |
+| `QCLANG_PYTHON` | Python interpreter used for the `qiskit-sim`, `ibm-fake` and `ibm` providers. Without it, see [Which Python](#which-python) |
 | `QISKIT_IBM_TOKEN`, `QISKIT_IBM_INSTANCE` | IBM Quantum credentials, read by the Qiskit SDK. Alternatively, save an account once; see [IBM Quantum](../runtime/ibm-quantum.md) |
+
+### Which Python
+
+The providers `qiskit-sim`, `ibm-fake` and `ibm`, and the commands `providers`, `backends` and `job`, need a Python with the Qiskit packages. QCLang uses the first one that it finds:
+
+1. `QCLANG_PYTHON`, if it is set.
+2. Only on Windows: `python.exe` in the folder of `qclang.exe`. In a virtual environment, it is next to the program from pip.
+3. `python` (Windows) or `python3` (Linux and macOS) on the `PATH`.
+
+With pip in a virtual environment, activate the environment, and its Python is used. If you call the program by its full path instead, without activating, the systems differ:
+
+| | Python that is used |
+|---|---|
+| Windows: `C:\path\to\venv\Scripts\qclang.exe` | the one of the virtual environment |
+| Linux, macOS: `/path/to/venv/bin/qclang` | `python3` on the `PATH`, often without Qiskit |
+
+There, activate the environment first, or set `QCLANG_PYTHON=/path/to/venv/bin/python`. `qclang providers` shows which packages are found.
 
 ## Output streams
 
@@ -35,7 +52,7 @@ Without any of these (`--color=auto`), stdout and stderr are looked at **separat
 |---|---|
 | 0 | Success. Warnings do not affect the status, with one exception: `check` and `test` have the flag [`--fail-on-unchecked`](commands.md#check) |
 | 1 | At least one input failed to read, compile, check, write, run or test, a promise was broken, a promise was not checked and `--fail-on-unchecked` is set, or another operation failed. The reason is on stderr |
-| 2 | Wrong usage, such as an unknown flag or subcommand |
+| 2 | Wrong usage, such as an unknown flag or subcommand, or an option that has no effect |
 | 101 | The compiler crashed. Please report it |
 
 ## Files written
@@ -44,6 +61,8 @@ Without any of these (`--color=auto`), stdout and stderr are looked at **separat
 |---|---|
 | `compile` | `<name>.qasm` / `<name>.json` / `<name>.qir.txt` depending on `-f`, next to the input or [in `-o DIR`](commands.md#several-files-in-one-directory) |
 | `run` | `<input>.qasm` next to the input; with `--provider`, also `<input>.counts.json` |
+| `run` with a Qiskit provider, `providers`, `backends`, `job` | a helper script for Python, in a private temporary folder that is removed at the end |
 | `test --report` | `test_report.json` in the current directory |
+| `update` | replaces the program itself; the download is in a private temporary folder that is removed at the end |
 
 `*.qir.txt`, `*.counts.json` and `test_report.json` are listed in `.gitignore`.

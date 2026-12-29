@@ -11,7 +11,7 @@ qclang run     <file> [--provider local|qiskit-sim|ibm-fake|ibm] [--shots N] [--
 qclang test    [DIR] [-p PATTERN] [--report]
 qclang providers | backends [--provider P] | job <id>
 qclang capabilities | info | version | benchmark [-i N] | repl
-qclang update  [--latest | --tag TAG] [--force]
+qclang update  [--latest | --tag TAG] [--yes] [--force]
 ```
 
 Exit status: `0` success, `1` failure, `2` usage error, `101` the compiler crashed (please [report it](https://github.com/Asmodeus14/qclang/issues/new/choose)).

@@ -39,7 +39,7 @@ Real devices only accept circuits written in their native gate set (e.g. `ecr`, 
    export QCLANG_PYTHON=~/.qclang-venv/bin/python        # Windows: set QCLANG_PYTHON=C:\path\to\venv\Scripts\python.exe
    ```
 
-   Without `QCLANG_PYTHON`, QCLang runs `python3` (Linux/macOS) or `python` (Windows).
+   Without `QCLANG_PYTHON`, QCLang runs `python3` (Linux/macOS) or `python` (Windows). [Which Python](../cli/configuration.md#which-python) has the details.
 
 2. **An IBM Quantum account.** Create one at [quantum.cloud.ibm.com](https://quantum.cloud.ibm.com/). The Open plan includes a limited amount of free QPU time per month. Copy your **API key** and your instance's **CRN**.
 
@@ -126,6 +126,7 @@ bits    count    prob
 | Message | Fix |
 |---|---|
 | `cannot start Python ('python3')` | Install Python, or set `QCLANG_PYTHON` |
+| `Python package 'qiskit' is not installed` | `pip install "qclang[qiskit]"`. If you have done that, QCLang uses [another Python](../cli/configuration.md#which-python): activate the virtual environment, or set `QCLANG_PYTHON` |
 | `Python package 'qiskit_qasm3_import' is not installed` | `pip install qiskit-qasm3-import` in the interpreter `QCLANG_PYTHON` points to; every Qiskit provider needs it |
 | `Python package 'qiskit_ibm_runtime' is not installed` | `pip install qiskit-ibm-runtime` in the interpreter `QCLANG_PYTHON` points to |
 | `Could not connect to IBM Quantum: Unable to find account` | Do setup step 3, or set `QISKIT_IBM_TOKEN` |
