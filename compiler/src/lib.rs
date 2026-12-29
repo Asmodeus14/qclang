@@ -118,7 +118,7 @@ impl Compiler {
             "- Affine ownership checking: no cloning, no use after measurement, distinct gate operands",
             "Lowering (QCLang internal IR)",
             "- Compile-time evaluation of classical code; for/qfor/while unrolling; constant if",
-            "- User function calls, pasted in at each call (no recursion)",
+            "- User function calls, pasted in at each call (no recursion); `inout` parameters",
             "- if/else on a measurement result (one bit at a time)",
             "- IR verifier (qubit linearity on the unrolled circuit)",
             "Promises (checked by simulation on every build)",

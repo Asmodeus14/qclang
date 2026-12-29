@@ -103,7 +103,10 @@ pub fn line(src: &str, in_block: bool) -> Vec<Run> {
                 i += 1;
             }
             let word = &src[start..i];
-            let tone = if is_keyword(word) {
+            // `inout` is only special in front of the name of a parameter, as in the parser.
+            let names = |c: u8| c.is_ascii_alphabetic() || c == b'_';
+            let inout = word == "inout" && next_nonspace(b, i).is_some_and(names);
+            let tone = if is_keyword(word) || inout {
                 Tone::Keyword
             } else if is_gate_name(word) && next_nonspace(b, i) == Some(b'(') {
                 // A gate only where it is being *applied*. `h` is a perfectly ordinary variable
@@ -238,6 +241,19 @@ mod tests {
                 kw
             );
         }
+    }
+
+    /// `inout` is no token of its own: a variable can have that name.
+    #[test]
+    fn inout_is_a_keyword_only_in_front_of_a_parameter() {
+        let keyword = |src| tones(src).contains(&("inout", Tone::Keyword));
+        for src in ["fn f(inout q: qubit) {", "inout inout: qubit,"] {
+            assert!(keyword(src), "{:?}", tones(src));
+        }
+        for src in ["qubit inout = |0>;", "H(inout);", "fn f(inout: qubit) {"] {
+            assert!(!keyword(src), "{:?}", tones(src));
+        }
+        assert_eq!(tones("inout inout: qubit")[1], (" inout: ", Tone::Plain));
     }
 
     /// ...and ordinary names are not. `main` is an identifier; so is a variable called `q0`.

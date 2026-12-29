@@ -40,6 +40,7 @@ fn main() -> int {                   // the entry point lowered to OpenQASM
 ```
 
 * Parameters can be written `name: type` or `type name`. A `mut` prefix makes the parameter assignable.
+* An `inout` prefix, as in `inout q: qubit`, leaves the qubit or register [with the caller](affine-ownership.md#10-inout-qubits-come-back). The call has no mark: `plus(q[0]);`. `inout` is only special in front of a parameter and can still be used as a name.
 * `-> type` can be left out for a function that returns nothing. `-> ()` means the same.
 * Between the header and the body there can be [promises](promises.md) about what the function does:
 

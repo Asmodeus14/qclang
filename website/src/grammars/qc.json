@@ -5,6 +5,7 @@
   "patterns": [
     { "include": "#comments" },
     { "include": "#promise" },
+    { "include": "#inout" },
     { "include": "#code" }
   ],
   "repository": {
@@ -24,6 +25,11 @@
         { "name": "keyword.other.promise.qc", "match": "\\b(given|expect|any|exactly|same|as|input)\\b" },
         { "include": "#code" }
       ]
+    },
+    "inout": {
+      "comment": "Only in front of a parameter. It can also be the name of a variable.",
+      "name": "storage.modifier.qc",
+      "match": "\\binout\\b(?=\\s+[A-Za-z_])"
     },
     "code": {
       "patterns": [

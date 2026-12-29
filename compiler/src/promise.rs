@@ -230,7 +230,7 @@ fn promise_form(
                 );
             }
             let digits: Vec<_> = list.iter().map(|p| &p.digits).collect();
-            check_labels(&digits, &outputs, name)?;
+            check_labels(&digits, &outputs, function)?;
             check_total(list)
         }
         Expect::State(terms) => {
@@ -250,7 +250,7 @@ fn promise_form(
                 );
             }
             let digits: Vec<_> = terms.iter().map(|t| &t.digits).collect();
-            check_labels(&digits, &outputs, name)?;
+            check_labels(&digits, &outputs, function)?;
             Target::new(terms).map(|_| ())
         }
         Expect::SameAsInput => {
@@ -329,16 +329,19 @@ fn input_parts(function: &Function, types: &TypeRegistry) -> Vec<Part> {
         .collect()
 }
 
-/// The qubits and bits of the result.
+/// The qubits and bits of the result: first the `inout` parameters, then the returned value.
 fn output_parts(function: &Function, types: &TypeRegistry) -> Vec<Part> {
     if result_is_params(function, types) {
         let mut parts = input_parts(function, types);
         parts.retain(|part| *part == Part::Qubit);
         return parts;
     }
-    let mut parts = type_parts(&function.return_type, types);
-    parts.retain(|part| !matches!(part, Part::Value(_)));
-    parts
+    let inout = function.params.iter().filter(|p| p.inout).map(|p| &p.ty);
+    inout
+        .chain([&function.return_type])
+        .flat_map(|ty| type_parts(ty, types))
+        .filter(|part| !matches!(part, Part::Value(_)))
+        .collect()
 }
 
 fn returned_values(function: &Function, types: &TypeRegistry) -> Vec<Type> {
@@ -388,7 +391,7 @@ fn label(digits: &[u8]) -> String {
     digits.iter().map(|d| char::from(b'0' + d)).collect()
 }
 
-fn check_labels(labels: &[&Vec<u8>], outputs: &[Part], name: &str) -> Form<()> {
+fn check_labels(labels: &[&Vec<u8>], outputs: &[Part], function: &Function) -> Form<()> {
     for (i, digits) in labels.iter().enumerate() {
         if digits.len() != outputs.len() {
             return wrong(
@@ -396,10 +399,14 @@ fn check_labels(labels: &[&Vec<u8>], outputs: &[Part], name: &str) -> Form<()> {
                     "'{}' has {}, but the result of '{}' has {}",
                     label(digits),
                     count(digits.len(), "digit"),
-                    name,
+                    function.name,
                     describe_parts(outputs)
                 ),
-                "Use one digit for each, from left to right",
+                if function.has_inout() {
+                    "Use one digit for each: first the `inout` parameters, then the returned value"
+                } else {
+                    "Use one digit for each, from left to right"
+                },
             );
         }
         if labels[..i].contains(digits) {

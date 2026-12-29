@@ -67,6 +67,32 @@ fn bell(a: qubit, b: qubit)
 }
 ```
 
+If the function has [`inout` parameters](affine-ownership.md#10-inout-qubits-come-back), they are the first digits of the result, in their order. The returned value comes after them:
+
+```rust
+// Are the two qubits different? Both stay with the caller.
+fn parity(inout a: qubit, inout b: qubit) -> cbit
+    given 01 expect 011: 100%        // a, b, and the returned bit
+    given 11 expect 110: 100%
+{
+    qubit helper = |0>;
+    CNOT(a, helper);
+    CNOT(b, helper);
+    return measure(helper);
+}
+```
+
+| Function | Digits of the result |
+|---|---|
+| `fn f(inout a: qubit, inout b: qubit)` | `a`, `b` |
+| `fn f(inout a: qubit, inout b: qubit) -> cbit` | `a`, `b`, the returned bit |
+| `fn f(inout a: qubit, b: qubit) -> cbit` | `a`, the returned bit. `b` is used up |
+| `fn f(inout a: qubit) -> qubit` | `a`, the returned qubit |
+| `fn f(a: qubit, b: qubit) -> cbit` | the returned bit |
+| `fn f(a: qubit, b: qubit)` | `a`, `b` |
+
+The percentages of `parity` do not show phases. `given any expect same as ...` with a second version of the function does, also next to a returned bit. `same as` compares digits, so a function with `inout` can be compared with one that returns its qubits.
+
 ## Percentages
 
 ```rust

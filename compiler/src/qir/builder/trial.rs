@@ -78,11 +78,13 @@ pub fn is_setting(ty: &Type, types: &TypeRegistry) -> bool {
     )
 }
 
-/// Whether the result of a function is read from its parameters, because it returns no qubit or bit.
+/// Whether the result of a function is read from all its parameters, because it returns no qubit or
+/// bit, and no parameter is `inout`.
 pub fn result_is_params(function: &Function, types: &TypeRegistry) -> bool {
-    type_parts(&function.return_type, types)
-        .iter()
-        .all(|part| matches!(part, Part::Value(_)))
+    !function.has_inout()
+        && type_parts(&function.return_type, types)
+            .iter()
+            .all(|part| matches!(part, Part::Value(_)))
 }
 
 impl QirBuilder {
@@ -146,6 +148,7 @@ impl QirBuilder {
         let mut values = input.values.iter();
         let mut params = HashMap::new();
         for param in &function.params {
+            let first = trial.inputs.len();
             let value = if is_setting(&param.ty, &self.types) {
                 let Some(expr) = values.next() else {
                     return self.fail(
@@ -163,6 +166,9 @@ impl QirBuilder {
             } else {
                 self.trial_input(&param.ty, &param.name, &mut digits, trial, func)
             };
+            if param.inout {
+                trial.outputs.extend_from_slice(&trial.inputs[first..]);
+            }
             Self::name_qubits(&param.name, &value, func);
             params.insert(param.name.clone(), value);
         }

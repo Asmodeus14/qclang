@@ -1,6 +1,6 @@
 # RFC: modules and a standard library
 
-**Status:** proposal of 27 December 2026, changed on 28 December. The rules of [step 2](#step-2-named-registers-st-1) and [step 4](#step-4-qubits-that-come-back-inout) are decided. Only step 1 has code. Nothing else on this page works yet, unless it says so.
+**Status:** proposal of 27 December 2026, changed on 28 December. The rules of [step 2](#step-2-named-registers-st-1) and [step 4](#step-4-qubits-that-come-back-inout) are decided. Steps 1 and 4 have code. Nothing else on this page works yet, unless it says so.
 
 QCLang programs are single files, and every program starts from zero. In the [bug contest](../../benchmarks/stage3/RESULTS.md), eleven of 20 programs had to build a Toffoli or a controlled rotation before they could begin. This page plans two things that belong together: programs with several files, and a library `std` that comes with the compiler.
 
@@ -297,6 +297,8 @@ Two things to watch: `cargo publish` and a Python source distribution do not pic
 
 ## Step 4: qubits that come back (`inout`)
 
+**Implemented** as described here. The language pages have the rules for users: [Affine ownership](../language/affine-ownership.md#10-inout-qubits-come-back) and [Promises](../language/promises.md#the-result).
+
 A gate leaves its qubits with the caller: after `H(q[0]);`, `q` is still whole. A function takes them away. With `inout`, a function works like a gate:
 
 ```rust
@@ -483,7 +485,7 @@ fn add2_into(inout a: qreg[2], inout b: qreg[2], inout sum: qreg[3])
 
 In `full_adder`, the two single inputs are for the reader. The last promise covers all 16 inputs and every superposition of them, including phases. `add2_into` still needs a promise like that one: with its three single inputs, one of its gates can be left out and nobody notices, because the first carry is always 0. [Rule 4](#rules-for-every-function) finds this.
 
-This does not compile yet, because of `inout`. The promises were checked without that word, and with the calls of `full_adder` pasted in by hand. All of them hold.
+This compiles, and all of its promises hold. A test in `compiler/tests/inout.rs` checks the block above.
 
 To see whether this plan can work, 15 functions of both tiers were written as a test, with returned qubits instead of `inout`: `bell`, `uniform4`, `ghz4`, `w3`, `ccz`, `c3x`, `full_adder`, `increment3`, `add2`, `qft3`, `grover_diffuser3`, `bernstein_vazirani3`, `superdense_coding`, `exp_zz` and a corrected bit-flip code. All 56 promises hold. In the functions for states, arithmetic and algorithms, each of the 80 gates was also left out once, and a promise noticed every time. The bit-flip code did not pass this test: it returned only one of its three qubits, so two of its corrections had no effect on any result. A library version has to return all three.
 

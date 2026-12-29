@@ -6,6 +6,10 @@
 // * No cloning: binding a quantum value to a new name (`let b: qubit = a;`),
 //   passing it to a function, returning it or storing it in a tuple/struct
 //   *moves* it. Any later use of the old name is an error.
+// * `inout` lends: an argument for an `inout` parameter is used like the operand
+//   of a gate, and nothing moves. In return, the function may not measure or
+//   move it, on any path (`give_back`), and no other argument of the same call
+//   may hold the same qubits (`check_call`).
 // * Measurement consumes: a qubit cannot be used (gate, measure, move) after
 //   it has been measured.
 // * A single gate application may not name the same qubit twice
@@ -17,7 +21,8 @@
 //   because it would be consumed again on the next iteration.
 // * Gates have a purpose: a function may drop a qubit, but not one whose gates
 //   cannot affect anything that is measured or returned. `main` is left out,
-//   because its final state can be the result of the program.
+//   because its final state can be the result of the program. An `inout`
+//   parameter goes back to the caller, so it counts there (`Flow`).
 //
 // Resources are tracked as *paths*: a variable, optionally followed by
 // constant indices (`q[2]`) and field names (`s.target`). An index that is not
@@ -33,13 +38,42 @@ use std::collections::{HashMap, HashSet};
 enum Seg {
     Index(i64),
     Field(String),
+    /// An index that is known after the loops are unrolled. Two of them are only certain to be the
+    /// same in one call, with the same text, or if a long one stands at the same place.
+    Computed(String, Option<(usize, usize)>),
+}
+
+impl Seg {
+    fn computed(index: &Expr) -> Self {
+        match short_text(index) {
+            Some(text) => Seg::Computed(text, None),
+            None => {
+                let span = index.span();
+                Seg::Computed("...".to_string(), Some((span.line, span.column)))
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
 struct Path {
     uid: usize,
+    name: String,
     segs: Vec<Seg>,
-    display: String,
+}
+
+impl std::fmt::Display for Path {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.name)?;
+        for seg in &self.segs {
+            match seg {
+                Seg::Index(i) => write!(f, "[{}]", i)?,
+                Seg::Field(field) => write!(f, ".{}", field)?,
+                Seg::Computed(text, _) => write!(f, "[{}]", text)?,
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Path {
@@ -59,10 +93,23 @@ enum How {
     Moved,
 }
 
+/// Where a moved value goes.
+#[derive(Debug, Clone, PartialEq)]
+enum Taker {
+    /// Another variable, a tuple or a struct.
+    Variable,
+    /// The value of a gate inside another expression, as in `CNOT(H(a), b)`.
+    Gate,
+    Function(String),
+    Measurement,
+    Return,
+}
+
 #[derive(Debug, Clone)]
 struct Consumed {
     path: Path,
     how: How,
+    taker: Taker,
     span: Span,
     /// Consumed on only one path through a branch.
     maybe: bool,
@@ -86,6 +133,13 @@ enum Ctx {
     Effect,
 }
 
+/// Qubits in an argument of a function that has `inout` parameters.
+struct Passed<'a> {
+    path: Path,
+    place: &'a Expr,
+    inout: bool,
+}
+
 /// What becomes of a quantum variable. Variables that share a gate, or hold the
 /// same qubits, are joined: what happens to one can matter for the others.
 #[derive(Debug, Clone)]
@@ -95,9 +149,125 @@ struct Life {
     is_param: bool,
     /// Another variable of the same group, or the variable itself.
     joined: usize,
-    last_gate: Option<Span>,
+    /// The last gate, or call of a function that applies gates.
+    last_gate: Option<(Span, Change)>,
     /// Measured, returned or given to a function.
     used: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Change {
+    Gate,
+    Call,
+}
+
+/// The quantum variables of one function, and how they meet.
+#[derive(Debug, Clone, Default)]
+struct Flow {
+    lives: HashMap<usize, Life>,
+    params: Vec<Option<usize>>,
+    /// Calls of functions with `inout` parameters. What they do to their arguments is known when
+    /// all functions have been looked at.
+    calls: Vec<Lent>,
+}
+
+/// A call of a function with `inout` parameters.
+#[derive(Debug, Clone)]
+struct Lent {
+    callee: String,
+    span: Span,
+    /// The variables in each argument.
+    args: Vec<Vec<usize>>,
+}
+
+/// What a function does to a quantum parameter.
+#[derive(Debug, Clone)]
+struct Effect {
+    inout: bool,
+    /// The same number for parameters that can influence each other.
+    group: usize,
+    changed: bool,
+    /// It can influence a measurement, or something that the function returns.
+    used: bool,
+}
+
+impl Flow {
+    /// The variable that stands for the whole group of `uid`.
+    fn group(&self, mut uid: usize) -> usize {
+        while self.lives[&uid].joined != uid {
+            uid = self.lives[&uid].joined;
+        }
+        uid
+    }
+
+    fn join(&mut self, uids: &[usize]) {
+        for pair in uids.windows(2) {
+            let (from, to) = (self.group(pair[0]), self.group(pair[1]));
+            self.lives.entry(from).and_modify(|life| life.joined = to);
+        }
+    }
+
+    fn use_up(&mut self, uids: &[usize]) {
+        for uid in uids {
+            self.lives.entry(*uid).and_modify(|life| life.used = true);
+        }
+    }
+
+    fn change(&mut self, uids: &[usize], span: &Span, change: Change) {
+        for uid in uids {
+            self.lives.entry(*uid).and_modify(|life| {
+                let place = |span: &Span| (span.line, span.column);
+                match &life.last_gate {
+                    // Calls are added after the gates of the whole function.
+                    Some((last, _)) if place(last) > place(span) => {}
+                    _ => life.last_gate = Some((span.clone(), change)),
+                }
+            });
+        }
+    }
+
+    /// Treat `call` like the gates inside the function.
+    fn apply(&mut self, call: &Lent, effects: &[Option<Effect>]) {
+        let mut groups: HashMap<usize, Vec<usize>> = HashMap::new();
+        for (uids, effect) in call.args.iter().zip(effects) {
+            let Some(effect) = effect else { continue };
+            let mut others = effects.iter().flatten();
+            let comes_back = others.any(|other| other.inout && other.group == effect.group);
+            if effect.used || !comes_back {
+                self.use_up(uids);
+            }
+            if effect.changed {
+                self.change(uids, &call.span, Change::Call);
+            }
+            groups.entry(effect.group).or_default().extend(uids);
+        }
+        for uids in groups.values() {
+            self.join(uids);
+        }
+    }
+
+    fn effects(&self, function: &Function) -> Vec<Option<Effect>> {
+        // By group: whether it is changed, and whether it is used.
+        let mut groups: HashMap<usize, (bool, bool)> = HashMap::new();
+        for (uid, life) in &self.lives {
+            let (changed, used) = groups.entry(self.group(*uid)).or_default();
+            *changed |= life.last_gate.is_some();
+            *used |= life.used;
+        }
+        let params = function.params.iter().zip(&self.params);
+        params
+            .map(|(param, uid)| {
+                let group = self.group((*uid)?);
+                let (changed, used) = groups[&group];
+                Some(Effect {
+                    inout: param.inout,
+                    group,
+                    changed,
+                    used,
+                })
+            })
+            .collect()
+    }
 }
 
 /// Gates that cannot affect any result.
@@ -119,8 +289,17 @@ pub struct OwnershipChecker {
     returned: bool,
     /// For each enclosing loop: what was consumed at each `break`/`continue`.
     loop_exits: Vec<Vec<Consumed>>,
-    /// The quantum variables of the function being checked.
-    lives: HashMap<usize, Life>,
+    /// Where a value goes that moves now.
+    taker: Taker,
+    /// Which parameters of each function are `inout`. Functions without one are left out.
+    signatures: HashMap<String, Vec<bool>>,
+    /// The `inout` parameters of the function being checked.
+    lent: HashMap<usize, Param>,
+    /// What was consumed at each end of the function.
+    ends: Vec<Vec<Consumed>>,
+    /// The quantum variables of the function being checked, and of those before it.
+    flow: Flow,
+    flows: HashMap<String, Flow>,
     unused: Vec<Unused>,
     /// The function being checked, and which functions each one calls.
     function: String,
@@ -143,7 +322,12 @@ impl OwnershipChecker {
             consumed: Vec::new(),
             returned: false,
             loop_exits: Vec::new(),
-            lives: HashMap::new(),
+            taker: Taker::Variable,
+            signatures: HashMap::new(),
+            lent: HashMap::new(),
+            ends: Vec::new(),
+            flow: Flow::default(),
+            flows: HashMap::new(),
             unused: Vec::new(),
             function: String::new(),
             calls: HashMap::new(),
@@ -164,9 +348,15 @@ impl OwnershipChecker {
             self.type_registry.add_struct_def(struct_def.clone());
         }
 
+        for function in program.functions.iter().filter(|f| f.has_inout()) {
+            let params = function.params.iter().map(|p| p.inout).collect();
+            self.signatures.insert(function.name.clone(), params);
+        }
+
         for function in &program.functions {
             self.check_function(function);
         }
+        self.find_unused(program);
         self.report_unused(program);
 
         if self.errors.is_empty() {
@@ -178,21 +368,90 @@ impl OwnershipChecker {
 
     fn check_function(&mut self, function: &Function) {
         self.consumed.clear();
-        self.lives.clear();
+        self.lent.clear();
+        self.ends.clear();
         self.function = function.name.clone();
         self.returned = false;
         self.scopes.push(HashMap::new());
         for param in &function.params {
             self.declare(&param.name, &param.ty);
-            self.begin_life(&param.name, &param.span, true);
+            let uid = self.begin_life(&param.name, &param.span, true);
+            self.flow.params.push(uid);
+            if let Some(uid) = uid.filter(|_| param.inout) {
+                self.lent.insert(uid, param.clone());
+            }
         }
         for stmt in &function.body {
             self.check_statement(stmt);
         }
+        self.end_function();
+        self.give_back();
         self.scopes.pop();
-        if function.name != "main" {
-            self.find_unused();
+        let flow = std::mem::take(&mut self.flow);
+        self.flows.insert(function.name.clone(), flow);
+    }
+
+    /// One of the places where the function gives its `inout` parameters back.
+    fn end_function(&mut self) {
+        if !self.returned && !self.lent.is_empty() {
+            let mut gone = self.consumed.clone();
+            gone.retain(|c| self.lent.contains_key(&c.path.uid));
+            self.ends.push(gone);
         }
+        self.returned = true;
+    }
+
+    /// Every `inout` parameter has to be there at every end of the function.
+    fn give_back(&mut self) {
+        let mut lost: Vec<&Consumed> = Vec::new();
+        for c in self.ends.iter().flatten() {
+            if !lost.iter().any(|l| l.path.same(&c.path)) {
+                lost.push(c);
+            }
+        }
+        lost.sort_by_key(|c| (c.span.line, c.span.column));
+        for c in lost {
+            let gone = |end: &Vec<Consumed>| end.iter().any(|e| !e.maybe && e.path.same(&c.path));
+            let always = self.ends.iter().all(gone);
+            let param = &self.lent[&c.path.uid];
+            let register = c.path.segs.is_empty() && self.is_register(&param.ty);
+            let what = if register { "register" } else { "qubit" };
+            let (name, function) = (&c.path, &self.function);
+            let measured = How::Measured == c.how || c.taker == Taker::Measurement;
+            let (happens, hint) = match &c.taker {
+                _ if measured => (
+                    "measured".to_string(),
+                    format!("Measure a helper qubit instead, or remove `inout` if '{function}' uses up the {what}"),
+                ),
+                Taker::Function(callee) => (
+                    format!("moved into '{callee}'"),
+                    format!("If '{callee}' gives the {what} back, make its parameter `inout` too"),
+                ),
+                Taker::Gate => (
+                    "moved".to_string(),
+                    format!("Apply the gate in a statement of its own, and then use '{name}' itself"),
+                ),
+                Taker::Return => (
+                    "returned".to_string(),
+                    format!("Leave '{name}' out of the `return`"),
+                ),
+                _ => ("moved".to_string(), format!("Use '{name}' itself")),
+            };
+            let consequence = match c.taker {
+                Taker::Return if !measured => ", but it goes back to the caller anyway",
+                _ if always => ", so the caller cannot get it back",
+                _ => " on one path, so the caller cannot get it back",
+            };
+            let message = format!("`inout` {what} '{name}' is {happens}{consequence}");
+            let label = format!("given back when '{function}' ends");
+            let detail = format!(" (declared at line {})", param.span.line);
+            let error = Diagnostic::error(Phase::Ownership, &c.span, message, hint);
+            self.errors.push(error.relate(&param.span, &label, detail));
+        }
+    }
+
+    fn is_register(&self, ty: &Type) -> bool {
+        matches!(self.type_registry.resolve_type(ty), Ok(Type::Qreg(_)))
     }
 
     /// Follow a variable that was just declared, if it holds qubits.
@@ -210,38 +469,18 @@ impl OwnershipChecker {
             last_gate: None,
             used: false,
         };
-        self.lives.insert(uid, life);
+        self.flow.lives.insert(uid, life);
         Some(uid)
     }
 
-    /// The variable that stands for the whole group of `uid`.
-    fn group(&self, mut uid: usize) -> usize {
-        while self.lives[&uid].joined != uid {
-            uid = self.lives[&uid].joined;
-        }
-        uid
-    }
-
-    fn join(&mut self, uids: &[usize]) {
-        for pair in uids.windows(2) {
-            let (from, to) = (self.group(pair[0]), self.group(pair[1]));
-            self.lives.entry(from).and_modify(|life| life.joined = to);
-        }
-    }
-
-    fn use_up(&mut self, uids: &[usize]) {
-        for uid in uids {
-            self.lives.entry(*uid).and_modify(|life| life.used = true);
-        }
-    }
-
     /// Note what an expression does with quantum variables, and return those whose
-    /// qubits its value holds. A call counts as a use, whatever the function does.
+    /// qubits its value holds. A call counts as a use, whatever the function does,
+    /// unless it has `inout` parameters.
     fn follow(&mut self, expr: &Expr) -> Vec<usize> {
         match expr {
             Expr::Variable(name, _) => {
                 let uid = self.lookup(name).map(|(uid, _)| *uid);
-                uid.filter(|uid| self.lives.contains_key(uid))
+                uid.filter(|uid| self.flow.lives.contains_key(uid))
                     .into_iter()
                     .collect()
             }
@@ -252,24 +491,25 @@ impl OwnershipChecker {
             Expr::MemberAccess(base, _, _) => self.follow(base),
             Expr::Measure(arg, _) => {
                 let measured = self.follow(arg);
-                self.use_up(&measured);
+                self.flow.use_up(&measured);
                 Vec::new()
             }
-            Expr::Call(callee, args, _) => {
-                let given = self.follow_all(args);
-                self.use_up(&given);
+            Expr::Call(callee, args, span) => {
+                let args: Vec<_> = args.iter().map(|arg| self.follow(arg)).collect();
+                if self.signatures.contains_key(callee) {
+                    let (callee, span) = (callee.clone(), span.clone());
+                    self.flow.calls.push(Lent { callee, span, args });
+                } else {
+                    self.flow.use_up(&args.concat());
+                }
                 let caller = self.function.clone();
                 self.calls.entry(caller).or_default().insert(callee.clone());
                 Vec::new()
             }
             Expr::GateApply(_, args, span) => {
                 let operands = self.follow_all(args);
-                for uid in &operands {
-                    self.lives
-                        .entry(*uid)
-                        .and_modify(|life| life.last_gate = Some(span.clone()));
-                }
-                self.join(&operands);
+                self.flow.change(&operands, span, Change::Gate);
+                self.flow.join(&operands);
                 operands
             }
             Expr::Tuple(values, _) => self.follow_all(values),
@@ -290,21 +530,71 @@ impl OwnershipChecker {
         exprs.into_iter().flat_map(|e| self.follow(e)).collect()
     }
 
-    /// The groups of the finished function that have a gate and were never used.
-    fn find_unused(&mut self) {
+    /// Look at every function, after those that it calls.
+    fn find_unused(&mut self, program: &Program) {
+        let mut effects: HashMap<&str, Vec<Option<Effect>>> = HashMap::new();
+        let mut unused: HashMap<&str, Vec<Unused>> = HashMap::new();
+        for function in self.callees_first(program) {
+            let name = function.name.as_str();
+            let mut flow = self.flows.remove(name).unwrap_or_default();
+            for call in std::mem::take(&mut flow.calls) {
+                flow.apply(&call, &effects[call.callee.as_str()]);
+            }
+            if function.has_inout() {
+                effects.insert(name, flow.effects(function));
+            }
+            let params = function.params.iter().zip(&flow.params);
+            let returned = params.filter_map(|(param, uid)| uid.filter(|_| param.inout));
+            let returned: Vec<usize> = returned.collect();
+            flow.use_up(&returned);
+            if name != "main" {
+                unused.insert(name, Self::unused_in(name, &flow));
+            }
+        }
+        for function in &program.functions {
+            self.unused
+                .extend(unused.remove(function.name.as_str()).unwrap_or_default());
+        }
+    }
+
+    /// The type checker has made sure that no function leads back to itself.
+    fn callees_first<'a>(&self, program: &'a Program) -> Vec<&'a Function> {
+        let functions = program.functions.iter();
+        let by_name: HashMap<&str, &Function> = functions.map(|f| (f.name.as_str(), f)).collect();
+        let mut order = Vec::new();
+        let mut seen: HashSet<&str> = HashSet::new();
+        for function in &program.functions {
+            // `true` once everything that the function calls is in `order`.
+            let mut todo = vec![(function, false)];
+            while let Some((function, ready)) = todo.pop() {
+                if ready {
+                    order.push(function);
+                } else if seen.insert(&function.name) {
+                    todo.push((function, true));
+                    let callees = self.calls.get(&function.name).into_iter().flatten();
+                    let callees = callees.filter_map(|name| by_name.get(name.as_str()));
+                    todo.extend(callees.map(|callee| (*callee, false)));
+                }
+            }
+        }
+        order
+    }
+
+    /// The groups of a function that have a gate and were never used.
+    fn unused_in(function: &str, flow: &Flow) -> Vec<Unused> {
         let mut groups: HashMap<usize, Vec<usize>> = HashMap::new();
-        for uid in self.lives.keys() {
-            groups.entry(self.group(*uid)).or_default().push(*uid);
+        for uid in flow.lives.keys() {
+            groups.entry(flow.group(*uid)).or_default().push(*uid);
         }
         let mut found = Vec::new();
         for mut group in groups.into_values() {
             group.sort_unstable();
-            let lives: Vec<&Life> = group.iter().map(|uid| &self.lives[uid]).collect();
+            let lives: Vec<&Life> = group.iter().map(|uid| &flow.lives[uid]).collect();
             if lives.iter().any(|life| life.used) {
                 continue;
             }
             let first = lives.iter().find_map(|l| Some((l, l.last_gate.as_ref()?)));
-            let Some((life, gate)) = first else {
+            let Some((life, (gate, change))) = first else {
                 continue;
             };
             let error = Diagnostic::error(
@@ -316,19 +606,22 @@ impl OwnershipChecker {
                 ),
                 "Measure it, return it, or remove its gates",
             );
-            let detail = format!(" (last gate at line {})", gate.line);
+            let last = match change {
+                Change::Gate => "last gate",
+                Change::Call => "last changed",
+            };
+            let detail = format!(" ({} at line {})", last, gate.line);
             found.push((
                 group[0],
                 Unused {
-                    function: self.function.clone(),
+                    function: function.to_string(),
                     in_params: lives.iter().any(|life| life.is_param),
-                    error: error.relate(gate, "last gate here", detail),
+                    error: error.relate(gate, &format!("{} here", last), detail),
                 },
             ));
         }
         found.sort_by_key(|(uid, _)| *uid);
-        self.unused
-            .extend(found.into_iter().map(|(_, unused)| unused));
+        found.into_iter().map(|(_, unused)| unused).collect()
     }
 
     /// Report gates without effect, except on parameters that a promise looks at:
@@ -400,7 +693,7 @@ impl OwnershipChecker {
                 let mut held = self.evaluate(expr, Ctx::Value);
                 self.declare(name, ty);
                 held.extend(self.begin_life(name, span, false));
-                self.join(&held);
+                self.flow.join(&held);
             }
             Stmt::Assign(_, expr, _) => {
                 self.evaluate(expr, Ctx::Value);
@@ -410,10 +703,12 @@ impl OwnershipChecker {
             }
             Stmt::Return(expr, _) => {
                 if let Some(expr) = expr {
+                    self.taker = Taker::Return;
                     let returned = self.evaluate(expr, Ctx::Value);
-                    self.use_up(&returned);
+                    self.taker = Taker::Variable;
+                    self.flow.use_up(&returned);
                 }
-                self.returned = true;
+                self.end_function();
             }
             Stmt::Block(stmts, _) => {
                 self.scopes.push(HashMap::new());
@@ -534,7 +829,9 @@ impl OwnershipChecker {
 
         let mut offenders: Vec<Consumed> = Vec::new();
         for c in reached {
+            // `give_back` reports what an `inout` parameter loses.
             if c.path.uid < outer_uid_limit
+                && !self.lent.contains_key(&c.path.uid)
                 && !before.iter().any(|b| b.path.same(&c.path))
                 && !offenders.iter().any(|o| o.path.same(&c.path))
             {
@@ -547,7 +844,7 @@ impl OwnershipChecker {
                 &c.span,
                 format!(
                     "Quantum value '{}' is {} inside a loop but declared outside it; it would be consumed again on the next iteration",
-                    c.path.display,
+                    c.path,
                     if c.how == How::Measured { "measured" } else { "moved" }
                 ),
                 "Declare the qubit inside the loop, or index a register with the loop variable (e.g. measure(q[i]))",
@@ -555,45 +852,39 @@ impl OwnershipChecker {
         }
     }
 
-    /// Resolve an lvalue-like expression to a resource path. Returns the path
-    /// and whether it is *precise* (every index is a literal).
-    fn path_of(&self, expr: &Expr) -> Option<(Path, bool)> {
-        match expr {
+    /// Resolve an lvalue-like expression to a resource path.
+    fn full_path(&self, expr: &Expr) -> Option<Path> {
+        let (base, seg) = match expr {
             Expr::Variable(name, _) => {
                 let (uid, _) = self.lookup(name)?;
-                Some((
-                    Path {
-                        uid: *uid,
-                        segs: Vec::new(),
-                        display: name.clone(),
-                    },
-                    true,
-                ))
+                return Some(Path {
+                    uid: *uid,
+                    name: name.clone(),
+                    segs: Vec::new(),
+                });
             }
-            Expr::Index(base, index, _) => {
-                let (mut path, precise) = self.path_of(base)?;
-                if !precise {
-                    return Some((path, false));
-                }
-                match index.as_ref() {
-                    Expr::LiteralInt(i, _) => {
-                        path.segs.push(Seg::Index(*i));
-                        path.display = format!("{}[{}]", path.display, i);
-                        Some((path, true))
-                    }
-                    _ => Some((path, false)),
-                }
+            Expr::Index(base, index, _) => match index.as_ref() {
+                Expr::LiteralInt(i, _) => (base, Seg::Index(*i)),
+                index => (base, Seg::computed(index)),
+            },
+            Expr::MemberAccess(base, field, _) => (base, Seg::Field(field.clone())),
+            _ => return None,
+        };
+        let mut path = self.full_path(base)?;
+        path.segs.push(seg);
+        Some(path)
+    }
+
+    /// The path up to the first index that is not a literal, and whether there is none.
+    fn path_of(&self, expr: &Expr) -> Option<(Path, bool)> {
+        let mut path = self.full_path(expr)?;
+        let mut segs = path.segs.iter();
+        match segs.position(|seg| matches!(seg, Seg::Computed(..))) {
+            Some(known) => {
+                path.segs.truncate(known);
+                Some((path, false))
             }
-            Expr::MemberAccess(base, field, _) => {
-                let (mut path, precise) = self.path_of(base)?;
-                if !precise {
-                    return Some((path, false));
-                }
-                path.segs.push(Seg::Field(field.clone()));
-                path.display = format!("{}.{}", path.display, field);
-                Some((path, true))
-            }
-            _ => None,
+            None => Some((path, true)),
         }
     }
 
@@ -649,25 +940,25 @@ impl OwnershipChecker {
             let line = c.span.line;
             let (message, detail, label, hint) = match (c.how, c.maybe) {
                 (How::Measured, false) if action == Action::Measure => (
-                    format!("Qubit '{}' is measured twice", path.display),
+                    format!("Qubit '{}' is measured twice", path),
                     format!(" (already measured at line {})", line),
                     "first measured here",
                     "Measurement consumes a qubit; use the first result again instead",
                 ),
                 (How::Measured, false) => (
-                    format!("Qubit '{}' used after measurement", path.display),
+                    format!("Qubit '{}' used after measurement", path),
                     format!(" (measured at line {})", line),
                     "measured here",
                     "Measurement consumes the qubit. Do this before measuring, or use a new qubit",
                 ),
                 (How::Measured, true) => (
-                    format!("Qubit '{}' may have been measured", path.display),
+                    format!("Qubit '{}' may have been measured", path),
                     format!(" (in a branch at line {})", line),
                     "measured here, on only one path",
                     "Measure the qubit on every path, or only after the branch",
                 ),
                 (How::Moved, maybe) => (
-                    format!("Use of moved quantum value '{}'", path.display),
+                    format!("Use of moved quantum value '{}'", path),
                     format!(
                         " ({}moved at line {})",
                         if maybe { "possibly " } else { "" },
@@ -691,13 +982,142 @@ impl OwnershipChecker {
             Action::Measure => How::Measured,
             Action::Move => How::Moved,
         };
-        if precise {
-            self.consumed.push(Consumed {
-                path,
-                how,
-                span: expr.span().clone(),
-                maybe: false,
+        // Which element of an `inout` register it is does not matter: none may be missing.
+        let path = match self.full_path(expr) {
+            Some(full) if self.lent.contains_key(&path.uid) => full,
+            _ if precise => path,
+            _ => return,
+        };
+        self.consumed.push(Consumed {
+            path,
+            how,
+            taker: self.taker.clone(),
+            span: expr.span().clone(),
+            maybe: false,
+        });
+    }
+
+    /// Check an expression whose value goes to `taker`.
+    fn hand_over(&mut self, expr: &Expr, taker: Taker) {
+        let outer = std::mem::replace(&mut self.taker, taker);
+        self.check_expr(expr, Ctx::Value);
+        self.taker = outer;
+    }
+
+    /// Check a call. No other argument may hold the qubits of an `inout` argument, and they may
+    /// not be measured or moved before the function has ended.
+    fn check_call(&mut self, name: &str, args: &[Expr]) {
+        let taker = Taker::Function(name.to_string());
+        let Some(signature) = self.signatures.get(name).cloned() else {
+            for arg in args {
+                self.hand_over(arg, taker.clone());
+            }
+            return;
+        };
+        let mut passed: Vec<Passed> = Vec::new();
+        for (arg, inout) in args.iter().zip(signature) {
+            let held = self.held(arg, inout);
+            let twice = held.iter().find_map(|new| {
+                let clash =
+                    |old: &&Passed| (old.inout || new.inout) && old.path.overlaps(&new.path);
+                Some((passed.iter().find(clash)?, new))
             });
+            let before = self.consumed.len();
+            if !inout {
+                self.hand_over(arg, taker.clone());
+            } else if twice.is_none() {
+                self.touch(arg, Action::Use);
+            }
+            match twice {
+                Some((first, second)) => {
+                    let error = self.passed_twice(name, first, second);
+                    self.errors.push(error);
+                }
+                None => self.check_in_use(name, &passed, before),
+            }
+            passed.extend(held);
+        }
+    }
+
+    /// The places whose qubits the value of an argument holds.
+    fn held<'a>(&self, arg: &'a Expr, inout: bool) -> Vec<Passed<'a>> {
+        let mut found = Vec::new();
+        let mut todo = vec![arg];
+        while let Some(expr) = todo.pop() {
+            match expr {
+                Expr::GateApply(_, args, _) => todo.extend(args.first()),
+                Expr::Tuple(values, _) => todo.extend(values.iter().rev()),
+                Expr::StructLiteral(_, fields, _) => {
+                    todo.extend(fields.iter().rev().map(|(_, value)| value));
+                }
+                place if self.is_quantum(place) => {
+                    let path = self.full_path(place);
+                    found.extend(path.map(|path| Passed { path, place, inout }));
+                }
+                _ => {}
+            }
+        }
+        found
+    }
+
+    /// `foo(q[0], q)`, where one of the two parameters is `inout`.
+    fn passed_twice(&self, name: &str, first: &Passed, second: &Passed) -> Diagnostic {
+        let (inner, outer) = if second.path.segs.len() < first.path.segs.len() {
+            (first, second)
+        } else {
+            (second, first)
+        };
+        let kind = |passed: &Passed| match self.expr_type(passed.place) {
+            Some(Type::Qubit) => "qubit ",
+            Some(Type::Qreg(_)) => "register ",
+            _ => "",
+        };
+        let mut message = format!(
+            "{}'{}' is passed more than once to function '{}'",
+            kind(inner),
+            inner.path,
+            name
+        );
+        message[..1].make_ascii_uppercase();
+        let mut hint = "An `inout` argument needs qubits of its own".to_string();
+        if inner.path.segs.len() > outer.path.segs.len() {
+            let the = if kind(outer).is_empty() { "" } else { "the " };
+            let kind = kind(outer);
+            hint += &format!(
+                ", and {the}{kind}'{}' contains '{}'",
+                outer.path, inner.path
+            );
+        }
+        let error = Diagnostic::error(Phase::Ownership, second.place.span(), message, hint);
+        let first = first.place.span();
+        let detail = format!(" (first passed at line {})", first.line);
+        error.relate(first, "first passed here", detail)
+    }
+
+    /// `foo(a, measure(a))`: whether an argument has consumed an `inout` argument before it. Its
+    /// own entries in `consumed` start at `new`.
+    fn check_in_use(&mut self, name: &str, passed: &[Passed], new: usize) {
+        for c in &self.consumed[new..] {
+            let lent = |p: &&Passed| p.inout && p.path.overlaps(&c.path);
+            let Some(argument) = passed.iter().find(lent) else {
+                continue;
+            };
+            let how = match &c.taker {
+                _ if c.how == How::Measured => "measured".to_string(),
+                Taker::Measurement => "measured".to_string(),
+                Taker::Function(other) => format!("moved into '{other}'"),
+                _ => "moved".to_string(),
+            };
+            let error = Diagnostic::error(
+                Phase::Ownership,
+                &c.span,
+                format!("Qubit '{}' is {how} while function '{name}' uses it", c.path),
+                "An `inout` argument is in use during the whole call. Do this before or after the call",
+            );
+            let place = argument.place.span();
+            let detail = format!(" (passed to '{name}' at line {})", place.line);
+            self.errors
+                .push(error.relate(place, &format!("passed to '{name}' here"), detail));
         }
     }
 
@@ -718,7 +1138,7 @@ impl OwnershipChecker {
                 if self.is_quantum(arg) {
                     self.touch(arg, Action::Measure);
                 } else {
-                    self.check_expr(arg, Ctx::Value);
+                    self.hand_over(arg, Taker::Measurement);
                 }
             }
 
@@ -733,20 +1153,20 @@ impl OwnershipChecker {
                             {
                                 let message = format!(
                                     "Qubit '{}' is passed more than once to gate {}",
-                                    path.display,
+                                    path,
                                     crate::semantics::analyzer::gate_name(gate),
                                 );
                                 let hint = "A multi-qubit gate needs distinct qubits";
                                 let error =
                                     Diagnostic::error(Phase::Ownership, arg.span(), message, hint);
-                                let detail = format!(" (overlaps '{}')", prev.display);
+                                let detail = format!(" (overlaps '{}')", prev);
                                 self.errors
                                     .push(error.relate(place, "first used here", detail));
                             }
                             operands.push((path, arg.span()));
                         }
                     } else {
-                        self.check_expr(arg, Ctx::Value);
+                        self.hand_over(arg, Taker::Gate);
                     }
                 }
                 // `let b: qubit = H(a);` — the gate acts in place and its value
@@ -776,7 +1196,9 @@ impl OwnershipChecker {
 
             Expr::UnaryOp(_, operand, _) => self.check_expr(operand, Ctx::Value),
 
-            Expr::Call(_, args, _) | Expr::Tuple(args, _) => {
+            Expr::Call(name, args, _) => self.check_call(name, args),
+
+            Expr::Tuple(args, _) => {
                 for arg in args {
                     self.check_expr(arg, Ctx::Value);
                 }
@@ -794,5 +1216,23 @@ impl OwnershipChecker {
             | Expr::LiteralString(..)
             | Expr::LiteralQubit(..) => {}
         }
+    }
+}
+
+/// The text of an index such as `i` or `i + 1`, for messages.
+fn short_text(expr: &Expr) -> Option<String> {
+    let atom = |expr: &Expr| match expr {
+        Expr::Variable(name, _) => Some(name.clone()),
+        Expr::LiteralInt(i, _) => Some(i.to_string()),
+        _ => None,
+    };
+    match expr {
+        Expr::BinaryOp(
+            lhs,
+            op @ (BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div),
+            rhs,
+            _,
+        ) => Some(format!("{} {} {}", atom(lhs)?, op, atom(rhs)?)),
+        _ => atom(expr),
     }
 }

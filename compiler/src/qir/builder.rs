@@ -258,13 +258,31 @@ impl QirBuilder {
             );
         };
         let first_new_qubit = func.next_qubit_id;
+        let first_new_op = func.get_current_block_mut().ops.len();
         let mut params = HashMap::new();
+        let mut passed = Vec::new();
         for (param, arg) in callee.params.iter().zip(args) {
-            let value = self.take(arg, func)?;
+            let (value, place) = if param.inout {
+                // Nothing moves: the caller keeps the qubits.
+                let place = self.eval_place(arg, func)?;
+                (place.current.clone(), Some(place))
+            } else {
+                (self.take(arg, func)?, None)
+            };
+            if callee.has_inout() {
+                let at = SourceLoc::from(arg.span());
+                let qubits = held_qubits(&value);
+                self.check_passed_once(&qubits, place.is_some(), &passed, name, at, func)?;
+                passed.push(Passed { qubits, place, at });
+            }
+            if param.inout {
+                self.check_not_moved(&value, arg.span().into(), func)?;
+            }
             let value = self.widen(value, &param.ty);
             Self::name_qubits(&param.name, &value, func);
             params.insert(param.name.clone(), value);
         }
+        self.check_still_there(&passed, name, first_new_op, func)?;
         let value = self.inline_body(&callee, params, at, func)?;
         // Let the caller name the qubits that this call created.
         let (qubits, _) = resources(&value);
@@ -272,6 +290,82 @@ impl QirBuilder {
             func.qubit_names.remove(q);
         }
         Ok(value)
+    }
+
+    /// Now that loops are unrolled, compare the qubits of an argument with those before it. If
+    /// neither of the two is `inout`, the second one has already failed as a moved value.
+    fn check_passed_once(
+        &mut self,
+        qubits: &HashSet<QubitId>,
+        inout: bool,
+        passed: &[Passed],
+        name: &str,
+        at: SourceLoc,
+        func: &QirFunction,
+    ) -> Lower<()> {
+        for earlier in passed.iter().filter(|p| inout || p.place.is_some()) {
+            if let Some(qubit) = qubits.intersection(&earlier.qubits).min_by_key(|q| q.0) {
+                let error = Diagnostic::error(
+                    Phase::Ownership,
+                    &at.into(),
+                    format!(
+                        "Qubit '{}' is passed more than once to function '{}'",
+                        func.describe_qubit(*qubit),
+                        name
+                    ),
+                    "An `inout` argument needs qubits of its own",
+                );
+                let detail = format!(" (first passed at line {})", earlier.at.line);
+                return self.report(error.relate(&earlier.at.into(), "first passed here", detail));
+            }
+        }
+        Ok(())
+    }
+
+    /// An `inout` argument is in use during the whole call, so another argument may not measure or
+    /// move it.
+    fn check_still_there(
+        &mut self,
+        passed: &[Passed],
+        name: &str,
+        first_new_op: usize,
+        func: &mut QirFunction,
+    ) -> Lower<()> {
+        for argument in passed {
+            let Some(place) = &argument.place else {
+                continue;
+            };
+            let moved = place.slot(self).and_then(|slot| find_moved(slot));
+            let block = func.get_current_block_mut();
+            // A function can only measure what has moved into it, so this is a `measure` in the
+            // argument itself.
+            let measured = (first_new_op..block.ops.len()).find_map(|i| match &block.ops[i] {
+                QirOp::Measure { qubit, .. } if argument.qubits.contains(qubit) => {
+                    Some((*qubit, block.loc(i).unwrap_or(argument.at)))
+                }
+                _ => None,
+            });
+            let (how, (qubit, at)) = match (moved, measured) {
+                (Some(moved), _) => ("moved", moved),
+                (None, Some(measured)) => ("measured", measured),
+                (None, None) => continue,
+            };
+            let error = Diagnostic::error(
+                Phase::Ownership,
+                &at.into(),
+                format!(
+                    "Qubit '{}' is {} while function '{}' uses it",
+                    func.describe_qubit(qubit),
+                    how,
+                    name
+                ),
+                "An `inout` argument is in use during the whole call. Do this before or after the call",
+            );
+            let label = format!("passed to '{}' here", name);
+            let detail = format!(" (passed to '{}' at line {})", name, argument.at.line);
+            return self.report(error.relate(&argument.at.into(), &label, detail));
+        }
+        Ok(())
     }
 
     /// Lower the body of `callee`, with values for its parameters.
@@ -869,7 +963,7 @@ impl QirBuilder {
             self.shared_cbits.insert(cbit);
         }
         // The value of a gate or an assignment is its operand or target.
-        if is_place(expr) || matches!(expr, Expr::GateApply(..) | Expr::BinaryOp(..)) {
+        if expr.is_place() || matches!(expr, Expr::GateApply(..) | Expr::BinaryOp(..)) {
             let (qubits, cbits) = resources(&value);
             self.shared_cbits.extend(cbits);
             if !qubits.is_empty() {
@@ -1125,22 +1219,10 @@ impl QirBuilder {
                     Ok(Val::Array(qubits))
                 }
             }
-            _ if is_place(expr) => {
+            _ if expr.is_place() => {
                 let value = self.eval_place(expr, func)?.current;
-                match find_moved(&value) {
-                    Some((qubit, moved_at)) => {
-                        let name = func.describe_qubit(qubit);
-                        let error = Diagnostic::error(
-                            Phase::Ownership,
-                            &at.into(),
-                            format!("Use of moved quantum value '{}'", name),
-                            "Quantum values cannot be copied (no-cloning); use the new binding instead",
-                        );
-                        let detail = format!(" (moved at line {})", moved_at.line);
-                        self.report(error.relate(&moved_at.into(), "moved here", detail))
-                    }
-                    None => Ok(value),
-                }
+                self.check_not_moved(&value, at, func)?;
+                Ok(value)
             }
             Expr::Variable(name, _) => self.fail(
                 at,
@@ -1240,6 +1322,23 @@ impl QirBuilder {
                 Ok(Val::Struct(vals))
             }
         }
+    }
+
+    fn check_not_moved(&mut self, value: &Val, at: SourceLoc, func: &QirFunction) -> Lower<()> {
+        let Some((qubit, moved_at)) = find_moved(value) else {
+            return Ok(());
+        };
+        let error = Diagnostic::error(
+            Phase::Ownership,
+            &at.into(),
+            format!(
+                "Use of moved quantum value '{}'",
+                func.describe_qubit(qubit)
+            ),
+            "Quantum values cannot be copied (no-cloning); use the new binding instead",
+        );
+        let detail = format!(" (moved at line {})", moved_at.line);
+        self.report(error.relate(&moved_at.into(), "moved here", detail))
     }
 
     fn fold_binary(&mut self, op: &BinaryOp, l: Val, r: Val, at: SourceLoc) -> Lower<Val> {
@@ -1526,13 +1625,12 @@ const INT_RANGE: &str = "An int holds 64 bits; use float for larger numbers";
 const CBIT_VALUE: &str = "A cbit can only start as 0 or receive a measurement result; copying another cbit or a number into it cannot be written in the OpenQASM 3 output";
 const CBIT_HINT: &str = "Use the first cbit itself, or keep the value in an `int` or `bool`";
 
-/// A variable, or an element or field of one.
-fn is_place(expr: &Expr) -> bool {
-    match expr {
-        Expr::Variable(..) => true,
-        Expr::Index(base, _, _) | Expr::MemberAccess(base, _, _) => is_place(base),
-        _ => false,
-    }
+/// An argument of a function that has `inout` parameters.
+struct Passed {
+    qubits: HashSet<QubitId>,
+    /// Where an `inout` argument lives.
+    place: Option<Place>,
+    at: SourceLoc,
 }
 
 /// The values directly inside a compound value.
@@ -1556,6 +1654,14 @@ fn resources(v: &Val) -> (HashSet<QubitId>, HashSet<CbitId>) {
         }
     }
     (qubits, cbits)
+}
+
+/// Every qubit of a value, also those that have moved out of it.
+fn held_qubits(v: &Val) -> HashSet<QubitId> {
+    match v {
+        Val::Qubit(q) | Val::Moved(q, _) => HashSet::from([*q]),
+        _ => parts(v).into_iter().flat_map(held_qubits).collect(),
+    }
 }
 
 /// The value of something that is `a` or `b`, depending on a measurement.

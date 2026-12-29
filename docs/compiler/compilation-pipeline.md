@@ -48,7 +48,7 @@ Two passes. The first collects aliases, structs and **all** function signatures,
 
 ## 4. Ownership check
 
-Tracks moved and measured *resource paths* (`q`, `q[2]`, `s.field`) through statements, joins the branches that reach the following code, and rejects consumption of outer values inside loops. See [Affine ownership](../language/affine-ownership.md).
+Tracks moved and measured *resource paths* (`q`, `q[2]`, `s.field`) through statements, joins the branches that reach the following code, and rejects consumption of outer values inside loops. `inout` parameters have to be there at every end of the function, and no call may get one of their qubits twice. See [Affine ownership](../language/affine-ownership.md).
 
 ## 5. Lowering
 
@@ -58,7 +58,7 @@ The builder walks `main` with a scoped environment of compile-time values (`int`
 * folds expressions and evaluates angles and indices;
 * unrolls loops (100,000-iteration budget) and lowers only taken branches;
 * replaces each user function call with the function's body, using a new scope and new qubits (100,000 calls at most, nested up to 64 deep, and `MAX_CALL_NESTING` limits the code around them);
-* marks qubits as moved when they get another owner, so a later use through any index is an error;
+* marks qubits as moved when they get another owner, so a later use through any index is an error. Arguments for `inout` parameters do not move, but no call may get one of their qubits twice;
 * lowers both branches of an `if` on a measured bit from the same starting state, then joins them: a qubit consumed in either branch is gone, and a classical value that differs becomes a *run-time* value;
 * rejects `qif` and quantum operations under any other run-time control;
 * emits warnings for classical-only code that depends on measurements.

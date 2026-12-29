@@ -37,6 +37,7 @@ All qubits start in |0⟩ in OpenQASM. A `1` in the ket is prepared with an `x` 
 * `P(θ, q)` and `RZ(θ, q)` differ only by a global phase, which nobody can measure. Their controlled versions `CP` and `CRZ` are different gates.
 * A gate statement acts **in place**. `H(q);` changes `q` and does not create a new qubit.
 * A single-qubit gate applied to a whole `qreg` is applied to every element: `H(r);` emits `h r[0]; h r[1]; ...`.
+* A function with [`inout` parameters](affine-ownership.md#10-inout-qubits-come-back) can be used like a gate: `plus(q[0]);`.
 * Multi-qubit gates need distinct qubits ([affine rule 2](affine-ownership.md#2-gates-borrow-in-place)).
 * There is no `PI` constant yet. Write the number, or compute it from a `let`.
 

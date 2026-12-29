@@ -144,7 +144,7 @@ This table describes version 0.3.0.
 | Promises (`given ... expect ...`) | Implemented: percentages, exact states, `same as` another function; up to 10 input qubits (single-input promises up to 20) |
 | Classical code | Runs at compile time: arithmetic, loops, constant `if` |
 | `if`/`else` on a measurement result | Implemented as a real OpenQASM 3 `if`; tests one bit at a time |
-| Functions | Implemented by inlining; recursion is an error |
+| Functions | Implemented by inlining; recursion is an error. Newer than that version: `inout` parameters, which leave a qubit with the caller |
 | Gates | `H X Y Z S T RX RY RZ CNOT SWAP`. Newer than that version, so only in the [playground](https://asmodeus14.github.io/qclang/playground/) and in a [build from source](docs/getting-started/installation.md): `Sdg Tdg SX P CY CZ CH CP CRX CRY CRZ CCX CSWAP` |
 | OpenQASM 3 output | Implemented; checked with Qiskit through `qiskit-qasm3-import` |
 | Simulators and noisy IBM device models | Implemented (`qclang run --provider local\|qiskit-sim\|ibm-fake`) |

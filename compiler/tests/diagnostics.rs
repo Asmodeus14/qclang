@@ -1,17 +1,7 @@
 //! What the user sees for typical mistakes, word for word.
+mod common;
+use common::shows;
 use qclang_compiler::Compiler;
-
-/// The errors of a program as `qclang` prints them, without colours.
-#[track_caller]
-fn shows(source: &str, expected: &str) {
-    let errors = match Compiler::build(source, false) {
-        Ok(_) => panic!("accepted:\n{}", source),
-        Err(errors) => errors,
-    };
-    let text: Vec<String> = errors.iter().map(|e| e.render(source, "x.qc")).collect();
-    let text = anstream::adapter::strip_str(&text.join("\n")).to_string();
-    assert_eq!(text, expected, "\n{}", text);
-}
 
 #[test]
 fn the_example_in_the_readmes_is_real() {

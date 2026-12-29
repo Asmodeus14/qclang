@@ -51,6 +51,20 @@ test("the grammar has every word and gate of the compiler", () => {
   assert.deepEqual(listed(gate).sort(), gates.sort());
 });
 
+test("inout is a word only in front of a parameter", async () => {
+  const highlighter = await createHighlighter({ themes, langs: [grammar] });
+  const BOLD = 2;
+  const words = (code) =>
+    highlighter
+      .codeToTokensBase(code, { lang: "qc", theme: "qclang-light" })
+      .flat()
+      .filter(({ content, fontStyle }) => content.trim() === "inout" && fontStyle === BOLD).length;
+  assert.equal(words("fn f(inout q: qubit, inout r: qreg[2]) { H(q); }"), 2);
+  assert.equal(words("fn f(inout inout: qubit) { X(inout); }"), 1);
+  assert.equal(words("fn f(inout: qubit) { X(inout); }"), 0);
+  highlighter.dispose();
+});
+
 test("promises are coloured, and variables with the same names are not", async () => {
   const highlighter = await createHighlighter({ themes, langs: [grammar] });
   const accent = themes[0].settings.find(({ scope }) => scope?.includes("keyword.other.promise")).settings.foreground;

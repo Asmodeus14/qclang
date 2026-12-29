@@ -536,7 +536,27 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
 
             let mutable = self.consume_if(&Token::KwMut);
 
-            let (name, ty) = if self.peek_is_type() {
+            // Only special in front of another name, so a parameter can also be called `inout`.
+            let word = !self.peek_is_type() && self.consume_word("inout");
+            let is_name = matches!(
+                self.peek_token(),
+                Some(Token::Colon | Token::Comma | Token::ParenClose) | None
+            );
+            let inout = word && !is_name;
+            if inout && (self.consume_if(&Token::KwMut) || mutable) {
+                self.add_error(
+                    "A parameter cannot be both `mut` and `inout`",
+                    param_line,
+                    param_col,
+                    "Leave out `mut`: gates can change an `inout` qubit",
+                );
+            }
+
+            let (name, ty) = if word && is_name {
+                self.expect(&Token::Colon, "after parameter name");
+                let ty = self.parse_type().unwrap_or(Type::Unit);
+                ("inout".to_string(), ty)
+            } else if self.peek_is_type() {
                 let ty = self.parse_type().unwrap_or(Type::Unit);
                 let name = match self.expect_ident("parameter name") {
                     Some(name) => name,
@@ -559,6 +579,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                 name,
                 ty,
                 mutable,
+                inout,
                 span: param_span,
             });
 
