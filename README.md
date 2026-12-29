@@ -106,13 +106,15 @@ The OpenQASM 3 code (this is the exact content of [`examples/bell.qasm`](example
 OPENQASM 3.0;
 include "stdgates.inc";
 
-qubit[2] q;
-bit[2] c;
+qubit[1] a;
+qubit[1] b;
+bit[1] ra;
+bit[1] rb;
 
-h q[0];
-cx q[0], q[1];
-c[0] = measure q[0];
-c[1] = measure q[1];
+h a[0];
+cx a[0], b[0];
+ra[0] = measure a[0];
+rb[0] = measure b[0];
 ```
 
 <p align="center"><img src="docs/assets/bell-circuit.svg" alt="Bell circuit drawn from the compiled QASM" width="420"></p>
@@ -177,7 +179,7 @@ Everything is on the [documentation site](https://asmodeus14.github.io/qclang/do
 
 ## Roadmap
 
-The compiler, the promises, the bug contest, the playground and the release of [v0.3.0](https://github.com/Asmodeus14/qclang/releases/tag/v0.3.0) are done. Next come more gates, named registers in the output and a stronger optimizer. See the [roadmap](docs/development/ROADMAP.md).
+The compiler, the promises, the bug contest, the playground and the release of [v0.3.0](https://github.com/Asmodeus14/qclang/releases/tag/v0.3.0) are done. Next come programs with several files, a standard library and a stronger optimizer. See the [roadmap](docs/development/ROADMAP.md).
 
 ## Contributing
 

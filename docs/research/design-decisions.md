@@ -52,9 +52,13 @@ See guiding decision 1 in [ROADMAP.md](../development/ROADMAP.md). In short: QIR
 
 **Alternatives.** Pure-Rust REST for IBM (rejected: transpilation). IonQ's REST API, which accepts gate-level JSON and could be called from Rust (a candidate for a second provider). QIR submission via Azure Quantum (needs QIR export, roadmap LT-3).
 
-## D7. Single OpenQASM register per kind, numbered by allocation (inherited)
+## D7. One OpenQASM register for each variable (2026-12)
 
-Simple and verifiable, but it loses user names. Named registers are next-steps item 3.
+**Decision.** Each variable that creates qubits or bits becomes a register with its name, in the order of the program. This replaces a single `q` and a single `c`. There is no option for the old form.
+
+**Why.** Functions bring their own helper qubits, and `q[17]` does not say what it is. The order keeps the number of every qubit and bit, so the counts do not change.
+
+**Costs.** Python code that reads `result[0].data.c` breaks. `join_data()` works with both forms. The [RFC](../development/rfc-stdlib-and-modules.md#step-2-named-registers-st-1) has the rules and the measurements behind them.
 
 ## D9. OpenQASM 3 is the only output (2026-12)
 

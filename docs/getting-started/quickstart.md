@@ -35,10 +35,10 @@ OPENQASM 3.0;
 include "stdgates.inc";
 
 qubit[1] q;
-bit[1] c;
+bit[1] r;
 
 h q[0];
-c[0] = measure q[0];
+r[0] = measure q[0];
 ```
 
 The same command on `examples/bell.qc` (real captured output):

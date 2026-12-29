@@ -2,6 +2,8 @@
 //! keeps them.
 //!
 //! The programs are in `playground/src/lessons/`. The browser tests check the same on the page.
+mod common;
+use common::body;
 use qclang_compiler::diagnostic::Phase;
 use qclang_compiler::promise::PromiseStatus;
 use qclang_compiler::Compiler;
@@ -265,10 +267,10 @@ fn every_solution_keeps_the_same_promises() {
 fn the_lessons_need_only_four_gates() {
     for lesson in &LESSONS {
         let qasm = Compiler::compile(&read(lesson, "solution.qc")).unwrap();
-        let words = qasm.lines().filter(|line| line.contains(" q["));
-        let used: BTreeSet<&str> = words
+        let instructions = body(&qasm);
+        let gates = instructions.iter().filter(|line| line.contains(" q["));
+        let used: BTreeSet<&str> = gates
             .filter(|line| !line.contains("measure"))
-            .map(|line| line.trim().rsplit("{ ").next().unwrap())
             .map(|gate| gate.split(' ').next().unwrap())
             .collect();
         let known = BTreeSet::from(["cx", "h", "x", "z"]);

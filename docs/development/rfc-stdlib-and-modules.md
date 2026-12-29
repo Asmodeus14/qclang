@@ -1,6 +1,6 @@
 # RFC: modules and a standard library
 
-**Status:** proposal of 27 December 2026, changed on 28 December. The rules of [step 2](#step-2-named-registers-st-1) and [step 4](#step-4-qubits-that-come-back-inout) are decided. Steps 1 and 4 have code. Nothing else on this page works yet, unless it says so.
+**Status:** proposal of 27 December 2026, changed on 28 December. The rules of [step 2](#step-2-named-registers-st-1) and [step 4](#step-4-qubits-that-come-back-inout) are decided. Steps 1, 2 and 4 have code. Nothing else on this page works yet, unless it says so.
 
 QCLang programs are single files, and every program starts from zero. In the [bug contest](../../benchmarks/stage3/RESULTS.md), eleven of 20 programs had to build a Toffoli or a controlled rotation before they could begin. This page plans two things that belong together: programs with several files, and a library `std` that comes with the compiler.
 
@@ -23,7 +23,7 @@ Checked on 27 December 2026 against `master` at `268467e`.
 | Stages 1 to 5 | Done. Stage 3 did not reach its pass mark: 19 bugs, Guppy and Q# 20 |
 | IM-1 Source spans, IM-2 CI and releases | Done. [#9](https://github.com/Asmodeus14/qclang/issues/9) is left |
 | IM-3 Remove unused IR operations | Open |
-| **ST-1 Named registers in the output** | Open, step 2 here |
+| **ST-1 Named registers in the output** | Open, step 2 here (done since) |
 | ST-2 Function inlining, ST-3 `if` on a measurement | Done |
 | **ST-4 Gates and constants** | Gates in [#34](https://github.com/Asmodeus14/qclang/pull/34), step 1 here. `U` and `PI` are open |
 | ST-5 Textual IR | Open |
@@ -127,7 +127,9 @@ Left for later:
 
 ## Step 2: named registers (ST-1)
 
-Library functions bring their own helper qubits. In the output, those are only numbers today:
+**Done** on 29 December 2026. [Registers](../runtime/execution-model.md#registers) describes the result.
+
+Library functions bring their own helper qubits. In the output, those were only numbers:
 
 ```text
 qubit[5] q;                 qubit[4] data;
@@ -143,6 +145,8 @@ Named registers become the only form of the output. There is no option for the o
 * **One register for each variable that creates qubits or bits.** It has the name of that variable: `qubit anc = |0>;`, `cbit m = measure(q);` or `mut cbit out[3];`. A parameter or `let b: qubit = a;` creates nothing, so the qubit keeps its first name.
 * **Always with a size.** A single `qubit anc` becomes `qubit[1] anc;` and a single `cbit r` becomes `bit[1] r;`. A bare `bit r;` is never written, because Qiskit drops its result from the counts without a message.
 * **Bits without a variable** come from `return (measure(a), measure(b));`, from `if (measure(a) == 1)`, or from a `measure` inside a tuple, a struct or an argument. Neighbours share one register: `bit[2] c;`. They are neighbours if the program creates no other bit between them.
+* **Qubits without a variable**, as in `f(|0>)`, follow the same rule with the name `q`.
+* **If a function measures without a variable**, the first variable of the caller that takes the result gives the name: `cbit r = read(q);` becomes `bit[1] r;`. A `cbit m` inside the function keeps `m`.
 * **In the order of the program.** First come all registers for qubits, then all registers for bits, each in the order in which the program creates them. Every qubit and bit keeps its position, so states and counts stay the same.
 
 The order is the reason why unnamed bits are not collected in one register at the end. In a test with seven bits, Qiskit then counted `1100011` instead of `1001101`, with its statevector sampler, with Aer and with the Runtime sampler on a model of an IBM device.
@@ -154,6 +158,7 @@ OpenQASM has one list of names for qubits, bits, gates and constants. These rule
 1. **Reserved names** count as taken from the start: the keywords of OpenQASM, the gates of `stdgates.inc` (also `x`, `h`, `s`, `t`, `p` and `U`), and `pi`, `tau` and `euler`. For bits, also `items`, `keys`, `ndim`, `shape`, `size`, `values` and `self`: Qiskit loads such a register, but its samplers stop with an error.
 2. **Names from the program** come first. In the order of the program, the first variable with a name gets it, and each later one gets the next free number: `anc`, `anc_2`, `anc_3`. With a reserved name, already the first one gets a number: `x_2`. A number is skipped if the program itself has a variable with that name.
 3. **Unnamed bits** come last and get `c`, `c_2`, `c_3`. So a variable `c` always keeps its name, also if it is created after the unnamed bits.
+4. **`A` and `esc_A`** count as the same name, because Qiskit reads a register `A` as `esc_A`, and stops if a program has both.
 
 A declaration makes a new register every time it runs. That covers loops, functions that are called several times, and a name that is used again in an inner scope:
 
@@ -182,7 +187,7 @@ Python code that reads `result[0].data.c`. If there is no `c`, that is an `Attri
 
 The pull request for this step therefore also
 
-* changes every Python example in `docs/` to `join_data()`: today `runtime/execution-model.md`, and `runtime/qiskit.md` if [#33](https://github.com/Asmodeus14/qclang/pull/33) is merged,
+* changes every Python example in `docs/` to `join_data()`: `runtime/execution-model.md` and `runtime/qiskit.md`,
 * corrects the pages that describe `q` and `c`, such as `compiler/code-generation.md` and the bit order in `runtime/ibm-quantum.md`,
 * adds this to the changelog, under "Changed":
 

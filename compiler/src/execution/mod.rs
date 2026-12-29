@@ -90,7 +90,7 @@ pub struct ExecutionResult {
     /// `DONE`, `SUBMITTED`, `QUEUED`, `RUNNING`, `ERROR`, `CANCELLED`, ...
     pub status: String,
     pub shots: Option<usize>,
-    /// Bit string (`c[n-1]...c[0]`, Qiskit order) -> number of shots.
+    /// Bit string of all registers (the first bit is rightmost, as in Qiskit) -> number of shots.
     pub counts: Option<BTreeMap<String, usize>>,
     /// Raw JSON from the provider (includes transpiled depth/ops for devices).
     pub raw: serde_json::Value,

@@ -9,13 +9,16 @@
 OPENQASM 3.0;
 include "stdgates.inc";
 
-qubit[N] q;        // omitted if N = 0
-bit[M] c;        // omitted if M = 0
+qubit[N] name;     // for each variable that creates qubits
+bit[M] name;       // for each variable that creates bits
 
 <instructions in program order>
 ```
 
-* Every qubit is `q[i]` and every classical bit is `c[j]`, numbered in allocation order. User variable names are not preserved yet; named registers are on the [next-steps list](../development/NEXT_STEPS.md).
+* `codegen/registers.rs` makes the registers. [Registers](../runtime/execution-model.md#registers) describes them for users, and the [RFC](../development/rfc-stdlib-and-modules.md#step-2-named-registers-st-1) has the reasons.
+* The IR builder records an `Origin` for every qubit and bit: the name of the declaration, and a number that differs each time the declaration runs. Neighbours with the same origin are one register, and so are neighbours without an origin.
+* Registers always have a size. `qiskit-qasm3-import` 0.6.0 drops the result of a bare `bit r;` from the counts without a message.
+* The registers are never sorted or merged beyond that, so every qubit and bit keeps its number.
 * A qubit initialised to `|1>` gets an `x` instruction at its allocation point.
 
 ## Gate mapping

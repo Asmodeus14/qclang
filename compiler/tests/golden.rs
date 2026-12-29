@@ -4,11 +4,13 @@
 //! * `compiler/tests/golden/*.qc` — focused backend cases. A `.O.qc` suffix
 //!   compiles with `-O`.
 //! * `examples/*.qc` — the documented examples, compiled without `-O`.
+//! * `tests/*.qc` — the original sample programs, compiled without `-O`.
 //! * `tests/stage2/*.qc` — textbook programs with promises, compiled without `-O`.
 //!
 //! Regenerate expected files after an intentional output change with
 //! `UPDATE_GOLDEN=1 cargo test --test golden`, then review the diff.
 use qclang_compiler::Compiler;
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -79,6 +81,11 @@ fn documented_examples() {
 }
 
 #[test]
+fn sample_programs() {
+    check_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests"));
+}
+
+#[test]
 fn textbook_programs() {
     check_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/stage2"));
 }
@@ -91,7 +98,8 @@ fn golden_qasm_uses_only_declared_registers_and_stdgates() {
         "ch", "cp", "crx", "cry", "crz", "swap", "ccx", "cswap",
     ];
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    for dir in ["tests/golden", "../examples", "../tests/stage2"].map(|d| root.join(d)) {
+    for dir in ["tests/golden", "../examples", "../tests", "../tests/stage2"].map(|d| root.join(d))
+    {
         for qc in qc_files(&dir) {
             let qasm = normalize(&fs::read_to_string(qc.with_extension("qasm")).unwrap());
             let mut lines = qasm
@@ -99,37 +107,41 @@ fn golden_qasm_uses_only_declared_registers_and_stdgates() {
                 .filter(|l| !l.starts_with("//") && !l.is_empty());
             assert_eq!(lines.next(), Some("OPENQASM 3.0;"));
             assert_eq!(lines.next(), Some("include \"stdgates.inc\";"));
-            let (mut nq, mut nc) = (0usize, 0usize);
+            // The kind and size of each register, by its name.
+            let mut registers: HashMap<&str, (&str, usize)> = HashMap::new();
             for line in lines {
                 let line = line.trim().trim_end_matches(';');
-                if let Some(n) = line.strip_prefix("qubit[") {
-                    nq = n.trim_end_matches("] q").parse().unwrap();
+                let declares = ["qubit", "bit"].iter().find_map(|kind| {
+                    let (size, name) = line.strip_prefix(kind)?.split_once(' ')?;
+                    // Always with a size: Qiskit leaves a bare `bit r;` out of the counts.
+                    let size = size.strip_prefix('[')?.strip_suffix(']')?;
+                    Some((name, (*kind, size.parse().unwrap())))
+                });
+                if let Some((name, register)) = declares {
+                    let other = registers.insert(name, register);
+                    assert!(other.is_none(), "{}: {} twice", qc.display(), name);
                     continue;
                 }
-                if let Some(n) = line.strip_prefix("bit[") {
-                    nc = n.trim_end_matches("] c").parse().unwrap();
-                    continue;
-                }
-                let idx = |s: &str| -> usize {
-                    s.trim()
-                        .trim_start_matches("q[")
-                        .trim_start_matches("c[")
-                        .trim_end_matches(']')
-                        .parse()
-                        .unwrap()
+                let check = |operand: &str, kind: &str| {
+                    let (name, index) = operand.trim().split_once('[').unwrap();
+                    let index: usize = index.strip_suffix(']').unwrap().parse().unwrap();
+                    let register = registers.get(name);
+                    let fits = register.is_some_and(|(k, size)| *k == kind && index < *size);
+                    assert!(fits, "{}: {} in {}", qc.display(), operand, line);
                 };
                 if line == "}" || line == "} else {" {
                     continue;
                 }
                 if let Some(condition) = line.strip_prefix("if (") {
                     let (bit, value) = condition.split_once(" == ").unwrap();
-                    assert!(idx(bit) < nc, "{}: {}", qc.display(), line);
+                    check(bit, "bit");
                     // The only comparison of a bit that Qiskit can read.
                     assert!(value == "true) {" || value == "false) {", "{}", line);
                     continue;
                 }
                 if let Some((c, q)) = line.split_once(" = measure ") {
-                    assert!(idx(q) < nq && idx(c) < nc, "{}: {}", qc.display(), line);
+                    check(q, "qubit");
+                    check(c, "bit");
                     continue;
                 }
                 let (head, args) = line.split_once(' ').unwrap();
@@ -140,8 +152,8 @@ fn golden_qasm_uses_only_declared_registers_and_stdgates() {
                     qc.display(),
                     line
                 );
-                let qs: Vec<usize> = args.split(',').map(idx).collect();
-                assert!(qs.iter().all(|q| *q < nq), "{}: {}", qc.display(), line);
+                let qs: Vec<&str> = args.split(',').map(str::trim).collect();
+                qs.iter().for_each(|q| check(q, "qubit"));
                 let mut dedup = qs.clone();
                 dedup.sort();
                 dedup.dedup();

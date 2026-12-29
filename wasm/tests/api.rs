@@ -46,7 +46,7 @@ fn a_correct_program_has_qasm_and_kept_promises() {
     let result = check(BELL);
     assert_eq!(result["ok"], true);
     let qasm = result["qasm"].as_str().unwrap();
-    assert!(qasm.contains("OPENQASM 3.0;") && qasm.contains("cx q[0], q[1];"));
+    assert!(qasm.contains("OPENQASM 3.0;") && qasm.contains("cx a[0], b[0];"));
     assert_eq!(result["promises_kept"], 1);
     assert_eq!(result["promises_skipped"], 0);
     assert_eq!(result["diagnostics"], json!([]));

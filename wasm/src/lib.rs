@@ -139,7 +139,7 @@ fn branch(branch: &Branch, names: &HashMap<usize, &str>) -> Value {
     });
     let name = |q: &usize| match names.get(q) {
         Some(name) => name.to_string(),
-        None => format!("q[{q}]"),
+        None => format!("q{q}"),
     };
     json!({
         "bits": digits(&branch.bits),

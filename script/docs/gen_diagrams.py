@@ -106,7 +106,7 @@ def pipeline():
         ("IR verifier", "qubit linearity on concrete qubit ids", "qir/analysis.rs", VIOLET, False),
         ("Promise check", "simulates every function that has given ... expect ...", "promise.rs", TEAL, False),
         ("Optimizer  (only with -O)", "inverse-gate cancellation · dead-qubit elimination · re-verified", "qir/optimizer.rs", AMBER, True),
-        ("OpenQASM 3 emitter", "stdgates.inc gates · register sizing · statistics", "codegen/qasm.rs", BLUE, False),
+        ("OpenQASM 3 emitter", "stdgates.inc gates · named registers · statistics", "codegen/", BLUE, False),
         ("OpenQASM 3 program", ".qasm (or .json / IR dump via -f)", "", INK, False),
     ]
     W, box_w, box_h, gap, x0, y0 = 860, 470, 50, 18, 40, 70
@@ -166,12 +166,12 @@ def ir_lowering():
     # Correspondence groups (source statement -> IR ops -> QASM lines). Checked
     # against the real output so the diagram cannot drift.
     groups = [
-        ("qubit a", ["q0 = alloc_qubit |0>"], ["qubit[2] q;"]),
-        ("qubit b", ["q1 = alloc_qubit |0>"], []),
-        ("H(a)", ["apply h q0"], ["h q[0];"]),
-        ("CNOT(a, b)", ["apply cnot q0, q1"], ["cx q[0], q[1];"]),
-        ("measure(a)", ["c0 = alloc_cbit", "c0 = measure q0"], ["bit[2] c;", "c[0] = measure q[0];"]),
-        ("measure(b)", ["c1 = alloc_cbit", "c1 = measure q1"], ["c[1] = measure q[1];"]),
+        ("qubit a", ["q0 = alloc_qubit |0>"], ["qubit[1] a;"]),
+        ("qubit b", ["q1 = alloc_qubit |0>"], ["qubit[1] b;"]),
+        ("H(a)", ["apply h q0"], ["h a[0];"]),
+        ("CNOT(a, b)", ["apply cnot q0, q1"], ["cx a[0], b[0];"]),
+        ("measure(a)", ["c0 = alloc_cbit", "c0 = measure q0"], ["bit[1] ra;", "ra[0] = measure a[0];"]),
+        ("measure(b)", ["c1 = alloc_cbit", "c1 = measure q1"], ["bit[1] rb;", "rb[0] = measure b[0];"]),
         ("return 0", ["ret"], []),
     ]
     for key, iops, qops in groups:
@@ -225,7 +225,7 @@ def ir_lowering():
         body += arrow(col_x[0] + col_w[0] - 6, mid, col_x[1] - 12, mid, color)
         body += arrow(col_x[1] + col_w[1] - 6, mid, col_x[2] - 12, mid, color)
     body += text(30, H - 16,
-                 "Qubits and classical bits get explicit ids (q0, c0) in the IR; the emitter numbers them in allocation order into qubit[n] q / bit[n] c.",
+                 "Qubits and classical bits get explicit ids (q0, c0) in the IR; in the output, every variable that creates them is a register.",
                  11.5, MUTED)
     return svg(W, H, body, "Lowering of examples/bell.qc to IR and OpenQASM")
 
@@ -240,25 +240,25 @@ def circuit():
     qasm = (tmp / "bell.qasm").read_text()
     assert qasm == (ROOT / "examples" / "bell.qasm").read_text().replace("\r\n", "\n"), "examples/bell.qasm is stale"
 
-    nq = nc = 0
+    # The name of each qubit and bit, as it is written in the output.
+    qubits, bits = [], []
     ops = []
     for line in qasm.splitlines():
         line = line.strip().rstrip(";")
         if not line or line.startswith(("//", "OPENQASM", "include")):
             continue
-        if line.startswith("qubit["):
-            nq = int(line[len("qubit["):line.index("]")])
+        if line.startswith(("qubit[", "bit[")):
+            kind, name = line.split("] ")
+            wires = qubits if kind.startswith("qubit") else bits
+            wires += [f"{name}[{i}]" for i in range(int(kind.split("[")[1]))]
             continue
-        if line.startswith("bit["):
-            nc = int(line[len("bit["):line.index("]")])
-            continue
-        idx = lambda s: int(s.strip()[2:-1])
         if " = measure " in line:
             c, q = line.split(" = measure ")
-            ops.append(("measure", [idx(q)], idx(c)))
+            ops.append(("measure", [qubits.index(q)], bits.index(c)))
         else:
             name, args = line.split(" ", 1)
-            ops.append((name, [idx(a) for a in args.split(",")], None))
+            ops.append((name, [qubits.index(a.strip()) for a in args.split(",")], None))
+    nq, nc = len(qubits), len(bits)
 
     # ASAP layering
     level = [0] * nq
@@ -282,10 +282,10 @@ def circuit():
     body += text(30, 56, "Drawn by parsing the compiler's OpenQASM output (examples/bell.qasm)", 12, MUTED)
     for q in range(nq):
         y = y0 + q * dy
-        body += text(30, y + 5, f"q[{q}]", 14, family=MONO)
+        body += text(30, y + 5, qubits[q], 14, family=MONO)
         body += text(78, y + 5, "|0⟩", 14)
         body += f'<line x1="{x0 - 20}" y1="{y}" x2="{W - 30}" y2="{y}" stroke="{INK}" stroke-width="1.4"/>\n'
-    body += text(30, yc + 5, f"c[{nc}]", 14, family=MONO)
+    body += text(30, yc + 5, f"{nc} bits", 14, family=MONO)
     for off in (-2, 2):
         body += f'<line x1="{x0 - 20}" y1="{yc + off}" x2="{W - 30}" y2="{yc + off}" stroke="{MUTED}" stroke-width="1.1"/>\n'
 
@@ -308,7 +308,7 @@ def circuit():
             for off in (-2, 2):
                 body += f'<line x1="{x + off}" y1="{y + 18}" x2="{x + off}" y2="{yc - 8}" stroke="{TEAL}" stroke-width="1.1"/>\n'
             body += f'<path d="M{x - 6},{yc - 10} L{x + 6},{yc - 10} L{x},{yc - 2} z" fill="{TEAL}"/>\n'
-            body += text(x + 8, yc + 22, str(c), 12, TEAL, family=MONO)
+            body += text(x, yc + 22, bits[c], 12, TEAL, anchor="middle", family=MONO)
         else:
             y = y0 + qs[0] * dy
             body += rect(x - 20, y - 18, 40, 36, VIOLET, rx=4, sw=1.8)

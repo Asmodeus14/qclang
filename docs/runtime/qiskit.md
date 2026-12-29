@@ -48,13 +48,16 @@ This writes `flip.qasm` and prints it. The promise is not part of the output:
 OPENQASM 3.0;
 include "stdgates.inc";
 
-qubit[2] q;
-bit[2] c;
+qubit[2] start;
+bit[1] a;
+bit[1] b;
 
-x q[0];
-c[0] = measure q[0];
-c[1] = measure q[1];
+x start[0];
+a[0] = measure start[0];
+b[0] = measure start[1];
 ```
+
+Each variable that creates qubits or bits is a register with its name. In `flip.qc`, `q` is only a second name for `start`. [Registers](execution-model.md#registers) has all rules.
 
 ## Load the circuit in Qiskit
 
@@ -66,8 +69,13 @@ from qiskit.primitives import StatevectorSampler
 
 circuit = qasm3.load("flip.qasm")
 result = StatevectorSampler().run([circuit], shots=1000).result()
-print(result[0].data.c.get_counts())      # {'01': 1000}
+print(result[0].join_data().get_counts())      # {'01': 1000}
 ```
+
+`join_data()` puts the bits of all registers together, and works with every version of QCLang. A single register is `result[0].data.a`.
+
+* **Do not use `result[0].data.c` for the complete result.** Version 0.3.0 has only one register, `c`, so older code reads it. Now it is an error if there is no variable `c`. If there is one next to other registers, `data.c` silently holds only a part of the result.
+* Qiskit puts `esc_` in front of a name that does not start with a small letter. A bit `A` is `result[0].data["esc_A"]`.
 
 ## Run it without writing Python
 
@@ -94,9 +102,9 @@ Promises and Qiskit write the same result in opposite directions. After `X(q[0])
 | Where | Digits, from left to right | Result |
 |---|---|---|
 | Promises and their error messages | `q[0]`, `q[1]` | `10` |
-| Counts from `qclang run` and from Qiskit | `c[1]`, `c[0]` | `01` |
+| Counts from `qclang run` and from Qiskit | `b`, `a` | `01` |
 
-Both say that `q[0]` is 1. In the counts it is the rightmost digit because the program measures it first: QCLang numbers the classical bits in the order of the measurements.
+Both say that `q[0]` is 1. In the counts it is the rightmost digit because the program measures it first: the classical bits are in the order in which the program creates them.
 
 ### `ibm-fake` runs an `if` on a measurement result, `qiskit-sim` does not
 
