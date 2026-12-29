@@ -9,8 +9,10 @@ mod common;
 use common::main_with;
 use qclang_compiler::execution::{self, Provider, RunRequest};
 use qclang_compiler::Compiler;
+use std::fs;
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
 
 fn request(provider: Provider, shots: usize) -> RunRequest {
     RunRequest {
@@ -37,6 +39,14 @@ fn order_program() -> String {
 
 fn bell_program() -> String {
     main_with("qubit a = |0>; qubit b = |0>; H(a); CNOT(a, b); let x: cbit = measure(a); let y: cbit = measure(b);")
+}
+
+/// A fresh, empty scratch directory under the target directory.
+fn scratch(name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
 }
 
 /// Is a Qiskit environment configured for these tests?
@@ -116,8 +126,8 @@ fn local_provider_runs_only_the_branch_that_applies() {
 
 #[test]
 fn teleport_sample_moves_any_state() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/teleport.qc");
-    let source = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/teleport.qc");
+    let source = fs::read_to_string(path).unwrap().replace("\r\n", "\n");
     // The program itself sends |1>. Bit 2 (the leftmost) is the received qubit.
     let received = |src: &str, bit: char| {
         let counts = run(src, Provider::Local, 200).counts.unwrap();
@@ -162,10 +172,9 @@ fn zero_shots_rejected() {
 #[test]
 fn missing_python_is_reported() {
     // Run the CLI with an interpreter that does not exist.
-    let dir = std::env::temp_dir().join("qclang_exec_missing_python");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch("exec_missing_python");
     let file = dir.join("bell.qc");
-    std::fs::write(&file, bell_program()).unwrap();
+    fs::write(&file, bell_program()).unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_qclang"))
         .args([
             "run",
@@ -183,10 +192,9 @@ fn missing_python_is_reported() {
 
 #[test]
 fn cli_run_with_local_provider_writes_counts() {
-    let dir = std::env::temp_dir().join("qclang_exec_cli_local");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch("exec_cli_local");
     let file = dir.join("order.qc");
-    std::fs::write(&file, order_program()).unwrap();
+    fs::write(&file, order_program()).unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_qclang"))
         .args([
             "run",
@@ -205,8 +213,7 @@ fn cli_run_with_local_provider_writes_counts() {
         String::from_utf8_lossy(&out.stderr)
     );
     let json: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(dir.join("order.counts.json")).unwrap())
-            .unwrap();
+        serde_json::from_str(&fs::read_to_string(dir.join("order.counts.json")).unwrap()).unwrap();
     assert_eq!(json["counts"]["01"], 20);
 }
 
@@ -347,4 +354,149 @@ fn ibm_fake_device_runs_transpiled_circuit() {
     let r = run(&measured_if_program(), Provider::IbmFake, 1000);
     let right = *r.counts.unwrap().get("0101").unwrap_or(&0);
     assert!(right > 700, "{} of 1000", right);
+}
+
+// ------------------------------------------------------- files of the bridge
+
+/// Runs `qclang run bell.qc --provider qiskit-sim` in `<scratch>/work`, with `<scratch>/temp` as
+/// the folder for temporary files.
+struct Bridge {
+    work: PathBuf,
+    temp: PathBuf,
+    python: String,
+}
+
+impl Bridge {
+    /// `None` without Python. Qiskit is not needed: then the bridge says that it is missing.
+    fn new(name: &str) -> Option<Self> {
+        let python = execution::python_command();
+        let version = Command::new(&python).arg("--version").output();
+        if !version.is_ok_and(|o| o.status.success()) {
+            eprintln!("note: cannot start Python ('{python}'); skipping");
+            return None;
+        }
+        let dir = scratch(name);
+        let bridge = Self {
+            work: dir.join("work"),
+            temp: dir.join("temp"),
+            python,
+        };
+        fs::create_dir(&bridge.work).unwrap();
+        fs::create_dir(&bridge.temp).unwrap();
+        fs::write(bridge.work.join("bell.qc"), bell_program()).unwrap();
+        Some(bridge)
+    }
+
+    fn run(&self, provider: &str, vars: &[(&str, &str)]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_qclang"))
+            .args(["run", "bell.qc", "--shots", "50", "--provider", provider])
+            .current_dir(&self.work)
+            .env("QCLANG_PYTHON", &self.python)
+            .envs(["TMPDIR", "TEMP", "TMP"].map(|name| (name, &self.temp)))
+            .env("NO_COLOR", "1")
+            .envs(vars.iter().copied())
+            .output()
+            .unwrap()
+    }
+
+    fn files_in_temp(&self) -> Vec<String> {
+        let mut names: Vec<_> = fs::read_dir(&self.temp)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+}
+
+/// The bridge got as far as Qiskit, which may or may not be installed.
+fn assert_reached_qiskit(out: &Output) {
+    let err = String::from_utf8_lossy(&out.stderr);
+    if out.status.success() {
+        let counts = String::from_utf8_lossy(&out.stdout);
+        assert!(counts.contains("qiskit-sim"), "{counts}{err}");
+    } else {
+        assert!(err.contains("Python package 'qiskit"), "{err}");
+    }
+    assert!(!err.contains("from another folder"), "{err}");
+}
+
+const OTHER_MODULE: &str = "raise SystemExit('a module from another folder')\n";
+
+#[test]
+fn the_bridge_ignores_modules_in_the_temporary_folder() {
+    let Some(bridge) = Bridge::new("exec_modules_in_temp") else {
+        return;
+    };
+    for name in ["json.py", "argparse.py", "qiskit.py"] {
+        fs::write(bridge.temp.join(name), OTHER_MODULE).unwrap();
+        assert_reached_qiskit(&bridge.run("qiskit-sim", &[]));
+        assert_eq!(bridge.files_in_temp(), [name]);
+        fs::remove_file(bridge.temp.join(name)).unwrap();
+    }
+}
+
+#[test]
+fn the_bridge_ignores_modules_in_the_working_directory() {
+    let Some(bridge) = Bridge::new("exec_modules_in_work") else {
+        return;
+    };
+    for name in ["json.py", "argparse.py", "qiskit.py"] {
+        fs::write(bridge.work.join(name), OTHER_MODULE).unwrap();
+        assert_reached_qiskit(&bridge.run("qiskit-sim", &[]));
+        fs::remove_file(bridge.work.join(name)).unwrap();
+    }
+    assert!(bridge.files_in_temp().is_empty());
+}
+
+/// Older versions write the bridge to a file with this name.
+#[test]
+fn the_file_of_an_older_version_is_not_used() {
+    let Some(bridge) = Bridge::new("exec_older_file") else {
+        return;
+    };
+    let name = format!("qclang-qiskit-bridge-{}.py", env!("CARGO_PKG_VERSION"));
+    let old = bridge.temp.join(&name);
+    fs::write(&old, OTHER_MODULE).unwrap();
+    assert_reached_qiskit(&bridge.run("qiskit-sim", &[]));
+    assert_eq!(fs::read_to_string(&old).unwrap(), OTHER_MODULE);
+    assert_eq!(bridge.files_in_temp(), [name.as_str()]);
+
+    #[cfg(unix)]
+    {
+        let target = bridge.work.join("notes.txt");
+        fs::write(&target, "my notes").unwrap();
+        fs::remove_file(&old).unwrap();
+        std::os::unix::fs::symlink(&target, &old).unwrap();
+        assert_reached_qiskit(&bridge.run("qiskit-sim", &[]));
+        assert_eq!(fs::read_to_string(&target).unwrap(), "my notes");
+        assert_eq!(fs::read_link(&old).unwrap(), target);
+        assert_eq!(bridge.files_in_temp(), [name]);
+    }
+}
+
+#[test]
+fn the_bridge_leaves_no_files_behind() {
+    let Some(mut bridge) = Bridge::new("exec_no_files_left") else {
+        return;
+    };
+    assert_reached_qiskit(&bridge.run("qiskit-sim", &[]));
+    assert!(bridge.files_in_temp().is_empty());
+
+    // Python starts, but fails before it reads the bridge.
+    let out = bridge.run("qiskit-sim", &[("PYTHONHOME", "no-such-folder")]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(bridge.files_in_temp().is_empty());
+
+    // The bridge ends with an error of its own, with or without Qiskit.
+    let source = main_with("qubit a = |0>; H(a);");
+    fs::write(bridge.work.join("bell.qc"), source).unwrap();
+    let out = bridge.run("qiskit-sim", &[]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("error: cannot run on qiskit-sim: "));
+    assert!(bridge.files_in_temp().is_empty());
+
+    bridge.python = "definitely-not-a-python-interpreter".to_string();
+    assert_eq!(bridge.run("qiskit-sim", &[]).status.code(), Some(1));
+    assert!(bridge.files_in_temp().is_empty());
 }

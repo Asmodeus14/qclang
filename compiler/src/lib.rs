@@ -27,6 +27,8 @@ pub mod semantics;
 #[cfg(feature = "cli")]
 pub mod simulator;
 pub mod statevector;
+#[cfg(feature = "cli")]
+pub mod update;
 
 use ast::{Program, Span};
 use codegen::QASMGenerator;

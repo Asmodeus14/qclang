@@ -82,4 +82,4 @@ cargo build --lib --no-default-features --target wasm32-unknown-unknown
 
 ## Dependencies
 
-`logos` (lexer), `clap` (CLI), `anstream`, `anstyle` and `unicode-width` (terminal output), `thiserror` (`error.rs`), `serde_json` (`-f json`), `chrono` (build timestamp), `self_update` (`qclang update`; with the TLS of Windows there, and with `rustls` elsewhere), `num-complex` and `rand` (simulator). Without the feature `cli`, only `logos`, `thiserror`, `anstyle` and `unicode-width` are left.
+`logos` (lexer), `clap` (CLI), `anstream`, `anstyle` and `unicode-width` (terminal output), `thiserror` (`error.rs`), `serde_json` (`-f json`), `chrono` (build timestamp), `reqwest`, `sha2` and `self_update` (`qclang update`: the download, its checksum, and replacing the program; with the TLS of Windows there, and with `rustls` elsewhere), `tempfile` (private temporary folders), `num-complex` and `rand` (simulator). Without the feature `cli`, only `logos`, `thiserror`, `anstyle` and `unicode-width` are left.

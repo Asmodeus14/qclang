@@ -137,7 +137,7 @@ The last two need Python and Qiskit: `pip install "qclang[qiskit]"` installs eve
 
 QCLang is alpha software: fixes go into `master`, the playground and the next release, older releases get none ([security policy](SECURITY.md)), and any release before 1.0 can bring breaking changes.
 
-This table describes version 0.4.0.
+This table describes version 0.4.1.
 
 | Area | Status |
 |---|---|

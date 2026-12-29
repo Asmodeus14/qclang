@@ -1,6 +1,6 @@
 # Implementation status
 
-Last checked on 2026-12-29 against `master` (version 0.4.0). A feature is marked **Implemented** only if it is lowered correctly end-to-end *and* covered by tests.
+Last checked on 2026-12-29 against `master` (version 0.4.1). A feature is marked **Implemented** only if it is lowered correctly end-to-end *and* covered by tests.
 
 Legend: **Implemented** · **Partially implemented** · **Experimental** · **Planned** · **Not implemented**
 
@@ -84,7 +84,7 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | `runtime` crate | Not implemented | `runtime/` | builds in CI | placeholder; execution lives in `compiler/src/execution/` |
 | CLI: compile, check, run, test, info, capabilities, version, benchmark, repl | Implemented | `bin/qclang.rs` | `tests/cli.rs` | `repl` is single-line |
 | Diagnostics with source lines, carets and hints | Implemented | `diagnostic.rs` | `diagnostic.rs`, `tests/cli.rs` | |
-| CLI: update | Implemented | `bin/qclang.rs` | the choice of the release, in `bin/qclang.rs` | the download itself is only tested by hand (2026-12-26, Windows and Linux) |
+| CLI: update | Implemented | `update.rs`, `bin/qclang.rs` | `update.rs`, `bin/qclang.rs`, `tests/update.rs` | the tests use a local server; a real update from GitHub is only tested by hand (2026-12-29, Windows and Linux) |
 | CI for tests | Implemented | `.github/workflows/ci.yml` | — | runs on every branch and pull request, with separate jobs for the Stage 1 score, the Stage 2 pass mark, and WebAssembly with the playground |
 | Python package (`pip install qclang`) | Implemented, on [PyPI](https://pypi.org/project/qclang/) | `pyproject.toml`, `python/` | `python/test_wheel.py` | wheels for Windows and Linux on x86-64; no source package |
 | Release workflow | Implemented | `.github/workflows/release.yaml` | a pull request that changes the packages builds everything without publishing | the Linux archive, but not the wheel, needs GitHub's `ubuntu-22.04`, which goes away in April 2027 ([#9](https://github.com/Asmodeus14/qclang/issues/9)) |

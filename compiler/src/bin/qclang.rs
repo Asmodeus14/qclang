@@ -7,18 +7,19 @@
 // 101 a bug in the compiler.
 use anstream::ColorChoice;
 use clap::builder::styling::{AnsiColor, Styles};
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::error::ErrorKind as UsageError;
+use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use qclang_compiler::diagnostic::{plural, Diagnostic, Phase, BOLD, ERROR, GOOD, WARNING};
 use qclang_compiler::execution::{self, ExecutionResult, Provider, RunRequest};
 use qclang_compiler::promise::PromiseCounts;
+use qclang_compiler::update::{self, Failure, GitHub};
 use qclang_compiler::{CompilationResult, CompileStats, Compiler};
-use self_update::cargo_crate_version;
 use self_update::version::bump_is_greater;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fmt::{Arguments, Display};
 use std::fs;
-use std::io::{self, ErrorKind, IsTerminal, Write};
+use std::io::{self, BufRead, ErrorKind, IsTerminal, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -145,26 +146,21 @@ enum Commands {
         #[arg(long, value_name = "BACKEND_NAME")]
         backend: Option<String>,
 
-        /// How often to execute the circuit
-        #[arg(long, value_name = "N", default_value_t = 1024)]
-        shots: usize,
+        /// How often to execute the circuit [default: 1024]
+        #[arg(long, value_name = "N")]
+        shots: Option<usize>,
 
-        /// How hard Qiskit optimizes for the device, from 0 to 3
-        #[arg(long, value_name = "LEVEL", default_value_t = 1, value_parser = clap::value_parser!(u8).range(0..=3))]
-        optimization_level: u8,
+        /// How hard Qiskit optimizes for the device, from 0 to 3 [default: 1]
+        #[arg(long, value_name = "LEVEL", value_parser = clap::value_parser!(u8).range(0..=3))]
+        optimization_level: Option<u8>,
 
         /// Submit the job and return; get the result later with `qclang job`
         #[arg(long)]
         no_wait: bool,
 
         /// Stop waiting after this many seconds; the job keeps running
-        #[arg(
-            long,
-            value_name = "SECONDS",
-            default_value_t = 0,
-            hide_default_value = true
-        )]
-        timeout: u64,
+        #[arg(long, value_name = "SECONDS", conflicts_with = "no_wait")]
+        timeout: Option<u64>,
 
         /// Print each measurement of one simulated run
         #[arg(long)]
@@ -227,19 +223,23 @@ enum Commands {
     /// Measure how fast a small program compiles
     Benchmark {
         /// How often to compile it
-        #[arg(short, long, value_name = "N", default_value_t = 1000)]
+        #[arg(short, long, value_name = "N", default_value_t = 1000, value_parser = at_least_one)]
         iterations: usize,
     },
 
     /// Update qclang from GitHub Releases
     Update {
         /// Install this version
-        #[arg(short, long)]
+        #[arg(short, long, group = "which")]
         tag: Option<String>,
 
         /// Install the newest version, unless this one is newer
-        #[arg(long)]
+        #[arg(long, group = "which")]
         latest: bool,
+
+        /// Do not ask before the program is replaced
+        #[arg(short, long, requires = "which")]
+        yes: bool,
 
         /// Install it even if it is the current one
         #[arg(short, long)]
@@ -458,13 +458,23 @@ fn run_cli() -> ExitCode {
             no_wait,
             timeout,
         } => {
+            check_run_options(
+                provider,
+                &[
+                    ("--shots", shots.is_some()),
+                    ("--backend", backend.is_some()),
+                    ("--optimization-level", optimization_level.is_some()),
+                    ("--no-wait", no_wait),
+                    ("--timeout", timeout.is_some()),
+                ],
+            );
             let request = provider.map(|provider| RunRequest {
                 provider,
                 backend,
-                shots,
-                optimization_level,
+                shots: shots.unwrap_or(1024),
+                optimization_level: optimization_level.unwrap_or(1),
                 wait: !no_wait,
-                timeout_secs: timeout,
+                timeout_secs: timeout.unwrap_or(0),
             });
             run_file(ui, &input, simulate, !no_opt, request.as_ref())
         }
@@ -496,17 +506,17 @@ fn run_cli() -> ExitCode {
             }
             true
         }
-        Commands::Benchmark { iterations } => run_benchmark(ui, iterations.max(1)),
-        Commands::Update { tag, latest, force } => match update(ui, tag, latest, force) {
+        Commands::Benchmark { iterations } => run_benchmark(ui, iterations),
+        Commands::Update {
+            tag,
+            latest,
+            yes,
+            force,
+        } => match update(ui, tag, latest, yes, force) {
             Ok(()) => true,
-            Err(e) => {
-                let reason = e.to_string();
+            Err(Failure { reason, hints, .. }) => {
                 error(format!("cannot update: {reason}"));
-                if cfg!(unix) && reason.contains("Permission denied") {
-                    hint("run it as `sudo qclang update`");
-                } else if cfg!(windows) && reason.contains("Access is denied") {
-                    hint("qclang is installed in a protected folder. Run `qclang update` in a terminal that was started with 'Run as administrator'");
-                }
+                hints.iter().for_each(hint);
                 false
             }
         },
@@ -517,6 +527,45 @@ fn run_cli() -> ExitCode {
     } else {
         ExitCode::FAILURE
     }
+}
+
+fn at_least_one(text: &str) -> Result<usize, String> {
+    match text.parse() {
+        Ok(0) => Err("it must be at least 1".to_string()),
+        Ok(n) => Ok(n),
+        Err(e) => Err(format!("{e}")),
+    }
+}
+
+/// Stop if `run` got options, given as name and "is it there", that would do nothing.
+fn check_run_options(provider: Option<Provider>, options: &[(&str, bool)]) {
+    let used: &[&str] = match provider {
+        None => &[],
+        // The simulators have no devices and no jobs.
+        Some(Provider::Local | Provider::QiskitSim) => &["--shots"],
+        Some(Provider::IbmFake | Provider::Ibm) => return,
+    };
+    let ignored: Vec<String> = options
+        .iter()
+        .filter(|(name, given)| *given && !used.contains(name))
+        .map(|(name, _)| format!("`{name}`"))
+        .collect();
+    if ignored.is_empty() {
+        return;
+    }
+    let message = format!(
+        "{} {} no effect {}",
+        ignored.join(", "),
+        if ignored.len() == 1 { "has" } else { "have" },
+        match provider {
+            Some(provider) => format!("with `--provider {}`", provider.name()),
+            None => "without `--provider`".to_string(),
+        }
+    );
+    let mut command = Cli::command();
+    command.build();
+    let run = command.find_subcommand_mut("run").expect("`run` exists");
+    run.error(UsageError::ArgumentConflict, message).exit()
 }
 
 /// Named values, one per line and lined up.
@@ -554,59 +603,108 @@ fn update(
     ui: Ui,
     tag: Option<String>,
     latest: bool,
+    yes: bool,
     force: bool,
-) -> Result<(), Box<dyn std::error::Error>> {
-    if let Some(tag) = tag {
-        return install(ui, &tag, force);
-    }
-
-    ui.status("Fetching", "the list of releases");
-    let releases = fetch_releases()?;
-    if latest {
-        return install_newest(ui, &releases, force);
-    }
-
-    let current = format!("v{}", cargo_crate_version!());
-    for (i, release) in releases.iter().enumerate() {
-        let mark = if *release == current {
-            " (installed)"
-        } else {
-            ""
-        };
-        out!("{i:>3}  {release}{mark}");
-    }
-    print!("Install which one? [newest] ");
-    io::stdout().flush()?;
-    let mut input = String::new();
-    io::stdin().read_line(&mut input)?;
-    let choice: usize = match input.trim() {
-        "" => return install_newest(ui, &releases, force),
-        text => text
-            .parse()
-            .map_err(|_| format!("'{}' is not a number", text))?,
+) -> Result<(), Failure> {
+    let program = std::env::current_exe()?;
+    update::check_not_from_pip(&program)?;
+    let current = format!("v{}", qclang_compiler::VERSION);
+    let up_to_date = |tag: &str| {
+        ui.status("Finished", format!("{tag} is already installed"));
+        update::remove_leftovers(&program);
+        Ok(())
     };
-    let release = releases
-        .get(choice)
-        .ok_or_else(|| format!("there is no release {}", choice))?;
-    install(ui, release, force)
+
+    let tag = tag.map(|tag| update::version_tag(&tag)).transpose()?;
+    if tag.as_ref() == Some(&current) && !force {
+        return up_to_date(&current);
+    }
+    let github = GitHub::new(move |why| ui.status("Retrying", why))?;
+    let mut ask = !yes;
+    let release = if let Some(tag) = tag {
+        ui.status("Fetching", format!("release {tag}"));
+        github.release(&tag)?
+    } else {
+        ui.status("Fetching", "the list of releases");
+        let mut releases = github.releases()?;
+        let tags: Vec<String> = releases.iter().map(|r| r.tag.clone()).collect();
+        let index = if latest {
+            let Some(index) = newest_update(&tags, &current)? else {
+                ui.status("Finished", format!("{current} is newer than every release"));
+                return Ok(());
+            };
+            index
+        } else {
+            for (i, tag) in tags.iter().enumerate() {
+                let mark = if *tag == current { " (installed)" } else { "" };
+                out!("{i:>3}  {tag}{mark}");
+            }
+            ask = false;
+            match question("Install which one? [none]")? {
+                Some(text) if !text.is_empty() => text
+                    .parse()
+                    .ok()
+                    .filter(|i| *i < tags.len())
+                    .ok_or_else(|| format!("there is no release number {text}"))?,
+                answer => return no_update(ui, answer),
+            }
+        };
+        releases.swap_remove(index)
+    };
+
+    let tag = &release.tag;
+    if *tag == current && !force {
+        return up_to_date(tag);
+    }
+    release.check()?;
+    if ask {
+        let program = program.display();
+        match question(&format!("Replace {program} ({current}) with {tag}? [y/N]"))? {
+            Some(text) if is_yes(&text) => {}
+            answer => return no_update(ui, answer),
+        }
+    }
+    ui.status("Downloading", tag);
+    let (_dir, new) = github.download(&release)?;
+    ui.status("Verified", "its SHA-256 checksum");
+    update::remove_leftovers(&program);
+    update::replace(&program, &new)?;
+    ui.status("Installed", tag);
+    Ok(())
 }
 
-/// Install the newest release, but never replace a newer version with it.
-fn install_newest(
-    ui: Ui,
-    releases: &[String],
-    force: bool,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let current = cargo_crate_version!();
-    let newest = newest_release(releases)?;
-    if is_newer(current, newest)? {
-        ui.status(
-            "Finished",
-            format!("qclang {current} is newer than the newest release, {newest}"),
-        );
-        return Ok(());
+/// Ask on stderr, also with `--quiet`. `None` if there is nobody to answer.
+fn question(text: &str) -> io::Result<Option<String>> {
+    let mut terminal = anstream::stderr().lock();
+    write!(terminal, "{BOLD}{text}{BOLD:#} ")?;
+    terminal.flush()?;
+    let answer = read_answer(&mut io::stdin().lock())?;
+    // Only a person at a terminal has pressed Enter there.
+    if answer.is_none() || !io::stdin().is_terminal() {
+        writeln!(terminal)?;
     }
-    install(ui, newest, force)
+    Ok(answer)
+}
+
+/// One line without the spaces around it, or `None` at the end of the input.
+fn read_answer(input: &mut impl BufRead) -> io::Result<Option<String>> {
+    let mut line = String::new();
+    let end = input.read_line(&mut line)? == 0;
+    Ok((!end).then(|| line.trim().to_string()))
+}
+
+fn is_yes(answer: &str) -> bool {
+    ["y", "yes"].contains(&answer.to_lowercase().as_str())
+}
+
+fn no_update(ui: Ui, answer: Option<String>) -> Result<(), Failure> {
+    if answer.is_some() {
+        ui.status("Cancelled", "nothing was changed");
+    } else {
+        warning("nothing was changed, because nobody answered the question");
+        hint("`qclang update --latest --yes` installs the newest release without asking");
+    }
+    Ok(())
 }
 
 /// The release with the highest version. GitHub lists them by date.
@@ -620,58 +718,20 @@ fn newest_release(releases: &[String]) -> Result<&str, String> {
     Ok(newest)
 }
 
+/// Which release `--latest` installs: the newest, but never one that is older than `current`.
+fn newest_update(releases: &[String], current: &str) -> Result<Option<usize>, String> {
+    let newest = newest_release(releases)?;
+    if is_newer(current, newest)? {
+        return Ok(None);
+    }
+    Ok(releases.iter().position(|release| release == newest))
+}
+
 /// Is version `a` higher than version `b`? Both may start with `v`.
 fn is_newer(a: &str, b: &str) -> Result<bool, String> {
     let number = |version: &str| version.trim_start_matches('v').to_string();
     bump_is_greater(&number(b), &number(a))
         .map_err(|e| format!("cannot compare the versions {a} and {b}: {e}"))
-}
-
-/// The tags of all releases, latest first.
-fn fetch_releases() -> Result<Vec<String>, Box<dyn std::error::Error>> {
-    let releases = self_update::backends::github::ReleaseList::configure()
-        .repo_owner("Asmodeus14")
-        .repo_name("qclang")
-        .build()?
-        .fetch()?;
-    Ok(releases
-        .iter()
-        .map(|r| format!("v{}", r.version.trim_start_matches('v')))
-        .collect())
-}
-
-fn install(ui: Ui, tag: &str, force: bool) -> Result<(), Box<dyn std::error::Error>> {
-    let target_os = if cfg!(target_os = "windows") {
-        "windows-x86_64"
-    } else {
-        "linux-x86_64"
-    };
-    let current_ver = cargo_crate_version!();
-
-    let status = self_update::backends::github::Update::configure()
-        .repo_owner("Asmodeus14")
-        .repo_name("qclang")
-        .bin_name("qclang")
-        .show_download_progress(!ui.quiet)
-        .current_version(current_ver)
-        .target(target_os)
-        .target_version_tag(tag)
-        .build()?;
-
-    let latest_version = status.target_version().unwrap_or_default();
-    let current_tag = format!("v{}", current_ver);
-
-    if !force
-        && (latest_version == current_tag || latest_version == current_ver || current_tag == tag)
-    {
-        ui.status("Finished", format!("{tag} is already installed"));
-        return Ok(());
-    }
-
-    ui.status("Downloading", tag);
-    status.update()?;
-    ui.status("Installed", tag);
-    Ok(())
 }
 
 // ------------------------------------------------------- check and compile
@@ -1495,6 +1555,18 @@ mod tests {
     }
 
     #[test]
+    fn only_yes_means_yes() {
+        let answer = |mut text: &[u8]| read_answer(&mut text).unwrap();
+        for text in ["y\n", "Y\r\n", " yes \n", "YES"] {
+            assert!(is_yes(&answer(text.as_bytes()).unwrap()), "{text:?}");
+        }
+        for text in ["\n", "\r\n", "n\n", "no\n", "yy\n", "yes please\n", "0\n"] {
+            assert!(!is_yes(&answer(text.as_bytes()).unwrap()), "{text:?}");
+        }
+        assert_eq!(answer(b""), None);
+    }
+
+    #[test]
     fn versions_are_compared_as_numbers() {
         assert_eq!(is_newer("v0.10.0", "v0.9.9"), Ok(true));
         assert_eq!(is_newer("0.2.2", "v0.2.1"), Ok(true));
@@ -1515,15 +1587,9 @@ mod tests {
     // Regression: `update --latest` replaced 0.2.2, built from source, with v0.2.1.
     #[test]
     fn update_never_installs_an_older_release() {
-        let ui = Ui {
-            quiet: true,
-            verbose: false,
-        };
-        // Without a network: trying to download one of these would be an error.
-        let older = tags(&["v0.0.2", "v0.0.1"]);
-        assert!(install_newest(ui, &older, false).is_ok());
-        assert!(install_newest(ui, &older, true).is_ok());
-        let same = tags(&["v0.0.1", concat!("v", env!("CARGO_PKG_VERSION"))]);
-        assert!(install_newest(ui, &same, false).is_ok());
+        let releases = tags(&["v0.1.9", "v0.2.1", "v0.2.0"]);
+        assert_eq!(newest_update(&releases, "v0.2.2"), Ok(None));
+        assert_eq!(newest_update(&releases, "v0.2.1"), Ok(Some(1)));
+        assert_eq!(newest_update(&releases, "v0.2.0"), Ok(Some(1)));
     }
 }

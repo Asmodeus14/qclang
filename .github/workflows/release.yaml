@@ -210,6 +210,16 @@ jobs:
 
             `qclang --version` shows whether it works. For other systems, [build from source](https://github.com/Asmodeus14/qclang/blob/${{ github.ref_name }}/docs/getting-started/installation.md).
 
+            ## New in 0.4.1
+
+            * **`qclang update` checks what it installs.** The SHA-256 checksum of the download must be the one that GitHub lists. It asks before it replaces the program, and no answer means no. **Scripts need the new option `--yes`.**
+            * **A program from pip is left to pip.** There, `qclang update` stops and names the command.
+            * **Options that would do nothing are an error**, such as `qclang run` with `--shots` but without `--provider`, or `qclang benchmark -i 0`.
+            * The Qiskit helper script runs from a private temporary directory for each run.
+            * The documentation describes how to [uninstall](https://github.com/Asmodeus14/qclang/blob/${{ github.ref_name }}/docs/getting-started/installation.md#uninstalling) QCLang, and what to do if an older copy still runs.
+
+            The language and the output of the compiler are the same as in 0.4.0. To update, use `pip install --upgrade qclang`, or `qclang update --latest` for the program from this page.
+
             ## New in 0.4.0
 
             * **13 more gates**, such as `CZ`, `CCX` (Toffoli), `CSWAP` and the controlled rotations.
