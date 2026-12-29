@@ -41,7 +41,7 @@ Every variable that creates qubits or classical bits becomes a register with its
 * **Reserved names** get a number at once, so `qubit x` becomes `qubit[1] x_2;`. These are the words of OpenQASM, its gates, and `pi`, `tau` and `euler`. For bits, also `items`, `keys`, `ndim`, `self`, `shape`, `size` and `values`, which Qiskit's samplers refuse.
 * The names are the same with and without `-O`.
 
-Version 0.3.0 writes a single register `q` for all qubits and a single `c` for all bits. The numbers of the qubits and bits, and therefore the counts, are the same in both forms.
+Before version 0.4.0, there was a single register `q` for all qubits and a single `c` for all bits. The numbers of the qubits and bits, and therefore the counts, are the same in both forms.
 
 ## Bit order
 

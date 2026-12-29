@@ -9,12 +9,11 @@ Everything on this page runs on your computer, without an IBM account. **`--prov
 On Windows or Linux (x86-64), in a virtual environment with Python 3.10 or newer:
 
 ```bash
-pip install qclang "qiskit>=2.0,<3" qiskit-qasm3-import
-pip install qiskit-ibm-runtime qiskit-aer      # only for ibm-fake
-qclang providers                               # shows what is ready to use
+pip install "qclang[qiskit]"
+qclang providers                  # shows what is ready to use
 ```
 
-In releases after 0.3.0, `pip install "qclang[qiskit]"` installs all of these. To use the Python of another environment, [set `QCLANG_PYTHON`](ibm-quantum.md#one-time-setup).
+This installs QCLang, Qiskit 2, the package that reads OpenQASM 3, and two more for `ibm-fake`. The extra `qiskit` needs QCLang 0.4.0 or newer. To use the Python of another environment, [set `QCLANG_PYTHON`](ibm-quantum.md#one-time-setup).
 
 ## Check and compile
 
@@ -74,7 +73,7 @@ print(result[0].join_data().get_counts())      # {'01': 1000}
 
 `join_data()` puts the bits of all registers together, and works with every version of QCLang. A single register is `result[0].data.a`.
 
-* **Do not use `result[0].data.c` for the complete result.** Version 0.3.0 has only one register, `c`, so older code reads it. Now it is an error if there is no variable `c`. If there is one next to other registers, `data.c` silently holds only a part of the result.
+* **Do not use `result[0].data.c` for the complete result.** Before version 0.4.0, there was only one register, `c`, so older code reads it. Now it is an error if there is no variable `c`. If there is one next to other registers, `data.c` silently holds only a part of the result.
 * Qiskit puts `esc_` in front of a name that does not start with a small letter. A bit `A` is `result[0].data["esc_A"]`.
 
 ## Run it without writing Python
@@ -134,6 +133,4 @@ Last run on 2026-12-27 with Python 3.12, once with each set:
 
 ## Gates
 
-Version 0.3.0, which `pip install qclang` installs today, has no Toffoli gate and no controlled rotations. `CCX`, `CRX`, `CRY`, `CRZ` and more are on `master`, and come to PyPI with the next release. Until then, [build from source](../getting-started/installation.md) or use the [playground](https://asmodeus14.github.io/qclang/playground/).
-
-[Quantum operations](../language/quantum-operations.md) lists all gates with their OpenQASM 3 names. Qiskit reads each of them from `stdgates.inc`.
+`CCX` (Toffoli), `CSWAP`, `CZ` and the controlled rotations `CRX`, `CRY` and `CRZ` are built in, since version 0.4.0. [Quantum operations](../language/quantum-operations.md) lists all gates with their OpenQASM 3 names. Qiskit reads each of them from `stdgates.inc`.

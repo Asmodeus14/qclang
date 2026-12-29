@@ -131,13 +131,13 @@ qclang run examples/bell.qc --provider qiskit-sim              # Qiskit's ideal 
 qclang run examples/bell.qc --provider ibm-fake                # Qiskit's noisy model of an IBM device
 ```
 
-The last two need Python and Qiskit. There is also `--provider ibm`, which sends the circuit to IBM Quantum through Qiskit Runtime. **It has never been tried on IBM's live service**, so treat it as experimental. Other tools that read OpenQASM 3 can run the `.qasm` files directly. See [Execution on IBM Quantum](docs/runtime/ibm-quantum.md) for the setup.
+The last two need Python and Qiskit: `pip install "qclang[qiskit]"` installs everything. There is also `--provider ibm`, which sends the circuit to IBM Quantum through Qiskit Runtime. **It has never been tried on IBM's live service**, so treat it as experimental. Other tools that read OpenQASM 3 can run the `.qasm` files directly. See [Execution on IBM Quantum](docs/runtime/ibm-quantum.md) for the setup.
 
 ## Status
 
 QCLang is alpha software: fixes go into `master`, the playground and the next release, older releases get none ([security policy](SECURITY.md)), and any release before 1.0 can bring breaking changes.
 
-This table describes version 0.3.0.
+This table describes version 0.4.0.
 
 | Area | Status |
 |---|---|
@@ -146,8 +146,8 @@ This table describes version 0.3.0.
 | Promises (`given ... expect ...`) | Implemented: percentages, exact states, `same as` another function; up to 10 input qubits (single-input promises up to 20) |
 | Classical code | Runs at compile time: arithmetic, loops, constant `if` |
 | `if`/`else` on a measurement result | Implemented as a real OpenQASM 3 `if`; tests one bit at a time |
-| Functions | Implemented by inlining; recursion is an error. Newer than that version: `inout` parameters, which leave a qubit with the caller |
-| Gates | `H X Y Z S T RX RY RZ CNOT SWAP`. Newer than that version, so only in the [playground](https://asmodeus14.github.io/qclang/playground/) and in a [build from source](docs/getting-started/installation.md): `Sdg Tdg SX P CY CZ CH CP CRX CRY CRZ CCX CSWAP` |
+| Functions | Implemented by inlining; recursion is an error. `inout` parameters leave a qubit with the caller |
+| Gates | `H X Y Z S T Sdg Tdg SX P RX RY RZ CNOT CY CZ CH CP CRX CRY CRZ SWAP CCX CSWAP`. There is no general one-qubit gate `U` and no constant `PI` yet |
 | OpenQASM 3 output | Implemented; checked with Qiskit through `qiskit-qasm3-import` |
 | Simulators and noisy IBM device models | Implemented (`qclang run --provider local\|qiskit-sim\|ibm-fake`) |
 | IBM Quantum hardware (`--provider ibm`) | Experimental: never tried on the live service |
@@ -179,7 +179,7 @@ Everything is on the [documentation site](https://asmodeus14.github.io/qclang/do
 
 ## Roadmap
 
-The compiler, the promises, the bug contest, the playground and the release of [v0.3.0](https://github.com/Asmodeus14/qclang/releases/tag/v0.3.0) are done. Next come programs with several files, a standard library and a stronger optimizer. See the [roadmap](docs/development/ROADMAP.md).
+The compiler, the promises, the bug contest, the playground and the Python package are done. Next come programs with several files, a standard library and a stronger optimizer. See the [roadmap](docs/development/ROADMAP.md).
 
 ## Contributing
 

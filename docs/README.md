@@ -16,7 +16,7 @@ fn main() -> int { return 0; }
 
 The build stops if the function does something else. Programs compile to OpenQASM 3.
 
-Everything here describes the `master` branch. The latest release is [v0.3.0](https://github.com/Asmodeus14/qclang/releases/tag/v0.3.0).
+Everything here describes the `master` branch. The [latest release](https://github.com/Asmodeus14/qclang/releases/latest) is version 0.4.0.
 Where a feature is parsed but not compiled, or is only planned, the page says so.
 
 ## Getting started

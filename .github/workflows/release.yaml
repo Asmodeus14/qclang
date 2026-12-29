@@ -210,6 +210,21 @@ jobs:
 
             `qclang --version` shows whether it works. For other systems, [build from source](https://github.com/Asmodeus14/qclang/blob/${{ github.ref_name }}/docs/getting-started/installation.md).
 
+            ## New in 0.4.0
+
+            * **13 more gates**, such as `CZ`, `CCX` (Toffoli), `CSWAP` and the controlled rotations.
+            * **`inout` parameters.** `fn plus(inout q: qubit) { H(q); }` works like a gate: the qubit stays with the caller.
+            * **Names in the output.** The registers in the OpenQASM code have the names of your variables. This can break Python code, see below.
+            * **`--fail-on-unchecked`** for `check` and `test` makes CI fail if a promise was too large to check.
+            * **`pip install "qclang[qiskit]"`** also installs what `qclang run` needs for Qiskit's simulators.
+
+            ## Coming from v0.3.0
+
+            * **Breaking: the output has a register for each variable**, instead of one `q` and one `c`. In Python, replace `result[0].data.c` with `result[0].join_data()`. If a program has a variable `c` next to other measured variables, `data.c` gives no error, but holds only the bits of that variable.
+            * **`qclang compile -o DIR` keeps the directories** of programs from different directories, so some files are in a new place. If two programs would write the same file, nothing is written, and the exit status is 1.
+
+            Version 0.2.1 is older and wrote OpenQASM 2.0. Coming from there, also read what changed in 0.3.0.
+
             ## What it does
 
             * **Promises.** Write `given 00 expect |00> + |11>` next to a function. The compiler simulates the function exactly on every build, and stops with the expected and the actual result if they differ. This also finds wrong phases, which percentages do not show. It works up to 20 qubits; anything larger gets a warning and is not checked. See [Promises](https://github.com/Asmodeus14/qclang/blob/${{ github.ref_name }}/docs/language/promises.md).
@@ -222,12 +237,6 @@ jobs:
 
             * **Comparison with Guppy and Q#.** In a test with 20 real quantum bugs, chosen before any of them was tried, QCLang caught 19. Guppy and Q# caught all 20, so QCLang did not reach the pass mark that we had set. It needed 38 lines of tests, against 103 and 136, but its programs were longer. Two things were fixed afterwards: the missed bug (B01) is a compile error now, and a misleading hint (B12) is corrected. The score stays 19. See the [full results](https://github.com/Asmodeus14/qclang/blob/${{ github.ref_name }}/benchmarks/stage3/RESULTS.md).
             * **IBM hardware is untested.** `qclang run --provider ibm` has never been tried on the live IBM Quantum service. The simulators `local`, `qiskit-sim` and `ibm-fake` work.
-            * **Gates.** `CZ`, `CCX` (Toffoli), `CSWAP` and the controlled rotations are built in. There is no general one-qubit gate `U` and no constant `PI` yet.
-
-            ## Coming from v0.2.1
-
-            * The output is OpenQASM 3. OpenQASM 2.0 is no longer supported.
-            * Programs that v0.2.1 compiled to a wrong circuit now work or stop with an error, so some old programs need changes.
-            * `qclang` ends with exit status 1 when something fails. It used to be 0.
+            * **Gates.** There is no general one-qubit gate `U` and no constant `PI` yet.
 
             The [changelog](https://github.com/Asmodeus14/qclang/blob/${{ github.ref_name }}/CHANGELOG.md) lists every change.
