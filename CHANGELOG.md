@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** the OpenQASM 3 output has a register for each variable, instead of one `q` and one `c`. In Python, replace `result[0].data.c` with `result[0].join_data()`. The counts are the same as before.
   - **`data.c` can be wrong without an error.** If a program has a variable `c` next to other measured variables, `data.c` still exists, but holds only the bits of that variable.
   - The [execution model](docs/runtime/execution-model.md#registers) describes the names.
+- Hints say what to write for some typical mistakes: `&` and `|` instead of `&&` and `||`, a type after `let r`, and `range(0, 3)` instead of `0..3`. For some gates that QCLang does not have, such as `CCZ` and `SXdg`, they show other gates that do the same.
 
 ### Added
 - **13 gates:** `Sdg`, `Tdg`, `SX`, `P(θ, q)`, `CY`, `CZ`, `CH`, `CP(θ, c, t)`, `CRX(θ, c, t)`, `CRY(θ, c, t)`, `CRZ(θ, c, t)`, `CCX` (Toffoli) and `CSWAP` (Fredkin). If a program has its own function with one of these names, the function replaces the gate in the whole program, so older programs keep their meaning. Names such as `CX`, `Toffoli` and `CU1` get a hint with the right gate. See [Quantum operations](docs/language/quantum-operations.md#gates).
@@ -23,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `qclang test` now shows a warning on stderr for each promise that was not checked, and counts them in its summary: `1 passed, 0 failed, 1 promise not checked`. Before, it did not mention them.
   - `test_report.json` has a new field `promises` with the numbers `kept` and `unchecked`.
 - `inout` parameters for `qubit` and `qreg[n]`: `fn plus(inout q: qubit) { H(q); }`, called as `plus(q[0]);`. The function works like a gate, and the qubit stays with the caller. A function that measures, moves or returns such a qubit is an error, and so is a call that gets the same qubit twice. In a promise, the result is the `inout` parameters and then the returned value. See [Affine ownership](docs/language/affine-ownership.md#10-inout-qubits-come-back).
+- **`pip install "qclang[qiskit]"`** also installs Qiskit 2 and the other Python packages that `qclang run` needs for `qiskit-sim`, `ibm-fake` and `ibm`. `pip install qclang` still installs nothing else. The new page [QCLang for Qiskit users](docs/runtime/qiskit.md) shows how to load and run a program.
 
 ## [0.3.0] - 2026-12-26
 
