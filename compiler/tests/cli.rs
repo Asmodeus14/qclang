@@ -371,6 +371,107 @@ fn benchmark_runs_a_valid_program() {
 }
 
 #[test]
+fn benchmark_needs_at_least_one_iteration() {
+    for args in [["benchmark", "-i", "0"], ["benchmark", "--iterations", "0"]] {
+        let o = qclang(&args);
+        assert_eq!(o.status.code(), Some(2));
+        let expected = "error: invalid value '0' for '--iterations <N>': it must be at least 1\n";
+        assert!(stderr(&o).starts_with(expected), "{}", stderr(&o));
+        assert!(o.stdout.is_empty());
+    }
+    assert!(qclang(&["benchmark", "-i", "1"]).status.success());
+}
+
+/// Options that would do nothing are an error, and then nothing is compiled or executed.
+#[test]
+fn run_rejects_options_without_effect() {
+    let dir = scratch("cli_run_options");
+    let input = write(&dir, "bell.qc", BELL);
+    let run = |args: &[&str]| qclang(&[&["run", input.to_str().unwrap()], args].concat());
+    let options: [(&str, &[&str]); 5] = [
+        ("--shots", &["--shots", "10"]),
+        ("--backend", &["--backend", "FakeBrisbane"]),
+        ("--optimization-level", &["--optimization-level", "1"]),
+        ("--no-wait", &["--no-wait"]),
+        ("--timeout", &["--timeout", "0"]),
+    ];
+    for provider in [None, Some("local"), Some("qiskit-sim")] {
+        for (name, option) in options {
+            if provider.is_some() && name == "--shots" {
+                continue;
+            }
+            let (o, place) = match provider {
+                None => (run(option), "without `--provider`".to_string()),
+                Some(p) => (
+                    run(&[option, &["--provider", p]].concat()),
+                    format!("with `--provider {p}`"),
+                ),
+            };
+            assert_eq!(o.status.code(), Some(2), "{name} {provider:?}");
+            let expected = format!(
+                "error: `{name}` has no effect {place}\n\nUsage: qclang run [OPTIONS] <FILE>\n"
+            );
+            assert!(stderr(&o).starts_with(&expected), "{}", stderr(&o));
+            assert!(o.stdout.is_empty());
+        }
+    }
+    let o = run(&[
+        "--shots",
+        "10",
+        "--backend",
+        "x",
+        "--provider=local",
+        "--timeout=5",
+    ]);
+    let expected = "error: `--backend`, `--timeout` have no effect with `--provider local`\n";
+    assert!(stderr(&o).starts_with(expected), "{}", stderr(&o));
+
+    // There is nothing to wait for.
+    let o = run(&["--provider", "ibm", "--no-wait", "--timeout", "5"]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(stderr(&o).contains("cannot be used with"), "{}", stderr(&o));
+    assert_eq!(files_below(&dir), ["bell.qc"]);
+
+    for args in [
+        &[][..],
+        &["--no-opt", "--simulate"],
+        &["--provider", "local"],
+        &["--provider", "local", "--shots", "10", "--simulate"],
+    ] {
+        let o = run(args);
+        assert!(o.status.success(), "{args:?}: {}", stderr(&o));
+    }
+}
+
+/// With `ibm-fake`, all options reach Qiskit. Without Python, the error is about that.
+#[test]
+fn run_accepts_every_option_for_devices() {
+    let dir = scratch("cli_run_device_options");
+    let input = write(&dir, "bell.qc", BELL);
+    for provider in ["ibm-fake", "ibm"] {
+        let o = qclang_with(
+            &[
+                "run",
+                input.to_str().unwrap(),
+                "--provider",
+                provider,
+                "--shots",
+                "10",
+                "--backend",
+                "FakeBrisbane",
+                "--optimization-level",
+                "0",
+                "--timeout",
+                "60",
+            ],
+            &[("QCLANG_PYTHON", "definitely-not-a-python-interpreter")],
+        );
+        assert_eq!(o.status.code(), Some(1));
+        assert!(stderr(&o).contains("cannot start Python"), "{}", stderr(&o));
+    }
+}
+
+#[test]
 fn unknown_subcommand_is_a_usage_error() {
     assert_eq!(qclang(&["frobnicate"]).status.code(), Some(2));
 }

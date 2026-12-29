@@ -7,7 +7,8 @@
 // 101 a bug in the compiler.
 use anstream::ColorChoice;
 use clap::builder::styling::{AnsiColor, Styles};
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::error::ErrorKind as UsageError;
+use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use qclang_compiler::diagnostic::{plural, Diagnostic, Phase, BOLD, ERROR, GOOD, WARNING};
 use qclang_compiler::execution::{self, ExecutionResult, Provider, RunRequest};
 use qclang_compiler::promise::PromiseCounts;
@@ -145,26 +146,21 @@ enum Commands {
         #[arg(long, value_name = "BACKEND_NAME")]
         backend: Option<String>,
 
-        /// How often to execute the circuit
-        #[arg(long, value_name = "N", default_value_t = 1024)]
-        shots: usize,
+        /// How often to execute the circuit [default: 1024]
+        #[arg(long, value_name = "N")]
+        shots: Option<usize>,
 
-        /// How hard Qiskit optimizes for the device, from 0 to 3
-        #[arg(long, value_name = "LEVEL", default_value_t = 1, value_parser = clap::value_parser!(u8).range(0..=3))]
-        optimization_level: u8,
+        /// How hard Qiskit optimizes for the device, from 0 to 3 [default: 1]
+        #[arg(long, value_name = "LEVEL", value_parser = clap::value_parser!(u8).range(0..=3))]
+        optimization_level: Option<u8>,
 
         /// Submit the job and return; get the result later with `qclang job`
         #[arg(long)]
         no_wait: bool,
 
         /// Stop waiting after this many seconds; the job keeps running
-        #[arg(
-            long,
-            value_name = "SECONDS",
-            default_value_t = 0,
-            hide_default_value = true
-        )]
-        timeout: u64,
+        #[arg(long, value_name = "SECONDS", conflicts_with = "no_wait")]
+        timeout: Option<u64>,
 
         /// Print each measurement of one simulated run
         #[arg(long)]
@@ -227,7 +223,7 @@ enum Commands {
     /// Measure how fast a small program compiles
     Benchmark {
         /// How often to compile it
-        #[arg(short, long, value_name = "N", default_value_t = 1000)]
+        #[arg(short, long, value_name = "N", default_value_t = 1000, value_parser = at_least_one)]
         iterations: usize,
     },
 
@@ -462,13 +458,23 @@ fn run_cli() -> ExitCode {
             no_wait,
             timeout,
         } => {
+            check_run_options(
+                provider,
+                &[
+                    ("--shots", shots.is_some()),
+                    ("--backend", backend.is_some()),
+                    ("--optimization-level", optimization_level.is_some()),
+                    ("--no-wait", no_wait),
+                    ("--timeout", timeout.is_some()),
+                ],
+            );
             let request = provider.map(|provider| RunRequest {
                 provider,
                 backend,
-                shots,
-                optimization_level,
+                shots: shots.unwrap_or(1024),
+                optimization_level: optimization_level.unwrap_or(1),
                 wait: !no_wait,
-                timeout_secs: timeout,
+                timeout_secs: timeout.unwrap_or(0),
             });
             run_file(ui, &input, simulate, !no_opt, request.as_ref())
         }
@@ -500,7 +506,7 @@ fn run_cli() -> ExitCode {
             }
             true
         }
-        Commands::Benchmark { iterations } => run_benchmark(ui, iterations.max(1)),
+        Commands::Benchmark { iterations } => run_benchmark(ui, iterations),
         Commands::Update {
             tag,
             latest,
@@ -521,6 +527,45 @@ fn run_cli() -> ExitCode {
     } else {
         ExitCode::FAILURE
     }
+}
+
+fn at_least_one(text: &str) -> Result<usize, String> {
+    match text.parse() {
+        Ok(0) => Err("it must be at least 1".to_string()),
+        Ok(n) => Ok(n),
+        Err(e) => Err(format!("{e}")),
+    }
+}
+
+/// Stop if `run` got options, given as name and "is it there", that would do nothing.
+fn check_run_options(provider: Option<Provider>, options: &[(&str, bool)]) {
+    let used: &[&str] = match provider {
+        None => &[],
+        // The simulators have no devices and no jobs.
+        Some(Provider::Local | Provider::QiskitSim) => &["--shots"],
+        Some(Provider::IbmFake | Provider::Ibm) => return,
+    };
+    let ignored: Vec<String> = options
+        .iter()
+        .filter(|(name, given)| *given && !used.contains(name))
+        .map(|(name, _)| format!("`{name}`"))
+        .collect();
+    if ignored.is_empty() {
+        return;
+    }
+    let message = format!(
+        "{} {} no effect {}",
+        ignored.join(", "),
+        if ignored.len() == 1 { "has" } else { "have" },
+        match provider {
+            Some(provider) => format!("with `--provider {}`", provider.name()),
+            None => "without `--provider`".to_string(),
+        }
+    );
+    let mut command = Cli::command();
+    command.build();
+    let run = command.find_subcommand_mut("run").expect("`run` exists");
+    run.error(UsageError::ArgumentConflict, message).exit()
 }
 
 /// Named values, one per line and lined up.
