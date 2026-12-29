@@ -94,6 +94,7 @@ export default defineConfig({
             { label: "Roadmap", slug: "development/roadmap" },
             { label: "Next steps", slug: "development/next-steps" },
             { label: "RFC: modules and std", slug: "development/rfc-stdlib-and-modules" },
+            { label: "RFC: QCLang 1.0", slug: "development/rfc-standalone-v1-architecture" },
             { label: "Changelog", link: `${REPOSITORY}/blob/master/CHANGELOG.md` },
             { label: "Security policy", link: `${REPOSITORY}/blob/master/SECURITY.md` },
             {

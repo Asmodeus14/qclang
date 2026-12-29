@@ -12,7 +12,10 @@ The project moves in stages, and each one has to pass its tests before the next 
 | 4. Playground | The compiler, the simulator and five lessons [in the browser](https://asmodeus14.github.io/qclang/playground/) | Done |
 | 5. Release | `pip install qclang`, documentation and a new release | Done: [v0.3.0](https://github.com/Asmodeus14/qclang/releases/tag/v0.3.0) |
 
-The rest of this page is the plan for the compiler. [implementation-status.md](implementation-status.md) describes where it stands. The plan is organised by time horizon. Each task has an ID, objective, technical explanation, dependencies, affected areas, acceptance criteria, complexity (S/M/L/XL) and testing requirements. The first concrete batch is [NEXT_STEPS.md](NEXT_STEPS.md). Programs with several files and a standard library have their own plan: [RFC: modules and a standard library](rfc-stdlib-and-modules.md).
+The rest of this page is the plan for the compiler. [implementation-status.md](implementation-status.md) describes where it stands. The plan is organised by time horizon. Each task has an ID, objective, technical explanation, dependencies, affected areas, acceptance criteria, complexity (S/M/L/XL) and testing requirements. The first concrete batch is [NEXT_STEPS.md](NEXT_STEPS.md). Two proposals look further ahead:
+
+* [RFC: modules and a standard library](rfc-stdlib-and-modules.md): programs with several files, and `std`.
+* [RFC: QCLang 1.0 as a standalone language](rfc-standalone-v1-architecture.md): the milestones from 0.5 to 1.0, what the compiler checks and how, its internal layers, and where contributors can start.
 
 ## Guiding decisions
 
@@ -158,8 +161,9 @@ Original plan:
 * Basis translation, qubit allocation and routing under a coupling map, with verification by simulation on small devices. This duplicates mature work in Qiskit's transpiler, so prefer delegating to the provider (MT-4) unless QCLang's ownership information enables something better (e.g. early qubit reuse after measurement).
 
 ### LT-5 Modules and packages (Phase F)
-* `mod`/`use` with file-based modules; later a manifest. Depends on ST-2. **L**.
-* The [RFC](rfc-stdlib-and-modules.md#step-3-modules) proposes the syntax, the rules for names and the errors.
+* `import` with one module for each file, and `std`. Depends on ST-2. **L**.
+* **Decided:** other files can only call functions with `pub`, and the manifest `qclang.toml` comes last. Single files, imports and `std` work without one.
+* The [RFC](rfc-stdlib-and-modules.md#step-3-modules) proposes the syntax, the rules for names and the errors. The [plan for 1.0](rfc-standalone-v1-architecture.md#m2-projects-and-modules-v05) has the order and the manifest.
 
 ### LT-6 Language Server Protocol
 * Diagnostics and hover through `tower-lsp`, reusing the front end. Depends on IM-1 and MT-5. **M**.
