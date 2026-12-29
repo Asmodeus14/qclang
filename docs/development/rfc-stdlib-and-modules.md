@@ -1,8 +1,8 @@
 # RFC: modules and a standard library
 
-**Status:** proposal of 27 December 2026, changed on 28 December. The rules of [step 2](#step-2-named-registers-st-1) and [step 4](#step-4-qubits-that-come-back-inout) are decided. Steps 1, 2 and 4 have code. Nothing else on this page works yet, unless it says so.
+**Status:** proposal of 27 December 2026, changed on 28 and 29 December. The rules of [step 2](#step-2-named-registers-st-1) and [step 4](#step-4-qubits-that-come-back-inout) are decided. Steps 1, 2 and 4 have code. Nothing else on this page works yet, unless it says so.
 
-QCLang programs are single files, and every program starts from zero. In the [bug contest](../../benchmarks/stage3/RESULTS.md), eleven of 20 programs had to build a Toffoli or a controlled rotation before they could begin. This page plans two things that belong together: programs with several files, and a library `std` that comes with the compiler. The [plan for version 1.0](rfc-standalone-v1-architecture.md#what-this-changes-in-earlier-plans) goes on from here, and proposes to change three points: `pub` for public functions, the sign for slices, and when `qclang.toml` comes.
+QCLang programs are single files, and every program starts from zero. In the [bug contest](../../benchmarks/stage3/RESULTS.md), eleven of 20 programs had to build a Toffoli or a controlled rotation before they could begin. This page plans two things that belong together: programs with several files, and a library `std` that comes with the compiler. The [plan for version 1.0](rfc-standalone-v1-architecture.md#what-this-changes-in-earlier-plans) goes on from here. Three points of this page changed with it, and are decided: [`pub`](#which-name-means-what) for functions that other files may call, `q[a..b]` for slices, and [when `qclang.toml` comes](#step-6-what-waits-and-for-what).
 
 ## Summary
 
@@ -10,7 +10,7 @@ QCLang programs are single files, and every program starts from zero. In the [bu
 2. The steps are: [core gates](#step-1-core-gates-st-4), [named registers](#step-2-named-registers-st-1), [modules](#step-3-modules), [`inout` parameters](#step-4-qubits-that-come-back-inout), then [the library](#step-5-the-library).
 3. Functions of another file are always called with the name of the file in front: `states::bell(a, b);`. So a new library function can never change what an old program means.
 4. Every library function has a [promise](../language/promises.md), and CI checks all of them on every change.
-5. Generics, `controlled` and `adjoint`, register slices, and a package manifest [wait](#step-6-what-waits-and-for-what) until something specific needs them.
+5. Generics, `controlled` and `adjoint`, and register slices [wait](#step-6-what-waits-and-for-what) until something specific needs them. The manifest `qclang.toml` comes last, after modules and `std` work without it.
 
 ## Where things stand
 
@@ -43,7 +43,7 @@ Checked on 27 December 2026 against `master` at `268467e`.
 | Namespaces, `a::b` | No. All functions of a program share one flat list, and names are case-sensitive |
 | A file without `main` | An error, even for `qclang check`. So a library file cannot be checked alone |
 | Sizes as parameters, `qreg[N]` | No. A size has to be a number |
-| Register slices, `q[0:2]` | No |
+| Register slices, `q[0..2]` | No |
 | `controlled`, `adjoint`, own `gate` definitions | No. Functions exist and are pasted in at each call |
 | Functions that leave a qubit with the caller | No. Only gates do. A function takes its qubits away, and returns them under a new name |
 | Classical parameters | Yes: `angle: float`, `steps: int`. Promises can give them a value |
@@ -214,7 +214,7 @@ fn main() -> int {
 
 * Imports stand at the top, before the first `fn`, `struct` or `type`.
 * A module is named after its file, without `.qc`. If that is not a valid name, `as` is required.
-* `import` is only special at the top level, where it is an error today. A variable called `import` keeps working, just as `given` does.
+* `import` and `pub` are only special at the top level, where they are an error today. A variable called `import` keeps working, just as `given` does.
 * Promises can use the same names: `expect same as states::bell`.
 * The first version imports **functions only**. A function whose parameters or result use a `struct` of its own file cannot be called from another file, and the error says so.
 
@@ -230,7 +230,9 @@ There is no way to import a name without its module in front, neither all names 
 
 * **Nothing leaks in.** If a program defines its own `ccx`, the library still uses the gate. So the rule of step 1 becomes a rule for each file.
 * **Nothing leaks out.** If `a.qc` imports `b.qc`, a program that imports only `a.qc` cannot call `b::f`.
-* **Helpers stay private.** A function whose name begins with `_` can only be called in its own file.
+* **Helpers stay private.** Other files can only call a function that has `pub` in front: `pub fn bell(...)`. Everything else belongs to its file. Its promises are checked all the same, and a promise can use private functions of its own file.
+* **`pub` changes nothing in the file itself.** A program that nobody imports does not need it.
+* **A `_` at the beginning of a name has no meaning** for the compiler. On this page, it only marks the second version of a function for the reader.
 * **One file is one module.** Two imports can reach the same file by different paths. It is still read once, and its promises are checked once.
 
 ### Cycles
@@ -247,7 +249,7 @@ All of them use the new tag `error[import]`, show the place, and end with exit s
 | No such library module | `std` has no module 'state' | did you mean 'states'? |
 | No such function | module 'states' has no function 'bel' | did you mean 'bell'? |
 | Module not imported | module 'states' is not imported | add `import std::states;` at the top |
-| Private function | '_carry' is private to `adders.qc` | functions that begin with `_` can only be called in their own file |
+| Private function | 'carry' is private to `adders.qc` | write `pub fn carry` there, so that other files can call it |
 | Cycle | `a.qc` imports itself: `a.qc` -> `b.qc` -> `a.qc` | move the functions that both need into a third file |
 | Same name twice | two modules are called 'adders' | give one of them another name: `import "lib/adders.qc" as ...;` |
 | Import below a function | imports have to stand at the top of the file | move this line above the first `fn` |
@@ -490,7 +492,7 @@ fn add2_into(inout a: qreg[2], inout b: qreg[2], inout sum: qreg[3])
 
 In `full_adder`, the two single inputs are for the reader. The last promise covers all 16 inputs and every superposition of them, including phases. `add2_into` still needs a promise like that one: with its three single inputs, one of its gates can be left out and nobody notices, because the first carry is always 0. [Rule 4](#rules-for-every-function) finds this.
 
-This compiles, and all of its promises hold. A test in `compiler/tests/inout.rs` checks the block above.
+This compiles, and all of its promises hold. A test in `compiler/tests/inout.rs` checks the block above. In `std`, `full_adder` and `add2_into` are `pub fn`. The block leaves the word out, because `pub` does not exist yet.
 
 To see whether this plan can work, 15 functions of both tiers were written as a test, with returned qubits instead of `inout`: `bell`, `uniform4`, `ghz4`, `w3`, `ccz`, `c3x`, `full_adder`, `increment3`, `add2`, `qft3`, `grover_diffuser3`, `bernstein_vazirani3`, `superdense_coding`, `exp_zz` and a corrected bit-flip code. All 56 promises hold. In the functions for states, arithmetic and algorithms, each of the 80 gates was also left out once, and a promise noticed every time. The bit-flip code did not pass this test: it returned only one of its three qubits, so two of its corrections had no effect on any result. A library version has to return all three.
 
@@ -534,9 +536,9 @@ It would use the label `enhancement`, and a new label `std`.
 |---|---|
 | **Sizes as parameters** `qreg[N]` (LT-1) | three functions exist in three sizes each, or somebody needs a size that is missing. It needs a decision about promises: they can only be checked for sizes that are named |
 | **`controlled` and `adjoint`** (LT-2) | `std` has three pairs such as `qft3` and `inverse_qft3` that are kept in step by hand |
-| **Register slices** `q[0:2]` | sizes as parameters exist. Without them, a slice saves little |
+| **Register slices** `q[a..b]` | sizes as parameters exist. Without them, a slice saves little. The form is decided: `q[b]` is [not part of it](rfc-standalone-v1-architecture.md#slices) |
 | **Own `gate` definitions in the output** | the importer with the fix for issue 70 is on PyPI, and the output of a real program is too long to read |
-| **A manifest `qclang.toml`** | a program needs code from another repository. Relative paths are enough inside one |
+| **A manifest `qclang.toml`** | modules and `std` work without it. This is decided: it is the last part of [the same milestone](rfc-standalone-v1-architecture.md#m2-projects-and-modules-v05). A single file, relative paths and `std` never need one |
 | **A registry** | see [Why one repository](#why-one-repository) |
 
 ## Open questions

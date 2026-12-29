@@ -1,6 +1,6 @@
 # RFC: QCLang 1.0 as a standalone language
 
-**Status:** proposal of 29 December 2026. Nothing on this page works yet, unless it says so. The version numbers are an order, not dates.
+**Status:** proposal of 29 December 2026. [Three points](#what-this-changes-in-earlier-plans) are decided: `pub`, the slices `q[a..b]`, and `qclang.toml` at the end of M2. Nothing on this page works yet, unless it says so. The version numbers are an order, not dates.
 
 QCLang started as a safer way to write circuits for Qiskit, with a playground to show it. This page plans what it should become: a language of its own, whose compiler tells you what it has checked and what it has not. It begins where [modules and the standard library](rfc-stdlib-and-modules.md) end, and it [changes some points](#what-this-changes-in-earlier-plans) of that plan.
 
@@ -257,10 +257,10 @@ A milestone is finished when its list is, not at a date. If something in it turn
 **What is in it**
 
 1. **Imports**, as in [step 3 of the other RFC](rfc-stdlib-and-modules.md#step-3-modules): `import std::states;`, `import "adders.qc";`, and calls such as `states::bell(a, b);`.
-2. **`pub fn`** for functions that other files may call. Everything else is private to its file.
+2. **`pub fn`** for functions that other files may call. Everything else is private to its file, also for files of the same project. A `_` at the beginning of a name means nothing to the compiler. This is **decided**, and the other RFC has [the rules](rfc-stdlib-and-modules.md#which-name-means-what).
 3. **`std/`** inside the compiler: in the program, in the wheel and in WebAssembly, with [tier 1 of the library](rfc-stdlib-and-modules.md#two-tiers).
 4. **Output files that do not overwrite each other.** Today, `qclang compile a/x.qc b/x.qc -o out` writes `out/x.qasm` twice, keeps the second one and ends with status 0. With several inputs, the folders below their common one are kept: `out/a/x.qasm`. If two inputs would still give the same file, that is an error before anything is written. This is a bug and does not have to wait for the rest.
-5. **`qclang.toml`**, after 1 to 3 work without it.
+5. **`qclang.toml`**, at the end, after 1 to 3 work without it. This is **decided:** a single file, a program that imports its own files, and `std` never need a manifest.
 6. **Four small decisions** about classical code, below.
 
 **The manifest** describes a project, and nothing that the source already says:
@@ -309,7 +309,7 @@ codes = { git = "https://example.org/codes.git", rev = "4f1c2ab…" }
 **What is in it**
 
 1. **Sizes as parameters.** Only numbers that are known at compile time, and only for lengths. Each size that is used becomes a function of its own.
-2. **Slices**, `q[a..b]`, without `q[b]`, like `range(a, b)`. OpenQASM writes `q[a:b]` and includes `q[b]`, so another sign avoids a wrong guess. A slice is a loan like `inout`: two that overlap cannot go into one call.
+2. **[Slices](#slices)**, `q[a..b]`, without `q[b]`. A slice is a loan like `inout`: two that overlap cannot go into one call.
 3. **Classical helpers:** arrays as parameters and results, `struct`s across files, and functions without qubits that can be used in sizes and angles.
 4. **`adjoint f(...)` and `controlled f(...)`** for functions without measurements that return all their qubits. The compiler writes the circuit, and a wrong use is an error at the call.
 5. **Gates of your own:** a function marked as a `gate`, which has an inverse and a controlled form. In the output it is pasted in, until [the importer reads two parameters correctly](rfc-stdlib-and-modules.md#rules-for-the-output).
@@ -327,6 +327,18 @@ pub fn ghz[N](inout q: qreg[N])
 }
 ```
 
+#### Slices
+
+The form is **decided:** `q[a..b]` starts with `q[a]` and ends **before** `q[b]`, so it has `b - a` elements. `q[0..2]` is `q[0]` and `q[1]`.
+
+* **Why without the end:** `range(a, b)` in QCLang leaves out its end, and so does `a..b` in Rust. `q[0..k]` and `q[k..n]` then share no qubit and miss none.
+* **Who may expect something else:** OpenQASM includes the end in `q[0:2]`, and so does Q# in `0..2`. OpenQASM has another sign, so nobody has to guess. For Q#, the reference needs a sentence and an example.
+* **A slice always goes forwards.** `q[2..0]` is an error, not a register in reverse. Both ends are numbers that the compiler knows, and an end after the register is an error too.
+* **No output decides what a slice means.** The lowering replaces a slice by its qubits, in their order, so the circuit IR has no slices. How that order is written is a matter of each output. The OpenQASM output writes every operand on its own, [as today](rfc-stdlib-and-modules.md#rules-for-the-output). If it ever writes `q[2:-1:0]` or another reverse slice, the rule for it stays in that module, because `qiskit-qasm3-import` [loses the gates](rfc-stdlib-and-modules.md#rules-for-the-output) of some of them without a message.
+* **The lexer has to learn it.** It reads `0..2` as the number `0.` and a stray dot today.
+
+#### Sizes and phases
+
 **Sizes and promises.** A ket has a fixed number of digits, so it needs one size. `same as` works for a range. The answer is ["kept within limits"](#tier-3-checks-with-limits). If the program calls `ghz` with 12 qubits, `N = 12` is looked at too, and the answer for it is printed separately.
 
 **The phase of `controlled`.** `controlled f` makes a global phase of `f` visible. `RZ` and `P` are the usual example. The compiler knows the phase of every gate, so the circuit is right. But a promise without `exactly` does not cover it, and `controlled` of such a function gets a warning.
@@ -339,6 +351,8 @@ pub fn ghz[N](inout q: qreg[N])
 - [ ] For every function of `std` without a measurement, `f` followed by `adjoint f` is `exactly same as input`, and `controlled f` agrees with Qiskit's `control()` for every size up to the limit
 - [ ] Errors in a generic function show its text and the call with its size
 - [ ] Overlapping slices are an error in both orders, and in loops after unrolling
+- [ ] `q[0..2]` is `q[0]` and `q[1]`. `q[2..0]` and an end after the register are errors
+- [ ] No OpenQASM file contains a slice, and Qiskit agrees with every program that uses one
 - [ ] A size that was not checked is visible in the summary and the JSON
 
 ### M4: checks, run-time control and QIR (v0.7 to v0.8)
@@ -405,11 +419,13 @@ Until 1.0, a minor version may break programs. The changelog then says "Breaking
 
 ## What this changes in earlier plans
 
+The first three rows are **decided** since 29 December 2026. The [other RFC](rfc-stdlib-and-modules.md) and the [roadmap](ROADMAP.md) say the same now. The other rows are proposals.
+
 | Before | Here | Why |
 |---|---|---|
-| A name that begins with `_` is private, there is [no `pub`](rfc-stdlib-and-modules.md#which-name-means-what) | `pub fn` is public, the rest is private | A file shows what others may use, and forgetting the word is noticed at once. Forgetting a `_` is not. No program breaks, because there are no modules yet |
-| `qclang.toml` when a program [needs code from another repository](rfc-stdlib-and-modules.md#step-6-what-waits-and-for-what) | At the end of M2 | `build` and `test` for a whole project are useful before that. Modules and `std` still come first and work without it |
-| Slices `q[0:2]` | `q[0..2]` | In OpenQASM, `0:2` has three elements |
+| A name that begins with `_` is private, and there is no `pub` | **Decided:** `pub fn` is public, the rest is [private](rfc-stdlib-and-modules.md#which-name-means-what) | A file shows what others may use, and forgetting the word is noticed at once. Forgetting a `_` is not. No program breaks, because there are no modules yet |
+| `qclang.toml` when a program needs code from another repository | **Decided:** at the end of [M2](#m2-projects-and-modules-v05) | `build` and `test` for a whole project are useful before that. Modules and `std` still come first and work without it |
+| Slices `q[0:2]`, without saying where they end | **Decided:** [`q[a..b]`](#slices), without `q[b]` | It is the rule of `range`. In OpenQASM, `0:2` has three elements |
 | [One IR](ROADMAP.md#guiding-decisions) | A second layer above it | The first one stays as it was planned. Functions and promises need a place too |
 | `qreg<N>` in [LT-1](ROADMAP.md#lt-1-richer-quantum-type-system-phase-b) | `qreg[N]` | It is how a fixed size is written today |
 | QIR when a provider requires it (LT-3) | The same condition, in M4 | Unchanged. The milestone does not wait for it |
@@ -448,7 +464,7 @@ As everywhere in this project, nothing here is reserved for anyone, and a draft 
 * What should the syntax for sizes in promises be? `for N = 2 to 8 given ...` reads well, but `for` already starts a loop.
 * Is "kept within limits" enough for `--fail-on-unchecked`, or does it need a second switch?
 * `unchecked` for a promise that nobody can check: a good way to be honest, or an invitation to skip the work?
-* Should `pub` also be needed for files of the same project, or only for dependencies?
+* May a slice be empty, as `q[1..N]` is for `N = 1`? `range(1, 1)` is allowed and does nothing, but no program can create a register without qubits today.
 * Is `gate` a word of its own, or does every function without measurements have an `adjoint` and a `controlled` form?
 * Should a dropped qubit always be an error, as in Guppy? Since 0.3.0 it is one [if its gates have no effect](../language/affine-ownership.md). A helper qubit that is dropped while it is still entangled changes the result, and only a promise finds that.
 

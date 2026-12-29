@@ -161,8 +161,9 @@ Original plan:
 * Basis translation, qubit allocation and routing under a coupling map, with verification by simulation on small devices. This duplicates mature work in Qiskit's transpiler, so prefer delegating to the provider (MT-4) unless QCLang's ownership information enables something better (e.g. early qubit reuse after measurement).
 
 ### LT-5 Modules and packages (Phase F)
-* `mod`/`use` with file-based modules; later a manifest. Depends on ST-2. **L**.
-* The [RFC](rfc-stdlib-and-modules.md#step-3-modules) proposes the syntax, the rules for names and the errors.
+* `import` with one module for each file, and `std`. Depends on ST-2. **L**.
+* **Decided:** other files can only call functions with `pub`, and the manifest `qclang.toml` comes last. Single files, imports and `std` work without one.
+* The [RFC](rfc-stdlib-and-modules.md#step-3-modules) proposes the syntax, the rules for names and the errors. The [plan for 1.0](rfc-standalone-v1-architecture.md#m2-projects-and-modules-v05) has the order and the manifest.
 
 ### LT-6 Language Server Protocol
 * Diagnostics and hover through `tower-lsp`, reusing the front end. Depends on IM-1 and MT-5. **M**.
