@@ -35,7 +35,7 @@ COMMANDS = [
 ] + [([name, "--help"], 0) for name in ("check", "compile", "run", "test", "update")]
 
 # These hold their expected output or their expected error.
-SAMPLES = ["tests", "tests/stage2", "examples", "examples/invalid", "compiler/tests/golden", "compiler/tests/ui/fail"]
+SAMPLES = ["tests", "tests/stage2", "examples", "examples/modules", "examples/invalid", "compiler/tests/golden", "compiler/tests/ui/fail"]
 
 
 def run(program, args, folder):
