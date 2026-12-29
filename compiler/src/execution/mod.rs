@@ -185,7 +185,7 @@ pub fn python_command() -> String {
 
 /// A new folder for temporary files, with a random name, that only this user can open. It is
 /// removed when the value goes out of scope, so also after an error.
-fn private_dir() -> io::Result<TempDir> {
+pub(crate) fn private_dir() -> io::Result<TempDir> {
     let mut builder = tempfile::Builder::new();
     builder.prefix("qclang-").rand_bytes(16);
     #[cfg(unix)]
@@ -197,19 +197,19 @@ fn private_dir() -> io::Result<TempDir> {
 }
 
 /// Write a file that does not exist yet, and that only this user can read.
-fn write_new(path: &Path, contents: &str) -> io::Result<()> {
+pub(crate) fn write_new(path: &Path, contents: &[u8]) -> io::Result<()> {
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options.open(path)?.write_all(contents.as_bytes())
+    options.open(path)?.write_all(contents)
 }
 
 /// Write the bridge to a folder of its own. It exists as long as the returned folder.
 fn write_bridge() -> io::Result<(TempDir, PathBuf)> {
     let dir = private_dir()?;
     let path = dir.path().join("qiskit_bridge.py");
-    write_new(&path, BRIDGE_SOURCE)?;
+    write_new(&path, BRIDGE_SOURCE.as_bytes())?;
     Ok((dir, path))
 }
 
@@ -317,7 +317,7 @@ mod tests {
         assert_eq!(std::fs::read_dir(first.path()).unwrap().count(), 1);
         assert_eq!(std::fs::read_to_string(&script).unwrap(), BRIDGE_SOURCE);
         // A file that is there already is never written to.
-        let again = write_new(&script, "x").unwrap_err();
+        let again = write_new(&script, b"x").unwrap_err();
         assert_eq!(again.kind(), io::ErrorKind::AlreadyExists);
 
         #[cfg(unix)]

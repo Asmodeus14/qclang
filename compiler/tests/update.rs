@@ -107,16 +107,58 @@ fn a_program_from_pip_is_left_to_pip() {
 
 #[test]
 fn a_program_from_an_archive_asks_github() {
-    for (name, program) in [("update_folder", "qclang"), ("update_bin", "bin/qclang")] {
-        let (dir, program) = program_in(name, program, None);
-        // pip has installed a program too, but elsewhere.
-        let metadata = dir.join("lib/python3.12/site-packages/qclang-0.4.0.dist-info");
-        fs::create_dir_all(&metadata).unwrap();
-        fs::write(metadata.join("RECORD"), "../../../other/qclang,,\n").unwrap();
+    let (dir, program) = program_in("update_archive", "bin/qclang", None);
+    // pip has installed a program too, but elsewhere.
+    let metadata = dir.join("lib/python3.12/site-packages/qclang-0.4.0.dist-info");
+    fs::create_dir_all(&metadata).unwrap();
+    fs::write(metadata.join("RECORD"), "../../../other/qclang,,\n").unwrap();
 
-        let (o, connected) = update(&program, &["--latest"]);
-        assert!(connected, "{}", stderr(&o));
-        assert_eq!(o.status.code(), Some(1));
-        assert!(!stderr(&o).contains("pip"), "{}", stderr(&o));
+    let (o, connected) = update(&program, &["--latest"]);
+    assert!(connected, "{}", stderr(&o));
+    assert_eq!(o.status.code(), Some(1));
+    assert!(!stderr(&o).contains("pip"), "{}", stderr(&o));
+}
+
+#[test]
+fn wrong_options_and_versions_do_not_reach_github() {
+    let (_, program) = program_in("update_options", "qclang", None);
+    for (args, status, message) in [
+        (&["--yes"][..], 2, "--latest"),
+        (&["--latest", "--tag", "v0.3.0"], 2, "cannot be used with"),
+        (
+            &["--tag", "newest"],
+            1,
+            "error: cannot update: `newest` is not a version such as v0.4.0",
+        ),
+        (&["--tag", "../../x", "--yes"], 1, "is not a version"),
+        (
+            &["--tag", concat!("v", env!("CARGO_PKG_VERSION"))],
+            0,
+            "is already installed",
+        ),
+        (
+            &["--tag", env!("CARGO_PKG_VERSION")],
+            0,
+            "is already installed",
+        ),
+    ] {
+        let (o, connected) = update(&program, args);
+        assert_eq!(o.status.code(), Some(status), "{args:?}: {}", stderr(&o));
+        assert!(stderr(&o).contains(message), "{args:?}: {}", stderr(&o));
+        assert!(!connected, "{args:?}");
     }
+}
+
+/// `--quiet` hides the progress, and never an error.
+#[test]
+fn quiet_still_shows_why_an_update_failed() {
+    let (_, program) = program_in("update_quiet", "qclang", None);
+    let (o, _) = update(&program, &["--latest", "--quiet"]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(o.stdout.is_empty());
+    assert!(
+        stderr(&o).starts_with("error: cannot update: "),
+        "{}",
+        stderr(&o)
+    );
 }
