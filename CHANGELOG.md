@@ -5,21 +5,31 @@ All notable changes to the **QCLang** project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.4.1] - 2026-12-29
+
+`qclang update` checks what it installs and asks first, and options that would do nothing are an error now. The language and the output of the compiler are the same as in 0.4.0.
+
+### Coming from 0.4.0
+Programs do not have to change. Scripts may have to:
+
+- **`qclang update --latest` and `--tag` need `--yes` in a script.** Without an answer, they change nothing and end with status `0`.
+- **An option without effect stops `qclang run` and `qclang benchmark`** with status `2`. Remove the option.
 
 ### Changed
-- **`qclang update` asks `[y/N]`, and only `y` or `yes` continues.** Before, Enter and a missing input meant yes. Scripts need the new option `--yes`.
-- **`qclang update` leaves a program from pip to pip.** It stops with status `1` and names the command for pip. Before, it replaced the program, and pip still listed the old version.
-- **Options without effect are an error** (status `2`) for `qclang run`: `--shots`, `--backend`, `--optimization-level`, `--no-wait` and `--timeout` without `--provider`, and all of them except `--shots` with `local` and `qiskit-sim`. `--timeout` cannot be used with `--no-wait`. Before, they were ignored. `qclang benchmark -i 0` is an error too, instead of one iteration.
-- `qclang update` compares the SHA-256 checksum of the download with the one that GitHub lists, and installs nothing without a match. It accepts only HTTPS and the hosts of GitHub, tries twice more if a connection breaks, and says when to try again if GitHub's limit is reached. With `--quiet`, it shows only the question and errors.
+- **`qclang update` compares the SHA-256 checksum** of the download with the one that GitHub lists for the file. If they differ, or if GitHub lists none, it installs nothing.
+- **`qclang update` asks `[y/N]`, and only `y` or `yes` continues.** Enter and the end of the input mean no; before, they meant yes. The new option `--yes` installs without a question. With `--quiet`, only the question, warnings and errors are shown.
+- **`qclang update` does not replace a program that pip installed.** It stops with status `1` and names the command for pip. Before, it replaced the program, and pip still listed the old version.
+- `qclang update` copes better with a bad connection: it waits up to 60 seconds for an answer instead of 30, tries twice more if the connection breaks, and says when to try again if GitHub's request limit is reached. It accepts only HTTPS and the hosts of GitHub.
 - `qclang update --tag` also accepts a version without `v`, and cannot be used together with `--latest`. On systems without releases, such as macOS, `update` stops with an error.
-- The Qiskit providers use a new private folder for their helper script in each run, and remove it at the end.
+- **`qclang run` rejects options without effect:** `--shots`, `--backend`, `--optimization-level`, `--no-wait` and `--timeout` without `--provider`, and all of them except `--shots` with `local` and `qiskit-sim`. `--timeout` cannot be used with `--no-wait`. Before, they were ignored.
+- `qclang benchmark -i 0` is an error. Before, it ran one iteration.
+- The Qiskit helper script runs from a private temporary directory for each run, which is removed at the end.
 
 ### Fixed
 - On Windows, `qclang update` left two files in the folder for temporary files if another `qclang` was still running. The next update removes them now.
 
 ### Added
-- The documentation describes how to [uninstall](docs/getting-started/installation.md#uninstalling) QCLang, what to do if there is [more than one `qclang`](docs/getting-started/installation.md#more-than-one-qclang), and [which Python](docs/cli/configuration.md#which-python) runs Qiskit.
+- The documentation describes how to [uninstall](docs/getting-started/installation.md#uninstalling) QCLang, how to find [another `qclang`](docs/getting-started/installation.md#more-than-one-qclang) on the `PATH` with `where.exe` or `which -a`, and [which Python](docs/cli/configuration.md#which-python) the Qiskit providers use.
 
 ## [0.4.0] - 2026-12-29
 
