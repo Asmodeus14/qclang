@@ -139,7 +139,7 @@ impl Compiler {
             "Frontend",
             "- Lexer, recursive-descent parser, type checking (int, float, bool, string, qubit, qreg, cbit, arrays, tuples, structs, type aliases)",
             "- Affine ownership checking: no cloning, no use after measurement, distinct gate operands",
-            "- Several files: `import` and `pub fn`",
+            "- Several files: `import`, `pub fn`, and the library `std` inside the compiler",
             "Lowering (QCLang internal IR)",
             "- Compile-time evaluation of classical code; for/qfor/while unrolling; constant if",
             "- User function calls, pasted in at each call (no recursion); `inout` parameters",

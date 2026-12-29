@@ -4,11 +4,13 @@
 //! * `compiler/tests/golden/*.qc` — focused backend cases. A `.O.qc` suffix
 //!   compiles with `-O`.
 //! * `examples/*.qc` — the documented examples, compiled without `-O`.
+//! * `examples/modules/*.qc` — a program with several files, compiled without `-O`.
 //! * `tests/*.qc` — the original sample programs, compiled without `-O`.
 //! * `tests/stage2/*.qc` — textbook programs with promises, compiled without `-O`.
 //!
 //! Regenerate expected files after an intentional output change with
 //! `UPDATE_GOLDEN=1 cargo test --test golden`, then review the diff.
+use qclang_compiler::disk::Folder;
 use qclang_compiler::Compiler;
 use std::collections::HashMap;
 use std::fs;
@@ -38,8 +40,10 @@ fn check_dir(dir: &Path) -> usize {
         let name = path.file_name().unwrap().to_string_lossy().to_string();
         let optimize = name.ends_with(".O.qc");
         let source = fs::read_to_string(path).unwrap();
-        let qasm = match Compiler::compile_with_stats(&source, optimize) {
-            Ok(res) => res.qasm,
+        let folder = Folder::of(path);
+        let build = Compiler::build_files(folder.start(&name, &source), &folder, optimize, true);
+        let qasm = match build.result {
+            Ok(res) => res.unwrap().qasm,
             Err(e) => {
                 failures.push(format!("{}: failed to compile: {:?}", name, e));
                 continue;
@@ -81,6 +85,11 @@ fn documented_examples() {
 }
 
 #[test]
+fn documented_example_with_several_files() {
+    check_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/modules"));
+}
+
+#[test]
 fn sample_programs() {
     check_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests"));
 }
@@ -98,8 +107,14 @@ fn golden_qasm_uses_only_declared_registers_and_stdgates() {
         "ch", "cp", "crx", "cry", "crz", "swap", "ccx", "cswap",
     ];
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    for dir in ["tests/golden", "../examples", "../tests", "../tests/stage2"].map(|d| root.join(d))
-    {
+    let dirs = [
+        "tests/golden",
+        "../examples",
+        "../examples/modules",
+        "../tests",
+        "../tests/stage2",
+    ];
+    for dir in dirs.map(|d| root.join(d)) {
         for qc in qc_files(&dir) {
             let qasm = normalize(&fs::read_to_string(qc.with_extension("qasm")).unwrap());
             let mut lines = qasm

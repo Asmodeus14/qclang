@@ -20,7 +20,10 @@ use std::collections::HashMap;
 
 /// The library that comes with the compiler. It is part of the program, so that it works offline
 /// and in a browser. A test compares the list with the folder.
-pub const STD: &[(&str, &str)] = &[];
+pub const STD: &[(&str, &str)] = &[
+    ("gates", include_str!("../../std/gates.qc")),
+    ("states", include_str!("../../std/states.qc")),
+];
 
 /// How many files can import each other in a row, as for code inside code. Without a limit, a very
 /// long row would end the compiler with a stack overflow.

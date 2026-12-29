@@ -177,7 +177,7 @@ impl SemanticAnalyzer {
             "cs" => missing(". Write `CP(1.5707963267948966, a, b);`"),
             "csdg" => missing(". Write `CP(-1.5707963267948966, a, b);`"),
             "csx" => missing(". Write `H(b); CP(1.5707963267948966, a, b); H(b);`"),
-            "ccz" => missing(". Write `H(c); CCX(a, b, c); H(c);`"),
+            "ccz" => "It is a function of the library. Add `import std::gates;` at the top, and write `gates::ccz(a, b, c);`".to_string(),
             "u" | "u2" | "u3" | "cu" | "rxx" | "ryy" | "rzz" | "iswap" => missing(""),
             _ => match closest(name, GATES.split(", ")) {
                 Some(gate) => format!("Did you mean '{}'?", gate),

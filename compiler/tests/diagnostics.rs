@@ -178,6 +178,26 @@ fn a_missing_gate_shows_its_replacement() {
     shows(
         r#"fn main() -> int {
     qreg q[3] = |000>;
+    CSX(q[0], q[1]);
+    return 0;
+}
+"#,
+        r#"error[semantic]: function 'CSX' not found
+ --> x.qc:3:5
+  |
+3 |     CSX(q[0], q[1]);
+  |     ^^^^^^^^^^^^^^^
+  |
+  = hint: QCLang has no CSX gate yet. Write `H(b); CP(1.5707963267948966, a, b); H(b);`
+"#,
+    );
+}
+
+#[test]
+fn a_gate_of_the_library_is_a_hint_and_not_a_missing_gate() {
+    shows(
+        r#"fn main() -> int {
+    qreg q[3] = |000>;
     CCZ(q[0], q[1], q[2]);
     return 0;
 }
@@ -188,9 +208,28 @@ fn a_missing_gate_shows_its_replacement() {
 3 |     CCZ(q[0], q[1], q[2]);
   |     ^^^^^^^^^^^^^^^^^^^^^
   |
-  = hint: QCLang has no CCZ gate yet. Write `H(c); CCX(a, b, c); H(c);`
+  = hint: it is a function of the library. Add `import std::gates;` at the top, and write `gates::ccz(a, b, c);`
 "#,
     );
+    // With the import, only the name is missing.
+    for (import, name) in [
+        ("std::gates", "gates::ccz"),
+        ("std::gates as more", "more::ccz"),
+    ] {
+        let src = format!(
+            "import {import}; fn main() -> int {{ qreg q[3] = |000>; ccz(q[0], q[1], q[2]); return 0; }}"
+        );
+        let error = Compiler::compile_with_stats(&src, false)
+            .unwrap_err()
+            .concat();
+        let hint = format!("Did you mean '{name}'?");
+        assert!(error.contains(&hint), "{error}");
+        let right = src.replace("ccz(q", &format!("{name}(q"));
+        assert!(
+            Compiler::compile_with_stats(&right, false).is_ok(),
+            "{right}"
+        );
+    }
 }
 
 /// The error of a program that calls `name`, which is neither a gate nor a function.
@@ -219,12 +258,6 @@ fn the_replacements_for_missing_gates_are_right() {
             "CSX",
             "a, b",
             "H(b); T(a); T(b); CNOT(a, b); Tdg(b); CNOT(a, b); H(b);",
-        ),
-        (
-            "CCZ",
-            "a, b, c",
-            "CNOT(b, c); Tdg(c); CNOT(a, c); T(c); CNOT(b, c); Tdg(c); CNOT(a, c);
-             T(b); T(c); CNOT(a, b); T(a); Tdg(b); CNOT(a, b);",
         ),
     ] {
         let error = hint_for(name);
