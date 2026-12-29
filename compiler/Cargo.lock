@@ -1215,6 +1215,7 @@ dependencies = [
  "rand 0.8.5",
  "self_update",
  "serde_json",
+ "tempfile",
  "thiserror 1.0.69",
  "unicode-width",
 ]

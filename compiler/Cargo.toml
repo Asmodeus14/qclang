@@ -27,6 +27,7 @@ cli = [
     "dep:rand",
     "dep:self_update",
     "dep:serde_json",
+    "dep:tempfile",
 ]
 
 [dependencies]
@@ -41,6 +42,7 @@ serde_json = { version = "1.0", optional = true }
 num-complex = { version = "0.4", optional = true }   # Complex number support
 rand = { version = "0.8", optional = true }          # Random number generation
 chrono = { version = "0.4", optional = true }
+tempfile = { version = "3", optional = true }        # Private folders for temporary files
 
 # Windows has its own TLS. Elsewhere, rustls keeps the program independent of the system's OpenSSL.
 [target.'cfg(windows)'.dependencies]
