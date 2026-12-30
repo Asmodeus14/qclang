@@ -308,7 +308,7 @@ codes = { git = "https://example.org/codes.git", rev = "4f1c2ab…" }
 | | Decision | Why |
 |---|---|---|
 | `PI` | A `float` that is always there. A variable called `PI` in the program wins | Programs that define their own keep their meaning |
-| `%` | For `int`. The sign is that of the left side, so that `a / b * b + a % b` is always `a`. `% 0` is an error | It fits the division that exists. `(i - 1) % n` can be negative, and as an index that is an error and not a wrong qubit |
+| `%` | For `int`. The sign is that of the left side, so that `a / b * b + a % b` is `a` whenever `a / b` does not overflow. `% 0` is an error | It fits the division that exists. `(i - 1) % n` can be negative, and as an index that is an error and not a wrong qubit |
 | `&&`, `\|\|` **(done)** | For `bool`. The right side is only evaluated if it matters, so `i < n && r == 1` tests one measured bit. [After a measured left side](../language/classical-control-flow.md#-and-), it is evaluated in any case, and cannot measure or change qubits. Two measured bits are an error until M4 | Rewriting is always possible with nested `if`s, but `\|\|` then writes a branch twice |
 | `U(θ, φ, λ, q)` **(done)** | Means `P(λ, q); RY(θ, q); P(φ, q);` and is written like that | OpenQASM, `u3` and Qiskit's `u` have [three different global phases](rfc-stdlib-and-modules.md#step-1-core-gates-st-4). With this one there is no doubt, and `exactly` works |
 

@@ -122,7 +122,7 @@ error: cannot run on qiskit-sim: Qiskit's StatevectorSampler cannot run a circui
 
 ## Tested versions
 
-Last run on 2026-12-27 with Python 3.12, once with each set:
+Last run on 2026-12-30 with QCLang 0.5.0 and Python 3.12, once with each set:
 
 | Package | Oldest | Newest |
 |---|---|---|

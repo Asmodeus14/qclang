@@ -2,7 +2,7 @@
 
 **Status:** proposal of 27 December 2026, changed on 28 and 29 December. The rules of steps 2, 3 and 4 are decided. Steps 1 to 4 have code: 1, 2 and 4 are in version 0.4.0, and [step 3](#step-3-modules) is in version 0.5.0. Of [step 5](#step-5-the-library), two functions exist. Nothing else on this page works yet, unless it says so.
 
-QCLang programs are single files, and every program starts from zero. In the [bug contest](../../benchmarks/stage3/RESULTS.md), eleven of 20 programs had to build a Toffoli or a controlled rotation before they could begin. This page plans two things that belong together: programs with several files, and a library `std` that comes with the compiler. The [plan for version 1.0](rfc-standalone-v1-architecture.md#what-this-changes-in-earlier-plans) goes on from here. Three points of this page changed with it, and are decided: [`pub`](#which-name-means-what) for functions that other files may call, `q[a..b]` for slices, and [when `qclang.toml` comes](#step-6-what-waits-and-for-what).
+Until version 0.4.1, QCLang programs were single files, and every program started from zero. In the [bug contest](../../benchmarks/stage3/RESULTS.md), eleven of 20 programs had to build a Toffoli or a controlled rotation before they could begin. This page plans two things that belong together: programs with several files, and a library `std` that comes with the compiler. The [plan for version 1.0](rfc-standalone-v1-architecture.md#what-this-changes-in-earlier-plans) goes on from here. Three points of this page changed with it, and are decided: [`pub`](#which-name-means-what) for functions that other files may call, `q[a..b]` for slices, and [when `qclang.toml` comes](#step-6-what-waits-and-for-what).
 
 ## Summary
 
