@@ -67,6 +67,8 @@ error: `a/x.qc` and `./a/x.qc` would write the same `.qasm` file
 
 Files that a program [imports](../language/modules.md) have no output of their own. Their functions are part of the program that calls them.
 
+A [`qclang.toml`](../language/modules.md#projects-with-several-folders) changes nothing here.
+
 Before version 0.4.0, everything went directly into `DIR`, and a second file with the same name replaced the output of the first one without a message.
 
 ## `check`
@@ -156,7 +158,7 @@ A golden-file runner for QCLang programs (default directory: `tests`). For every
 
 A file without `main` passes if it has no error and keeps its promises. It is shown as ``checked (no `main`)``, and has no output to compare. Up to version 0.4.1, such a file fails.
 
-[Imports](../language/modules.md#which-files-can-be-imported) can reach every file in `DIR` and below. A file that several programs import is read for each of them, but its promises are counted once, and its warnings are shown once.
+[Imports](../language/modules.md#which-files-can-be-imported) can reach every file in `DIR` and below, or every file of the [project](../language/modules.md#projects-with-several-folders) if there is a `qclang.toml`. A file that several programs import is read for each of them, but its promises are counted once, and its warnings are shown once.
 
 If a program does not compile, its errors are shown. `--report` writes `test_report.json`. The exit status is `1` if any file fails or none is found.
 

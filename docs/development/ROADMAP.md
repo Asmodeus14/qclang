@@ -162,7 +162,8 @@ Original plan:
 
 ### LT-5 Modules and packages (Phase F)
 * **Done on `master`:** [`import`](../language/modules.md) with one module for each file, `pub fn`, and [`std`](../language/standard-library.md) with its first two functions. Depends on ST-2. **L**.
-* **Open:** the rest of the library, projects and packages.
+* **Also done on `master`:** [`qclang.toml`](../language/modules.md#projects-with-several-folders) with `name` and `version`. Its folder is the limit for imports.
+* **Open:** the rest of the library, `main` and `[dependencies]` in `qclang.toml`, and the commands `new`, `build` and `fetch`.
 * **Decided:** other files can only call functions with `pub`, and the manifest `qclang.toml` comes last. Single files, imports and `std` work without one.
 * The [RFC](rfc-stdlib-and-modules.md#step-3-modules) has the syntax, the rules for names and the errors. The [plan for 1.0](rfc-standalone-v1-architecture.md#m2-projects-and-modules-v05) has the order and the manifest.
 

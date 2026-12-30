@@ -40,7 +40,7 @@ fn check_dir(dir: &Path) -> usize {
         let name = path.file_name().unwrap().to_string_lossy().to_string();
         let optimize = name.ends_with(".O.qc");
         let source = fs::read_to_string(path).unwrap();
-        let folder = Folder::of(path);
+        let folder = Folder::of(path).unwrap();
         let build = Compiler::build_files(folder.start(&name, &source), &folder, optimize, true);
         let qasm = match build.result {
             Ok(res) => res.unwrap().qasm,

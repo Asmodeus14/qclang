@@ -2,6 +2,7 @@
 
 | # | Phase | Code | Input → output | Shown as |
 |---|---|---|---|---|
+| | Project | `project::Project::around` | `qclang.toml` → the root folder of the imports | `error[project]` |
 | 1 | Lexing | `lexer::lex` | text → tokens (line, column) | `error[syntax]` |
 | 2 | Parsing | `parser::Parser::parse_program` | tokens → `ast::Program` | `error[syntax]` |
 | | Modules | `modules::load`, `Graph::link` | one `ast::Program` per file → one for all | `error[import]` |
@@ -47,7 +48,8 @@ Recursive descent with one token of lookahead (plus a speculative type parse for
 
 `load` starts at the program, lexes and parses it, and goes on with each file that it imports. The result is a graph in which every file is there once, and each file comes after those that it imports.
 
-* **Finding files.** The rules for a path (`/`, `.qc`, no absolute path) and the library need no disk and are the same everywhere. `disk::Folder` then compares each part of the path with the names in that folder, resolves symbolic links, and refuses a place outside the folder of the program. On Windows, it removes the prefix `\\?\` first, so that one file has one path.
+* **Finding files.** The rules for a path (`/`, `.qc`, no absolute path) and the library need no disk and are the same everywhere. `disk::Folder` then compares each part of the path with the names in that folder, resolves symbolic links, and refuses a place outside the root folder. That is the folder of the program, or the one of its [`qclang.toml`](../language/modules.md#projects-with-several-folders). On Windows, it removes the prefix `\\?\` first, so that one file has one path.
+* **`qclang.toml`** is looked for on the disk before the program is compiled, and only by the command line. The WebAssembly build has neither the search nor a parser for TOML.
 * **Names.** Semantic analysis and the ownership check run for each file with its own functions, and with the public ones of the files that it imports. Then every function gets a name that is unique in the program, and all files become one `ast::Program`. Messages show the names as they are in the source.
 * **Places.** Each `Span` knows its file. An error in an imported file ends with a note about where it was imported.
 

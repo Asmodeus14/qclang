@@ -680,7 +680,7 @@ fn app(name: &str, files: &[(&str, &str)]) -> PathBuf {
 fn build_in(folder: &Path) -> Build {
     let program = folder.join("main.qc");
     let text = fs::read_to_string(&program).unwrap();
-    let folder = Folder::of(&program);
+    let folder = Folder::of(&program).unwrap();
     Compiler::build_files(folder.start("main.qc", &text), &folder, false, true)
 }
 

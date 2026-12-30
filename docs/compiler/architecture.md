@@ -9,7 +9,8 @@ compiler/                     crate `qclang_compiler` (library + `qclang` binary
   build.rs                    embeds the git commit hash (GIT_HASH)
   src/lib.rs                  Compiler::compile_with_stats: the pipeline driver
   src/modules.rs              reads the imports of all files, checks and links them
-  src/disk.rs                 finds imported files, and keeps them in the folder of the program
+  src/disk.rs                 finds imported files, and keeps them in the folder of the program or project
+  src/project.rs              finds, reads and checks `qclang.toml`
   src/diagnostic.rs           errors and warnings, shown with their source lines
   src/lexer.rs                logos tokenizer, `lex()` returns tokens + errors
   src/parser.rs               recursive-descent parser with error recovery
@@ -63,7 +64,7 @@ QCLang is a *front-end-heavy* compiler. The type system (including affine owners
 
 ## The `cli` feature
 
-The feature `cli` is on by default. It adds the `qclang` binary, `disk`, `execution`, `simulator` and the crates that only these need. Without it, the library needs no files, processes, clock or random numbers, so it also builds for `wasm32-unknown-unknown`:
+The feature `cli` is on by default. It adds the `qclang` binary, `disk`, `project`, `execution`, `simulator` and the crates that only these need. Without it, the library needs no files, processes, clock or random numbers, so it also builds for `wasm32-unknown-unknown`:
 
 ```bash
 cargo build --lib --no-default-features --target wasm32-unknown-unknown

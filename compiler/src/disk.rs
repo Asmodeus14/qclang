@@ -2,6 +2,7 @@
 
 use crate::diagnostic::closest;
 use crate::modules::{Files, Missing, Start};
+use crate::project::{Problem, Project};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs;
@@ -9,16 +10,22 @@ use std::io::{self, ErrorKind};
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::rc::Rc;
 
-/// The folder of a program. Nothing outside it can be imported.
+/// The root folder of a program. Nothing outside it can be imported.
+///
+/// It is the folder of the `qclang.toml` that the program belongs to. Without one, it is the folder
+/// of the program itself.
 pub struct Folder {
     /// Without links, `.` and `..`. A program that comes through a pipe can have no real folder,
     /// which only matters if it imports a file.
     root: io::Result<PathBuf>,
+    project: Option<Project>,
     /// What messages show in front of a path from the root, such as `app/`.
     shown: String,
-    /// The name of the program in the folder.
-    name: String,
-    /// Its real path from the root. For a link to a file somewhere else, its name.
+    /// Whether the program was named with `\` between folders.
+    backslash: bool,
+    /// The program's path from the root.
+    path: String,
+    /// The same without links. For a link to a file outside the root, it is `path`.
     real_path: String,
     /// The names in each folder that was looked at, in order. A folder with thousands of files is
     /// then read once and not for each import.
@@ -26,35 +33,52 @@ pub struct Folder {
 }
 
 impl Folder {
-    /// The folder that `program` is in.
-    pub fn of(program: &Path) -> Self {
+    /// The root folder of `program`. An error if its `qclang.toml` cannot be used.
+    pub fn of(program: &Path) -> Result<Self, Problem> {
         let name = program.file_name().unwrap_or_default();
         let name = name.to_string_lossy().into_owned();
         let parent = match program.parent() {
             Some(parent) if parent != Path::new("") => parent,
             _ => Path::new("."),
         };
-        let root = fs::canonicalize(parent);
-        let real_path = match (&root, fs::canonicalize(program)) {
+        let text = program.to_string_lossy();
+        let end = text.rfind(|c| c == '/' || (cfg!(windows) && c == '\\'));
+        let mut folder = Self {
+            root: fs::canonicalize(parent),
+            project: None,
+            shown: end.map_or(String::new(), |end| text[..=end].to_string()),
+            backslash: cfg!(windows) && text.contains('\\'),
+            path: name.clone(),
+            real_path: String::new(),
+            lists: RefCell::default(),
+        };
+        if let Ok(own) = &folder.root {
+            folder.project = Project::around(own)?;
+        }
+        if let (Ok(own), Some(project)) = (&folder.root, &folder.project) {
+            // The folders between the project and the program.
+            let own = plain(own);
+            let inside = own.strip_prefix(plain(&project.folder)).unwrap_or(&own);
+            let inside: Vec<_> = inside.iter().map(|part| part.to_string_lossy()).collect();
+            if !inside.is_empty() {
+                folder.path = format!("{}/{name}", inside.join("/"));
+                folder.shown = shown(parent, &inside, &project.folder, folder.backslash);
+                folder.root = Ok(project.folder.clone());
+            }
+        }
+        let real_path = match (&folder.root, fs::canonicalize(program)) {
             (Ok(root), Ok(program)) => below(root, &program),
             _ => None,
         };
-        let text = program.to_string_lossy();
-        let end = text.rfind(|c| c == '/' || (cfg!(windows) && c == '\\'));
-        Self {
-            root,
-            shown: end.map_or(String::new(), |end| text[..=end].to_string()),
-            real_path: real_path.unwrap_or_else(|| name.clone()),
-            name,
-            lists: RefCell::default(),
-        }
+        folder.real_path = real_path.unwrap_or_else(|| folder.path.clone());
+        Ok(folder)
     }
 
     /// The program, for [`crate::Compiler::build_files`]. `shown` is its path in messages.
     pub fn start<'a>(&'a self, shown: &'a str, text: &'a str) -> Start<'a> {
         Start {
             name: shown,
-            path: &self.name,
+            path: &self.path,
             real_path: &self.real_path,
             text,
         }
@@ -141,11 +165,49 @@ impl Files for Folder {
 
     fn show(&self, path: &str) -> String {
         // In the same style as the path of the program.
-        match cfg!(windows) && self.shown.contains('\\') {
+        match self.backslash {
             true => format!("{}{}", self.shown, path.replace('/', "\\")),
             false => format!("{}{path}", self.shown),
         }
     }
+
+    fn project(&self) -> Option<&str> {
+        let project = self.project.as_ref();
+        project.map(|project| project.file.as_str())
+    }
+}
+
+/// What messages show in front of a path from `root`, in the style of the folder `typed` in which
+/// the program was named. `inside` has the names of the folders from the root to the program. For
+/// `app/main.qc` in the folder `app` of a project, that is nothing, and for `main.qc` it is `../`.
+fn shown(typed: &Path, inside: &[impl AsRef<str>], root: &Path, backslash: bool) -> String {
+    let mut way = typed.to_path_buf();
+    for name in inside.iter().rev() {
+        match way.components().next_back() {
+            Some(Component::Normal(last)) if last == name.as_ref() => {
+                way.pop();
+            }
+            Some(Component::ParentDir) => way.push(".."),
+            None | Some(Component::CurDir) => way = PathBuf::from(".."),
+            _ => break,
+        }
+    }
+    let here = match way == Path::new("") {
+        true => Path::new("."),
+        false => &way,
+    };
+    // A link in the typed path can lead to another folder.
+    if !fs::canonicalize(here).is_ok_and(|here| plain(&here) == plain(root)) {
+        way = plain(root);
+    }
+    let mut shown = way.display().to_string();
+    if cfg!(windows) && !backslash {
+        shown = shown.replace('\\', "/");
+    }
+    if !shown.is_empty() && !shown.ends_with(std::path::is_separator) {
+        shown.push(if backslash { '\\' } else { '/' });
+    }
+    shown
 }
 
 fn unreadable(error: io::Error) -> Missing {
@@ -157,7 +219,7 @@ fn unreadable(error: io::Error) -> Missing {
 
 /// The path from `root` to `file` with `/` between its parts, or `None` if `file` is outside. Both
 /// come from [`fs::canonicalize`], so they have no links and are spelled as on the disk.
-fn below(root: &Path, file: &Path) -> Option<String> {
+pub(crate) fn below(root: &Path, file: &Path) -> Option<String> {
     let (root, file) = (plain(root), plain(file));
     let mut parts = Vec::new();
     for part in file.strip_prefix(&root).ok()?.components() {
@@ -172,7 +234,7 @@ fn below(root: &Path, file: &Path) -> Option<String> {
 /// A path as people write it. Windows answers with `\\?\C:\work` or `\\?\UNC\server\work`, and
 /// these are not equal to `C:\work` and `\\server\work`. Only for comparing: opening a very long
 /// path needs the first form.
-fn plain(path: &Path) -> PathBuf {
+pub(crate) fn plain(path: &Path) -> PathBuf {
     let mut parts = path.components();
     let Some(Component::Prefix(prefix)) = parts.next() else {
         return path.to_path_buf();

@@ -9,8 +9,8 @@
 //!
 //! * A path is relative to the file with the import, and has `/` between its parts.
 //! * It has to be spelled like the file on disk, also in upper and lower case.
-//! * It never leaves the **root folder**, which is the folder of the program: not with `..`, not
-//!   with a link, and not as an absolute path.
+//! * It never leaves the **root folder**: not with `..`, not with a link, and not as an absolute
+//!   path. This is the folder of the program, or that of the `qclang.toml` that it belongs to.
 
 use crate::ast::{Expect, Expr, Function, Import, ModulePath, Program, Span, Stmt, Type};
 use crate::diagnostic::{closest, some_of, Diagnostic, Phase, SourceFile, Sources};
@@ -41,6 +41,12 @@ pub trait Files {
     /// How messages show a file.
     fn show(&self, path: &str) -> String {
         path.to_string()
+    }
+
+    /// The full path of `qclang.toml` if its folder is the root folder. Otherwise, the root folder
+    /// is that of the program.
+    fn project(&self) -> Option<&str> {
+        None
     }
 }
 
@@ -295,6 +301,7 @@ impl Loader<'_> {
             name: shown,
             text: text.clone(),
             imported: Some(import.span.clone()),
+            manifest: false,
         });
         self.known.insert(key, number);
         self.visit(path, library.is_some(), &text);
@@ -320,7 +327,7 @@ impl Loader<'_> {
                 hint.into(),
             ));
         }
-        let full = resolve(&module.path, path, &self.modules[0].path)?;
+        let full = resolve(&module.path, path, || self.outside(path, "is outside"))?;
         self.files
             .find(&full)
             .map_err(|missing| self.explain(from, path, &full, missing))
@@ -348,7 +355,7 @@ impl Loader<'_> {
                 "Write it in the same way: on some systems, upper and lower case are different files"
                     .to_string(),
             ),
-            Missing::Outside => outside(path, "is a link that leads out of", &self.modules[0].path),
+            Missing::Outside => self.outside(path, "is a link that leads out of"),
             Missing::Folder => (
                 format!("`{path}` is a folder, not a file"),
                 "Name one of the files in it".to_string(),
@@ -364,6 +371,20 @@ impl Loader<'_> {
             Missing::NoFiles(place) => (
                 format!("{place} has only one file"),
                 "Copy the functions into this program. `import std::...` works".to_string(),
+            ),
+        }
+    }
+
+    fn outside(&self, path: &str, how: &str) -> (String, String) {
+        let main = &self.modules[0].path;
+        match self.files.project() {
+            Some(file) => (
+                format!("`{path}` {how} the folder of the project"),
+                format!("Move the file into the folder of `{file}`"),
+            ),
+            None => (
+                format!("`{path}` {how} the folder of the program"),
+                format!("Move the file into the folder of `{main}`, or compile a program in a folder above both"),
             ),
         }
     }
@@ -411,17 +432,15 @@ fn no_library_module(name: &str, span: &Span) -> Box<Diagnostic> {
 
 // ------------------------------------------------------------------------ paths
 
-fn outside(path: &str, how: &str, main: &str) -> (String, String) {
-    (
-        format!("`{path}` {how} the folder of the program"),
-        format!("Move the file into the folder of `{main}`, or compile a program in a folder above both"),
-    )
-}
-
-/// The path from the root folder of a file that `from` imports as `path`. `main` is the program.
+/// The path from the root folder of a file that `from` imports as `path`. `outside` is the error for
+/// a path that leaves that folder.
 ///
 /// The rules do not depend on the system, so that a program works everywhere or nowhere.
-fn resolve(from: &str, path: &str, main: &str) -> Result<String, (String, String)> {
+fn resolve(
+    from: &str,
+    path: &str,
+    outside: impl Fn() -> (String, String),
+) -> Result<String, (String, String)> {
     let wrong = |message: String, hint: String| Err((message, hint));
     if path.is_empty() {
         return wrong(
@@ -488,7 +507,7 @@ fn resolve(from: &str, path: &str, main: &str) -> Result<String, (String, String
             "." => {}
             ".." => {
                 if parts.pop().is_none() {
-                    return Err(outside(path, "is outside", main));
+                    return Err(outside());
                 }
             }
             part => parts.push(part),

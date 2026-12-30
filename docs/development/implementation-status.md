@@ -93,4 +93,5 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | WebAssembly build (`check_and_compile`, `simulate`) | Implemented | `wasm/` | `wasm/tests/api.rs`, `wasm/parity.mjs` | needs its own build step |
 | Playground in the browser | Implemented | `playground/`, `.github/workflows/pages.yml` | `playground/tests/` | CI tests it in Chrome only; one file, so it can import `std` but no other file |
 | Five lessons in the playground | Implemented | `playground/src/lessons/` | `lessons.rs`, `playground/tests/` | |
-| LSP, editor plugins, projects and packages (`qclang.toml`) | Planned | — | — | |
+| Projects (`qclang.toml` with `name` and `version`) | Implemented after 0.4.1, not in a release yet | `project.rs`, `disk.rs` | `tests/project.rs` | `main`, `[dependencies]`, `qclang new`, `build` and `fetch` are planned |
+| LSP, editor plugins, packages from other projects | Planned | — | — | |

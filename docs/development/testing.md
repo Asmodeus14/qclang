@@ -23,6 +23,7 @@ cargo test
 | `optimizer.rs` | pass behaviour + randomized statevector equivalence (2 × 400 circuits) | 16 |
 | `modules.rs` | `import` and `pub fn`: the complete text of every error, paths and links, files that several others import, the same circuit as in one file, ownership and promises across files | 39 (the tests with links need rights that Windows does not give to everyone, and say so) |
 | `cli_modules.rs` | programs with several files with the real binary: every command, JSON, `-o`, files without `main` | 9 (one more only on Linux and macOS) |
+| `project.rs` | `qclang.toml`: which file counts, imports in the project and out of it, links, the complete text of every error, places with every line ending, files that cannot be read, every command | 22 (one more only on Linux and macOS; the tests with links as in `modules.rs`) |
 | `std_library.rs` | the [rules](rfc-stdlib-and-modules.md#rules-for-every-function) for `std/`: every promise is kept, every public function has a comment and promises with `exactly` (without it only if the function measures), and every gate matters | 5 |
 | `stage2.rs` | the [Stage 2 pass mark](#stage-2-tests): textbook programs, and broken versions of them | 3 |
 | `lessons.rs` | the [lessons](../../playground/README.md#lessons) of the playground: starts, steps on the way, and solutions | 5 |
