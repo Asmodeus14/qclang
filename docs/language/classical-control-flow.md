@@ -94,9 +94,9 @@ What can be done with run-time values is limited:
 
 | Situation | Result |
 |---|---|
-| An `if` or loop on a run-time value with **no quantum operations** inside (e.g. computing a return value) | Accepted with a warning: it does not appear in the output. |
+| An `if` or loop on a run-time value with **no quantum operations** inside (e.g. computing a return value) | Accepted with a warning: it does not appear in the output. What it assigns, also in a condition, is a run-time value afterwards. |
 | Quantum operations in an `if` that tests several bits or a run-time variable | **Error** |
-| Quantum operations in a loop that a measurement controls, through its condition, `break` or `continue` | **Error** |
+| Quantum operations in a loop that a measurement controls, through its condition, `break` or `continue`. The condition itself counts too: `while (measure(q[i]) == 1)` | **Error**. Use a `for` loop with a fixed range and an `if` in it. |
 | A quantum operation after an `if` on a measurement in which one branch returns | **Error**: it would run only for some results. Put it in the other branch. |
 | A run-time value used as a loop bound, index or angle | **Error**: must be a compile-time constant |
 

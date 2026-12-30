@@ -21,7 +21,9 @@
 // cbits to compute a return value) is accepted with a warning, because it has
 // no effect on the emitted circuit.
 use super::*;
-use crate::ast::{BinaryOp, Expr, Function, Gate as AstGate, Program, Span, Stmt, Type, UnaryOp};
+use crate::ast::{
+    BinaryOp, Expr, Function, Gate as AstGate, Param, Program, Span, Stmt, Type, UnaryOp,
+};
 use crate::diagnostic::{line_of, plural, Diagnostic, Phase};
 use crate::semantics::analyzer::bounds_hint;
 use crate::semantics::symbols::TypeRegistry;
@@ -726,12 +728,15 @@ impl QirBuilder {
                         match self.with_scope(|b| b.lower_stmt(body, func))? {
                             Flow::Break => return Ok(Flow::Normal),
                             Flow::Return => return Ok(Flow::Return),
-                            Flow::Undecided => return self.leave_undecided_loop(body, at),
+                            Flow::Undecided => {
+                                return self.leave_undecided_loop(Some(cond), body, at)
+                            }
                             Flow::Normal | Flow::Continue => {}
                         }
                     }
                     _ => {
                         self.runtime_region(
+                            Some(cond),
                             body,
                             at,
                             "a `while` loop whose condition depends on a measurement result",
@@ -765,7 +770,8 @@ impl QirBuilder {
                     match flow {
                         Flow::Break => break,
                         Flow::Return => return Ok(Flow::Return),
-                        Flow::Undecided => return self.leave_undecided_loop(body, at),
+                        // The range was calculated once, before the first round.
+                        Flow::Undecided => return self.leave_undecided_loop(None, body, at),
                         Flow::Normal | Flow::Continue => {}
                     }
                     i = match i.checked_add(step) {
@@ -837,7 +843,7 @@ impl QirBuilder {
             return self.fail(
                 loc,
                 "An `if` with quantum operations can only test one measured bit against 0 or 1",
-                "To test several bits, put one `if` inside another",
+                "To test several bits, put one `if` inside another. If a variable changed in a loop or branch that a measurement controls, test the measured bit instead",
             );
         }
 
@@ -912,8 +918,14 @@ impl QirBuilder {
 
     /// Leave a loop in which a measurement decides about a `break` or
     /// `continue`: how often the rest of the body runs is not known.
-    fn leave_undecided_loop(&mut self, body: &Stmt, at: SourceLoc) -> Lower<Flow> {
+    fn leave_undecided_loop(
+        &mut self,
+        cond: Option<&Expr>,
+        body: &Stmt,
+        at: SourceLoc,
+    ) -> Lower<Flow> {
         self.runtime_region(
+            cond,
             body,
             at,
             "a loop with a `break` or `continue` that depends on a measurement result",
@@ -921,25 +933,41 @@ impl QirBuilder {
         Ok(Flow::Normal)
     }
 
-    /// A loop body that runs a number of times that depends on run-time data.
-    /// It is accepted only if it contains no quantum operations; any classical
-    /// variable it assigns becomes run-time valued.
-    fn runtime_region(&mut self, body: &Stmt, at: SourceLoc, what: &str) -> Lower<()> {
-        if stmt_is_quantum(body) {
+    /// A loop body that runs a number of times that depends on run-time data, and with it the
+    /// condition `cond` of a `while`. They are accepted only without quantum operations; any
+    /// classical variable they assign becomes run-time valued.
+    fn runtime_region(
+        &mut self,
+        cond: Option<&Expr>,
+        body: &Stmt,
+        at: SourceLoc,
+        what: &str,
+    ) -> Lower<()> {
+        let hint = "Use a `for` loop with a fixed range and an `if` on the result inside it";
+        let mut effects = Effects::default();
+        if let Some(cond) = cond {
+            effects.expr(cond);
+            if self.is_quantum(&effects) {
+                return self.fail(
+                    cond.span().into(),
+                    "Quantum operations in the condition of a loop that a measurement controls are not supported by the OpenQASM 3 backend",
+                    hint,
+                );
+            }
+        }
+        effects.stmt(body);
+        if self.is_quantum(&effects) {
             return self.fail(
                 at,
                 format!(
                     "Quantum operations inside {} are not supported by the OpenQASM 3 backend",
                     what
                 ),
-                "Use a `for` loop with a fixed range and an `if` on the result inside it",
+                hint,
             );
         }
-        let mut assigned = Vec::new();
-        let mut returns = false;
-        collect_assigned(body, &mut assigned, &mut returns);
-        for name in assigned {
-            match self.lookup_mut(&name) {
+        for name in effects.assigned {
+            match self.lookup_mut(name) {
                 Some(slot) if !resources(slot).1.is_empty() => {
                     return self.fail(at, CBIT_VALUE, CBIT_HINT)
                 }
@@ -947,7 +975,7 @@ impl QirBuilder {
                 None => {}
             }
         }
-        if returns {
+        if effects.returns {
             self.returned = Some(Val::Runtime);
             self.divergence.get_or_insert(Divergence {
                 what: Decider::Loop,
@@ -956,6 +984,28 @@ impl QirBuilder {
         }
         self.warn_classical_only(at, &capitalize(what));
         Ok(())
+    }
+
+    /// Is there a quantum operation, here or in the functions that are called? A function that takes
+    /// a qubit counts as one, because the qubit moves.
+    fn is_quantum(&self, effects: &Effects) -> bool {
+        let mut quantum = effects.quantum;
+        let mut calls = effects.calls.clone();
+        let mut seen = HashSet::new();
+        while let (false, Some(name)) = (quantum, calls.pop()) {
+            if !seen.insert(name) {
+                continue;
+            }
+            let Some(callee) = self.functions.get(name) else {
+                return true;
+            };
+            let takes_qubits = |p: &Param| self.types.is_quantum_type(&p.ty).unwrap_or(true);
+            let mut inner = Effects::default();
+            callee.body.iter().for_each(|stmt| inner.stmt(stmt));
+            quantum = inner.quantum || callee.params.iter().any(takes_qubits);
+            calls.append(&mut inner.calls);
+        }
+        quantum
     }
 
     fn warn_classical_only(&mut self, at: SourceLoc, what: &str) {
@@ -1338,7 +1388,9 @@ impl QirBuilder {
                 | BinaryOp::Xor => {
                     let l = self.eval(lhs, func)?;
                     // The right side may measure into the same bit again.
-                    if expr_is_quantum(rhs) {
+                    let mut effects = Effects::default();
+                    effects.expr(rhs);
+                    if effects.quantum || !effects.calls.is_empty() {
                         self.shared_cbits.extend(bit_of(&l));
                     }
                     let r = self.eval(rhs, func)?;
@@ -1925,80 +1977,113 @@ fn capitalize(s: &str) -> String {
     }
 }
 
-/// Does a statement (syntactically) contain any quantum operation?
-fn stmt_is_quantum(stmt: &Stmt) -> bool {
-    match stmt {
-        Stmt::Let(_, ty, expr, _, _) => {
-            matches!(ty, Type::Qreg(_) | Type::Qubit) || expr_is_quantum(expr)
-        }
-        Stmt::Assign(_, e, _) | Stmt::Expr(e, _) => expr_is_quantum(e),
-        Stmt::Return(e, _) => e.as_ref().is_some_and(expr_is_quantum),
-        Stmt::Block(stmts, _) => stmts.iter().any(stmt_is_quantum),
-        Stmt::If(c, t, e, _) => {
-            expr_is_quantum(c) || stmt_is_quantum(t) || e.as_deref().is_some_and(stmt_is_quantum)
-        }
-        Stmt::While(c, b, _) => expr_is_quantum(c) || stmt_is_quantum(b),
-        Stmt::ForRange(_, _, _, _, b, _) | Stmt::QForRange(_, _, _, _, b, _) => stmt_is_quantum(b),
-        Stmt::QIf(..) => true,
-        _ => false,
-    }
+/// What code can do that the builder does not run, because a measurement decides how often it runs.
+#[derive(Default)]
+struct Effects<'a> {
+    /// A gate, a measurement or a new qubit, not counting `calls`.
+    quantum: bool,
+    calls: Vec<&'a str>,
+    /// The variables from outside that it assigns.
+    assigned: Vec<&'a str>,
+    /// Its own variables that are visible here. They can have the same names.
+    own: Vec<&'a str>,
+    returns: bool,
 }
 
-fn expr_is_quantum(expr: &Expr) -> bool {
-    match expr {
-        Expr::Measure(..) | Expr::GateApply(..) | Expr::LiteralQubit(..) | Expr::Call(..) => true,
-        Expr::BinaryOp(l, _, r, _) => expr_is_quantum(l) || expr_is_quantum(r),
-        Expr::UnaryOp(_, e, _) => expr_is_quantum(e),
-        Expr::Index(b, i, _) => expr_is_quantum(b) || expr_is_quantum(i),
-        Expr::MemberAccess(b, _, _) => expr_is_quantum(b),
-        Expr::Tuple(items, _) => items.iter().any(expr_is_quantum),
-        Expr::StructLiteral(_, fields, _) => fields.iter().any(|(_, e)| expr_is_quantum(e)),
-        _ => false,
+/// Both functions name every kind of statement and expression, so that a new one cannot be
+/// forgotten: whatever is missing here disappears from the output without a message.
+impl<'a> Effects<'a> {
+    fn stmt(&mut self, stmt: &'a Stmt) {
+        let outside = self.own.len();
+        match stmt {
+            Stmt::Let(name, ty, value, _, _) => {
+                self.quantum |= matches!(ty, Type::Qreg(_) | Type::Qubit);
+                self.expr(value);
+                self.own.push(name);
+                return;
+            }
+            Stmt::Assign(name, value, _) => {
+                self.assign(name);
+                self.expr(value);
+            }
+            Stmt::Expr(expr, _) => self.expr(expr),
+            Stmt::Block(stmts, _) => stmts.iter().for_each(|stmt| self.stmt(stmt)),
+            Stmt::If(cond, then_branch, else_branch, _) => {
+                self.expr(cond);
+                self.stmt(then_branch);
+                if let Some(else_branch) = else_branch {
+                    self.stmt(else_branch);
+                }
+            }
+            Stmt::While(cond, body, _) => {
+                self.expr(cond);
+                self.stmt(body);
+            }
+            Stmt::ForRange(var, start, end, step, body, _)
+            | Stmt::QForRange(var, start, end, step, body, _) => {
+                self.expr(start);
+                self.expr(end);
+                if let Some(step) = step {
+                    self.expr(step);
+                }
+                self.own.push(var);
+                self.stmt(body);
+            }
+            Stmt::Return(value, _) => {
+                self.returns = true;
+                if let Some(value) = value {
+                    self.expr(value);
+                }
+            }
+            Stmt::QIf(..) => self.quantum = true,
+            Stmt::Break(_) | Stmt::Continue(_) | Stmt::TypeAlias(..) | Stmt::StructDef(..) => {}
+        }
+        self.own.truncate(outside);
     }
-}
 
-/// Collect variables assigned in a loop body, and whether it can return.
-fn collect_assigned(stmt: &Stmt, out: &mut Vec<String>, returns: &mut bool) {
-    fn in_expr(expr: &Expr, out: &mut Vec<String>) {
-        if let Expr::BinaryOp(lhs, op, rhs, _) = expr {
-            if matches!(
-                op,
-                BinaryOp::Assign
-                    | BinaryOp::AddAssign
-                    | BinaryOp::SubAssign
-                    | BinaryOp::MulAssign
-                    | BinaryOp::DivAssign
-            ) {
-                let mut root = lhs.as_ref();
-                while let Expr::Index(b, _, _) | Expr::MemberAccess(b, _, _) = root {
-                    root = b;
+    fn expr(&mut self, expr: &'a Expr) {
+        match expr {
+            Expr::LiteralInt(..)
+            | Expr::LiteralFloat(..)
+            | Expr::LiteralBool(..)
+            | Expr::LiteralString(..)
+            | Expr::Variable(..) => {}
+            Expr::LiteralQubit(..) => self.quantum = true,
+            Expr::BinaryOp(left, op, right, _) => {
+                if *op == BinaryOp::Assign || op.compound().is_some() {
+                    let mut root = left.as_ref();
+                    while let Expr::Index(base, _, _) | Expr::MemberAccess(base, _, _) = root {
+                        root = base;
+                    }
+                    if let Expr::Variable(name, _) = root {
+                        self.assign(name);
+                    }
                 }
-                if let Expr::Variable(name, _) = root {
-                    out.push(name.clone());
-                }
+                self.expr(left);
+                self.expr(right);
             }
-            in_expr(lhs, out);
-            in_expr(rhs, out);
+            Expr::UnaryOp(_, operand, _) => self.expr(operand),
+            Expr::Call(name, args, _) => {
+                self.calls.push(name);
+                args.iter().for_each(|arg| self.expr(arg));
+            }
+            Expr::Index(base, index, _) => {
+                self.expr(base);
+                self.expr(index);
+            }
+            Expr::MemberAccess(base, _, _) => self.expr(base),
+            Expr::Measure(..) | Expr::GateApply(..) => self.quantum = true,
+            Expr::Tuple(items, _) => items.iter().for_each(|item| self.expr(item)),
+            Expr::StructLiteral(_, fields, _) => {
+                fields.iter().for_each(|(_, value)| self.expr(value));
+            }
         }
     }
-    match stmt {
-        Stmt::Assign(name, e, _) => {
-            out.push(name.clone());
-            in_expr(e, out);
+
+    fn assign(&mut self, name: &'a str) {
+        if !self.own.contains(&name) {
+            self.assigned.push(name);
         }
-        Stmt::Expr(e, _) | Stmt::Let(_, _, e, _, _) => in_expr(e, out),
-        Stmt::Block(stmts, _) => stmts.iter().for_each(|s| collect_assigned(s, out, returns)),
-        Stmt::If(_, t, e, _) | Stmt::QIf(_, t, e, _) => {
-            collect_assigned(t, out, returns);
-            if let Some(e) = e {
-                collect_assigned(e, out, returns);
-            }
-        }
-        Stmt::While(_, b, _)
-        | Stmt::ForRange(_, _, _, _, b, _)
-        | Stmt::QForRange(_, _, _, _, b, _) => collect_assigned(b, out, returns),
-        Stmt::Return(..) => *returns = true,
-        _ => {}
     }
 }
 

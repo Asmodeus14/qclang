@@ -85,6 +85,52 @@ fn missing_type_hint_shows_example() {
 }
 
 #[test]
+fn a_loop_condition_that_measures_shows_the_condition() {
+    shows(
+        r#"fn main() -> int {
+    qreg q[3] = |111>;
+    let mut i: int = 0;
+    while (measure(q[i]) == 1) { i += 1; }
+    return 0;
+}
+"#,
+        r#"error[circuit]: quantum operations in the condition of a loop that a measurement controls are not supported by the OpenQASM 3 backend
+ --> x.qc:4:12
+  |
+4 |     while (measure(q[i]) == 1) { i += 1; }
+  |            ^^^^^^^^^^^^^^^^^^
+  |
+  = hint: use a `for` loop with a fixed range and an `if` on the result inside it
+"#,
+    );
+}
+
+#[test]
+fn a_variable_that_a_measured_loop_changes_shows_the_if() {
+    shows(
+        r#"fn main() -> int {
+    qubit a = |0>;
+    qubit t = |0>;
+    H(a);
+    let r: cbit = measure(a);
+    let mut v: bool = false;
+    while (r == 1) { if (v = true) { } }
+    if (v) { X(t); }
+    return 0;
+}
+"#,
+        r#"error[circuit]: an `if` with quantum operations can only test one measured bit against 0 or 1
+ --> x.qc:8:5
+  |
+8 |     if (v) { X(t); }
+  |     ^^^^^^^^^^^^^^^^
+  |
+  = hint: to test several bits, put one `if` inside another. If a variable changed in a loop or branch that a measurement controls, test the measured bit instead
+"#,
+    );
+}
+
+#[test]
 fn range_dots_hint_shows_range_call() {
     shows(
         r#"fn main() -> int {

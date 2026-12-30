@@ -16,7 +16,7 @@ cargo test
 | `semantics.rs` | types, scopes, mutability, calls, recursion, returns, gates, measure | 34 |
 | `affine.rs` | every ownership rule, valid and invalid; IR-verifier cases | 31 |
 | `inout.rs` | `inout` parameters: qubits that do not survive, qubits passed twice, the digits of promises, random nested calls against the same gates without calls (150 programs) | 25 |
-| `lowering.rs` | compile-time evaluation, unrolling, function calls, `if` on measurements, rejection of unsupported constructs, IR shape, stats/depth | 58 |
+| `lowering.rs` | compile-time evaluation, unrolling, function calls, `if` on measurements, conditions of loops that a measurement controls, rejection of unsupported constructs, IR shape, stats/depth | 64 |
 | `expect.rs` | promises: every form, broken functions, exact phase, sizes that are too large, malformed promises, the status of each promise | 37 |
 | `logic.rs` | `&&` and `\|\|`: truth tables, the order of the operators, types, what a known and a measured left side do with a division by zero, a measurement, a gate and a moved qubit on the right side, long chains | 19 |
 | `gates.rs` | every gate against its matrix in all three simulators, known decompositions as promises, operands, angles, functions with the name of a gate; `U` with three different angles, its global phase and its three gates | 14 |
@@ -29,12 +29,12 @@ cargo test
 | `stage2.rs` | the [Stage 2 pass mark](#stage-2-tests): textbook programs, and broken versions of them | 3 |
 | `lessons.rs` | the [lessons](../../playground/README.md#lessons) of the playground: starts, steps on the way, and solutions | 5 |
 | `golden.rs` | `examples/*.qc`, `examples/modules/*.qc`, `tests/golden/*.qc`, `tests/*.qc` and `tests/stage2/*.qc` vs. checked-in `.qasm`; structural QASM checks | 6 |
-| `ui.rs` | `tests/ui/fail/*.qc` and `examples/invalid/*.qc` must fail with the expected error | 2 (36 programs) |
+| `ui.rs` | `tests/ui/fail/*.qc` and `examples/invalid/*.qc` must fail with the expected error | 2 (38 programs) |
 | `src/bin/qclang.rs` | which release `qclang update` chooses: versions compared as numbers, never an older one; which answers mean yes | 4 |
 | `src/update.rs` | which program belongs to pip; releases, checksums, redirects, new attempts and errors, with a local server instead of GitHub; what leaves the archive | 18 (one only on Linux and macOS) |
 | `update.rs` | `qclang update` with the real binary: from pip, from an archive, wrong options. Never uses the network | 4 |
 | `cli.rs` | the real `qclang` binary: exit codes, formats, most commands, options without effect, promises, colours, `--quiet`; every invalid program shows its place, line, caret and hint; where `compile` writes | 48 (one only on Windows) |
-| `diagnostics.rs` | the complete text of typical errors, and of the example in both READMEs for users | 16 |
+| `diagnostics.rs` | the complete text of typical errors, and of the example in both READMEs for users | 18 |
 | `execution.rs` | execution providers, and the state after every gate compared with Qiskit; the Qiskit ones only if `QCLANG_PYTHON` is set; the files of the Python bridge | 17 |
 | `src/diagnostic.rs` | layout, tabs and wide letters, control characters, suggestions for misspelled names | 11 |
 | `src/statevector.rs` | exact simulation: `tests/teleport.qc` in all four branches, broken versions of it, measured `if`, rotations, limits | 25 |
