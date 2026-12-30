@@ -4,6 +4,14 @@ use std::io::ErrorKind;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::Mutex;
+
+/// Held while a copy of the program is written, and while a program is started.
+///
+/// The tests are threads of one process. On Linux, a program that is just starting still has all
+/// files that this process had open, also a copy that another test was writing. Until it has
+/// closed them, that copy cannot be started: "Text file busy".
+static COPY_OR_START: Mutex<()> = Mutex::new(());
 
 /// A copy of the program in a fresh directory, and the files that pip writes next to it.
 fn program_in(name: &str, program: &str, record: Option<(&str, &str)>) -> (PathBuf, PathBuf) {
@@ -11,7 +19,11 @@ fn program_in(name: &str, program: &str, record: Option<(&str, &str)>) -> (PathB
     let _ = fs::remove_dir_all(&dir);
     let program = dir.join(format!("{program}{}", std::env::consts::EXE_SUFFIX));
     fs::create_dir_all(program.parent().unwrap()).unwrap();
-    fs::copy(env!("CARGO_BIN_EXE_qclang"), &program).unwrap();
+    let copied = {
+        let _alone = COPY_OR_START.lock().unwrap();
+        fs::copy(env!("CARGO_BIN_EXE_qclang"), &program)
+    };
+    copied.unwrap();
     if let Some((packages, path)) = record {
         let metadata = dir.join(packages).join("qclang-0.4.0.dist-info");
         fs::create_dir_all(&metadata).unwrap();
@@ -26,7 +38,8 @@ fn update(program: &Path, args: &[&str]) -> (Output, bool) {
     let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
     proxy.set_nonblocking(true).unwrap();
     let address = format!("http://{}", proxy.local_addr().unwrap());
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    command
         .arg("update")
         .args(args)
         .env("NO_COLOR", "1")
@@ -35,9 +48,12 @@ fn update(program: &Path, args: &[&str]) -> (Output, bool) {
         .env_remove("no_proxy")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+        .stderr(Stdio::piped());
+    let started = {
+        let _alone = COPY_OR_START.lock().unwrap();
+        command.spawn()
+    };
+    let mut child = started.unwrap();
     let mut connected = false;
     while child.try_wait().unwrap().is_none() {
         match proxy.accept() {
