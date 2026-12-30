@@ -27,7 +27,7 @@ bit[M] name;       // for each variable that creates bits
 |---|---|
 | `H X Y Z S Sdg T Tdg SX` | `h x y z s sdg t tdg sx` |
 | `P(θ) RX(θ) RY(θ) RZ(θ)` | `p(θ) rx(θ) ry(θ) rz(θ)` |
-| `U3(θ,φ,λ)` | `u3(θ, φ, λ)` |
+| `U3(θ,φ,λ)` | `u3(θ, φ, λ)`. No program can produce it: `U(θ, φ, λ, q)` becomes `P(λ)`, `RY(θ)` and `P(φ)` in the IR already |
 | `CNOT` | `cx` |
 | `CY CZ CH` | `cy cz ch` |
 | `CP(θ) CRX(θ) CRY(θ) CRZ(θ)` | `cp(θ) crx(θ) cry(θ) crz(θ)` |
@@ -36,7 +36,7 @@ bit[M] name;       // for each variable that creates bits
 | `Fredkin` | `cswap` |
 | `Custom` | error |
 
-An `If` operation becomes `if (c[0] == true) { ... } else { ... }`. An empty branch is left out: if only the `else` has gates, the output is `if (c[0] == false) { ... }`. The bit is compared with `true` or `false` because `qiskit-qasm3-import` rejects a comparison with `1` or `0`, as well as conditions joined with `&&`.
+An `If` operation becomes `if (c[0] == true) { ... } else { ... }`. An empty branch is left out: if only the `else` has gates, the output is `if (c[0] == false) { ... }`. The bit is compared with `true` or `false` because `qiskit-qasm3-import` rejects a comparison with `1` or `0`, as well as conditions joined with `&&`. The `&&` of QCLang never gets this far: the builder reduces a condition to one bit, or reports an error.
 
 Angles are printed with Rust's shortest round-trip `f64` formatting, which never uses exponent notation (e.g. `ry(1.5707963267948966)`). Non-finite angles are an error.
 
@@ -47,7 +47,7 @@ Any IR operation the emitter does not understand, or a gate with non-qubit opera
 | Statistic | Definition |
 |---|---|
 | `qubits`, `cbits` | declared register sizes |
-| `gates` | emitted gate instructions, including preparation `x` and the gates in both branches of an `if` |
+| `gates` | emitted gate instructions, including preparation `x` and the gates in both branches of an `if`. A `U` is three |
 | `measurements` | emitted `measure` instructions |
 | `depth` | longest chain of instructions sharing a qubit or classical bit (ASAP layering). Instructions in an `if` come after the measurement it tests, and only the longer branch counts |
 
@@ -56,7 +56,7 @@ They are shown by `qclang run`, `compile --verbose` and `compile -f json`.
 ## Validation
 
 * `compiler/tests/golden.rs` compares every example and backend case against checked-in `.qasm` files. It also structurally checks each file: header, only `stdgates.inc` gates, declared and in-range registers, no repeated operands.
-* `script/validate_qasm.py` parses every checked-in `.qasm` file with `qiskit.qasm3` (the `qiskit-qasm3-import` package) and compares the statevectors of five programs with analytic expectations. [Testing](../development/testing.md#independent-qasm-validation) shows the last run.
+* `script/validate_qasm.py` parses every checked-in `.qasm` file with `qiskit.qasm3` (the `qiskit-qasm3-import` package) compares the statevectors of five programs with analytic expectations, and the matrix of a circuit of `U` gates with Qiskit's own `UGate`. [Testing](../development/testing.md#independent-qasm-validation) shows the last run.
 
 ## Not supported
 

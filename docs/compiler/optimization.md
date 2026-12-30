@@ -17,7 +17,7 @@ Removes two operations that are **adjacent in the op list** (nothing at all betw
 
 `H·H`, `X·X`, `Y·Y`, `Z·Z`, `CNOT·CNOT`, `CY·CY`, `CZ·CZ`, `CH·CH`, `SWAP·SWAP`, `CCX·CCX`, `CSWAP·CSWAP`, `S·S†`, `S†·S`, `T·T†`, `T†·T`.
 
-The product of each pair is exactly the identity, without a global phase. *Identical* includes the order: `CZ(a, b) CZ(b, a)` is also the identity, but is not removed yet. Rotations with opposite angles are not removed either.
+The product of each pair is exactly the identity, without a global phase. *Identical* includes the order: `CZ(a, b) CZ(b, a)` is also the identity, but is not removed yet. Rotations with opposite angles are not removed either, and `P` and `RY` have no rule at all. So the three gates of a [`U`](../language/quantum-operations.md#u-every-gate-on-one-qubit) always stay, unless the qubit is dead.
 
 After a removal the newly adjacent pair is examined, so `H X X H` disappears completely. The pass does not commute gates past each other: `H(a) H(b) H(a)` is left unchanged even though the two `H(a)` could cancel. Commutation-aware cancellation is on the [roadmap](../development/ROADMAP.md).
 

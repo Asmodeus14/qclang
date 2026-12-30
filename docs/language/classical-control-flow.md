@@ -10,6 +10,43 @@ QCLang **evaluates classical code at compile time** while it lowers `main` (`com
 
 Integer overflow and division by zero are compile-time errors.
 
+## `&&` and `||`
+
+> **Not in a release yet.** These operators work on the `master` branch, and come with the first version after 0.4.1.
+
+`a && b` is true if both sides are, and `a || b` if at least one is. The right side only counts if the left side does not decide the result alone. When the compiler knows that it does, it skips the right side completely:
+
+```rust
+let n: int = 0;
+if (n != 0 && 10 / n > 1) { X(q[0]); }   // no division by zero
+
+// An `if (r[0] == true)` for q[1] and for q[2], and nothing for 3 and 4.
+for i in range(1, 5) {
+    if (i < 3 && r == 1) { X(q[i]); }
+}
+```
+
+| Left side | What happens with the right side |
+|---|---|
+| Known, and decides the result: `false && ...`, `true \|\| ...` | It is **skipped**: no calculation, no measurement, no gate. Its types and its [use of qubits](affine-ownership.md) are still checked |
+| Known, and does not decide: `true && ...`, `false \|\| ...` | It is the result |
+| Depends on a measurement: `r == 1 && ...` | It is **calculated now**, because the compiler cannot know which result will come. A division by zero in it is an error |
+
+With a measured left side, the right side works like the body of `if (r == 1)`, with one difference: it has no place in the output for quantum operations. So a gate, a measurement or a new qubit there is an **error**. Do it in a statement of its own, or inside an `if`:
+
+```rust
+if (r == 1 && measure(b) == 1) { X(c); }         // error
+
+// Correct: `b` is only measured if `r` is 1.
+if (r == 1) { if (measure(b) == 1) { X(c); } }
+```
+
+* Both sides have to be `bool`. A measured bit is not one: write `r == 1 && ...`, not `r && ...`.
+* `r == 1 && s == 1` with two measured bits follows the [rules for conditions](#conditions-that-depend-on-measurements), like `&`: with quantum operations in the `if`, it is an error. Put one `if` inside another.
+* A qubit that the right side consumes cannot be used afterwards, even if the right side is skipped.
+* `&` and `|` have not changed: they always calculate both sides, so `n != 0 & 10 / n > 1` is a division by zero if `n` is 0.
+* The values in the `given` of a [promise](promises.md#the-input) can use `+ - * /`, but no comparisons and none of these four operators.
+
 ## Loops are unrolled
 
 ```rust
@@ -47,7 +84,7 @@ if (r == 1) {                  // if (r[0] == true) {
 }                              // }
 ```
 
-* The condition must come down to **one measured bit** being 0 or 1: `r == 1`, `r != 0`, `!(r == 1)`, or a `bool` variable set from one of these. To test several bits, put one `if` inside another.
+* The condition must come down to **one measured bit** being 0 or 1: `r == 1`, `r != 0`, `!(r == 1)`, or a `bool` variable set from one of these. A part that the compiler knows can be added with `&&` or `||`: `i < 3 && r == 1`. To test several bits, put one `if` inside another.
 * A branch can contain anything that works outside it, including measurements, function calls and more `if`s.
 * A bit that was not measured yet is 0.
 * A qubit measured or moved in either branch cannot be used afterwards. See [Affine ownership](affine-ownership.md#5-branches-join-conservatively).

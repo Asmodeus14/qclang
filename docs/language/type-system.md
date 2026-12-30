@@ -39,11 +39,11 @@ There are no other implicit conversions. `let i: int = 1.5;` is an error.
 | `+ - * /` | int/float (mixed → float) | int or float |
 | `== !=` | any compatible pair except qubits | bool |
 | `< > <= >=` | int/float | bool |
-| `& \|` | bool | bool |
+| `&& \|\| & \|` | bool | bool |
 | unary `-` | int/float | same |
 | unary `!` | bool | bool |
 
-Qubits cannot be compared; measure them first.
+`&&` and `||` come with the first version after 0.4.1. Qubits cannot be compared; measure them first. A `cbit` is not a `bool`: write `r == 1 && flag`.
 
 ## Checks performed
 

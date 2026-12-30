@@ -85,8 +85,8 @@ The rest of this page is the plan for the compiler. [implementation-status.md](i
 * **Acceptance:** a corrected `teleport.qc` (passing qubits by inlining, with Bob's corrections) compiles. Qiskit simulation of the output shows Bob's qubit equals the input state for |0⟩, |1⟩ and |+⟩ inputs.
 * **Complexity:** L. **Tests:** lowering, golden, Qiskit-based teleportation check.
 
-### ST-4 Gate set and constants (gates done, `U` and `PI` open)
-* Delivered: `Sdg Tdg SX P CY CZ CH CP CRX CRY CRZ CCX CSWAP`, in every layer from the parser to the simulators. A function of the same name [replaces the gate](../language/quantum-operations.md#functions-with-the-name-of-a-gate), so programs that built these gates themselves keep working. Still open: `U(θ,φ,λ)` and `PI`.
+### ST-4 Gate set and constants (gates done, `PI` open)
+* Delivered: `Sdg Tdg SX P CY CZ CH CP CRX CRY CRZ CCX CSWAP`, in every layer from the parser to the simulators. A function of the same name [replaces the gate](../language/quantum-operations.md#functions-with-the-name-of-a-gate), so programs that built these gates themselves keep working. After 0.4.1 also [`U(θ,φ,λ,q)`](../language/quantum-operations.md#u-every-gate-on-one-qubit), not in a release yet. Still open: `PI`.
 * **Objective:** add `Sdg`, `Tdg`, `CZ`, `CCX` (Toffoli), controlled rotations, `U(θ,φ,λ)`, and a built-in `PI` constant.
 * **Why:** eleven of the 20 programs in the [bug contest](../../benchmarks/stage3/RESULTS.md) had to build a Toffoli or a controlled rotation from `CNOT` and one-qubit gates.
 * **Dependencies:** none. **Affected:** see the "New gate" row in [contributing.md](contributing.md).
