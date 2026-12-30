@@ -12,8 +12,6 @@ Integer overflow and division by zero are compile-time errors.
 
 ## `&&` and `||`
 
-> **Not in a release yet.** These operators work on the `master` branch, and come with the first version after 0.4.1.
-
 `a && b` is true if both sides are, and `a || b` if at least one is. The right side only counts if the left side does not decide the result alone. When the compiler knows that it does, it skips the right side completely:
 
 ```rust
@@ -44,7 +42,7 @@ if (r == 1) { if (measure(b) == 1) { X(c); } }
 * Both sides have to be `bool`. A measured bit is not one: write `r == 1 && ...`, not `r && ...`.
 * `r == 1 && s == 1` with two measured bits follows the [rules for conditions](#conditions-that-depend-on-measurements), like `&`: with quantum operations in the `if`, it is an error. Put one `if` inside another.
 * A qubit that the right side consumes cannot be used afterwards, even if the right side is skipped.
-* `&` and `|` have not changed: they always calculate both sides, so `n != 0 & 10 / n > 1` is a division by zero if `n` is 0.
+* `&&` and `||` need version 0.5.0 or newer. `&` and `|` have not changed: they always calculate both sides, so `n != 0 & 10 / n > 1` is a division by zero if `n` is 0.
 * The values in the `given` of a [promise](promises.md#the-input) can use `+ - * /`, but no comparisons and none of these four operators.
 
 ## Loops are unrolled

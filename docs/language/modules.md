@@ -2,7 +2,7 @@
 
 A program can have several files, and use the functions of the [library `std`](standard-library.md) that comes with the compiler.
 
-> **Not in a release yet.** Everything on this page works on the `master` branch, and comes with the first version after 0.4.1. To try it, [build from source](../getting-started/installation.md#from-source).
+Everything on this page needs version 0.5.0 or newer.
 
 ```rust
 import std::states;                  // a module of the library
@@ -88,8 +88,6 @@ error[import]: `a.qc` imports itself: `a.qc` -> `b.qc` -> `a.qc`
 Two files may import the same third file, by different paths too. It is read once, and its promises are checked once. At most 200 files can import each other in a row.
 
 ## Projects with several folders
-
-> **Not in a release yet.** Version 0.4.1 and older ignore `qclang.toml`.
 
 A program can only use a folder next to its own if both belong to the same project:
 

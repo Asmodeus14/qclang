@@ -31,7 +31,7 @@ All qubits start in |0⟩ in OpenQASM. A `1` in the ket is prepared with an `x` 
 | `CCX(c1, c2, t)` | 3 | `ccx` | Toffoli: `X` on `t` if both controls are 1 |
 | `CSWAP(c, a, b)` | 3 | `cswap` | Fredkin: exchanges `a` and `b` if `c` is 1 |
 
-`Sdg Tdg SX P CY CZ CH CP CRX CRY CRZ CCX CSWAP` need version 0.4.0 or newer. `U` is not in a release yet: it works on the `master` branch, and comes with the first version after 0.4.1.
+`Sdg Tdg SX P CY CZ CH CP CRX CRY CRZ CCX CSWAP` need version 0.4.0 or newer, and `U` needs 0.5.0.
 
 * Gate names are case-insensitive.
 * The angle comes first, then the controls, then the qubits that the gate acts on.
@@ -42,13 +42,11 @@ All qubits start in |0⟩ in OpenQASM. A `1` in the ket is prepared with an `x` 
 * Multi-qubit gates need distinct qubits ([affine rule 2](affine-ownership.md#2-gates-borrow-in-place)).
 * There is no `PI` constant yet. Write the number, or compute it from a `let`.
 
-More gates are functions of the [library](standard-library.md#stdgates), such as `gates::ccz(a, b, c);`. It is not in a release yet, only on `master`.
+More gates are functions of the [library](standard-library.md#stdgates), such as `gates::ccz(a, b, c);`.
 
 Not available yet: the controlled version `CU`, gates with more than two controls, user-defined gates. See [NEXT_STEPS](../development/NEXT_STEPS.md).
 
 ### `U`: every gate on one qubit
-
-> **Not in a release yet.** `U` works on the `master` branch, and comes with the first version after 0.4.1.
 
 `U(θ, φ, λ, q)` takes three angles in radians and one qubit, or a whole `qreg`. It is short for three gates, and the output contains exactly these:
 

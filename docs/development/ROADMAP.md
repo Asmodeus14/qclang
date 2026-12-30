@@ -14,7 +14,7 @@ The project moves in stages, and each one has to pass its tests before the next 
 
 The rest of this page is the plan for the compiler. [implementation-status.md](implementation-status.md) describes where it stands. The plan is organised by time horizon. Each task has an ID, objective, technical explanation, dependencies, affected areas, acceptance criteria, complexity (S/M/L/XL) and testing requirements. The first concrete batch is [NEXT_STEPS.md](NEXT_STEPS.md). Two proposals look further ahead:
 
-* [RFC: modules and a standard library](rfc-stdlib-and-modules.md): programs with several files, which work on `master`, and what comes into `std`.
+* [RFC: modules and a standard library](rfc-stdlib-and-modules.md): programs with several files, which work since version 0.5.0, and what comes into `std`.
 * [RFC: QCLang 1.0 as a standalone language](rfc-standalone-v1-architecture.md): the milestones from 0.5 to 1.0, what the compiler checks and how, its internal layers, and where contributors can start.
 
 ## Guiding decisions
@@ -86,7 +86,7 @@ The rest of this page is the plan for the compiler. [implementation-status.md](i
 * **Complexity:** L. **Tests:** lowering, golden, Qiskit-based teleportation check.
 
 ### ST-4 Gate set and constants (gates done, `PI` open)
-* Delivered: `Sdg Tdg SX P CY CZ CH CP CRX CRY CRZ CCX CSWAP`, in every layer from the parser to the simulators. A function of the same name [replaces the gate](../language/quantum-operations.md#functions-with-the-name-of-a-gate), so programs that built these gates themselves keep working. After 0.4.1 also [`U(θ,φ,λ,q)`](../language/quantum-operations.md#u-every-gate-on-one-qubit), not in a release yet. Still open: `PI`.
+* Delivered: `Sdg Tdg SX P CY CZ CH CP CRX CRY CRZ CCX CSWAP`, in every layer from the parser to the simulators. A function of the same name [replaces the gate](../language/quantum-operations.md#functions-with-the-name-of-a-gate), so programs that built these gates themselves keep working. Since 0.5.0 also [`U(θ,φ,λ,q)`](../language/quantum-operations.md#u-every-gate-on-one-qubit). Still open: `PI`.
 * **Objective:** add `Sdg`, `Tdg`, `CZ`, `CCX` (Toffoli), controlled rotations, `U(θ,φ,λ)`, and a built-in `PI` constant.
 * **Why:** eleven of the 20 programs in the [bug contest](../../benchmarks/stage3/RESULTS.md) had to build a Toffoli or a controlled rotation from `CNOT` and one-qubit gates.
 * **Dependencies:** none. **Affected:** see the "New gate" row in [contributing.md](contributing.md).
@@ -161,8 +161,8 @@ Original plan:
 * Basis translation, qubit allocation and routing under a coupling map, with verification by simulation on small devices. This duplicates mature work in Qiskit's transpiler, so prefer delegating to the provider (MT-4) unless QCLang's ownership information enables something better (e.g. early qubit reuse after measurement).
 
 ### LT-5 Modules and packages (Phase F)
-* **Done on `master`:** [`import`](../language/modules.md) with one module for each file, `pub fn`, and [`std`](../language/standard-library.md) with its first two functions. Depends on ST-2. **L**.
-* **Also done on `master`:** [`qclang.toml`](../language/modules.md#projects-with-several-folders) with `name` and `version`. Its folder is the limit for imports.
+* **Done in 0.5.0:** [`import`](../language/modules.md) with one module for each file, `pub fn`, and [`std`](../language/standard-library.md) with its first two functions. Depends on ST-2. **L**.
+* **Also done in 0.5.0:** [`qclang.toml`](../language/modules.md#projects-with-several-folders) with `name` and `version`. Its folder is the limit for imports.
 * **Open:** the rest of the library, `main` and `[dependencies]` in `qclang.toml`, and the commands `new`, `build` and `fetch`.
 * **Decided:** other files can only call functions with `pub`, and the manifest `qclang.toml` comes last. Single files, imports and `std` work without one.
 * The [RFC](rfc-stdlib-and-modules.md#step-3-modules) has the syntax, the rules for names and the errors. The [plan for 1.0](rfc-standalone-v1-architecture.md#m2-projects-and-modules-v05) has the order and the manifest.
