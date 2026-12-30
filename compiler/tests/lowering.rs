@@ -506,6 +506,13 @@ fn a_stored_condition_keeps_the_result_it_was_made_from() {
         &after_measuring("if (c == 1 & (c = measure(b)) == 1) { X(d); }"),
         "can only test one measured bit",
     );
+    err(
+        &format!(
+            "fn read(q: qubit) -> cbit {{ return measure(q); }}\n{}",
+            after_measuring("if (c == 1 & (c = read(b)) == 1) { X(d); }")
+        ),
+        "can only test one measured bit",
+    );
 }
 
 #[test]
@@ -668,6 +675,247 @@ fn a_measured_break_does_not_hide_the_code_after_the_loop() {
         &after_measuring("while (c == 1) { X(b); }"),
         "Quantum operations inside a `while` loop",
     );
+}
+
+/// How often a loop runs its condition is as unknown as how often it runs its body. Regression: all
+/// of these conditions were skipped, so `X` was there or not as if the loop had never run them.
+#[test]
+fn a_condition_in_a_measured_loop_can_change_variables() {
+    let after = |loops: &str| {
+        after_measuring(&format!(
+            "let mut v: bool = false; let mut n: int = 0; int e[3]; {loops} if (v | n > 0) {{ X(b); }}"
+        ))
+    };
+    for loops in [
+        // Without a condition, this was always right.
+        "while (c == 1) { v = true; }",
+        "while (c == 1) { if (v = true) { } }",
+        "while (c == 1) { if (c == 0) { } else if (v = true) { } }",
+        "while (c == 1) { if (!(v = true)) { } }",
+        "while (c == 1) { if (true && (v = true)) { } }",
+        "while (c == 1) { if (false || (v = true)) { } }",
+        "while (c == 1) { if (c == 1 && (v = true)) { } }",
+        "while (c == 1) { if (e[n = 2] == 0) { } }",
+        "while (c == 1) { let t: (int, bool) = (1, v = true); }",
+        "while (c == 1) { while ((n += 1) < 3) { } }",
+        "while (c == 1) { while (c == 1) { if (v = true) { } } }",
+        "while (c == 1) { for i in range(n = 1, 3) { } }",
+        "while (c == 1) { for i in range(0, n = 3) { } }",
+        "while (c == 1) { for i in range(0, 3, n = 1) { } }",
+        "while (c == 1) { for i in range(0, 3) { if (v = true) { } } }",
+        // The condition of the loop itself, also in a loop that a `break` ends.
+        "while (c == 1 & (n += 1) < 9) { }",
+        "while (c == 1 && (n += 1) < 9) { }",
+        "while (c == 1 || (n += 1) < 9) { }",
+        "while ((n += 1) < 5) { if (c == 1) { break; } }",
+        "while ((n += 1) < 5) { if (c == 1) { continue; } }",
+        "for i in range(0, 3) { if (c == 1) { break; } if (v = true) { } }",
+    ] {
+        // The loop alone is no error, because it changes nothing in the circuit.
+        let alone = Compiler::compile_with_stats(
+            &after_measuring(&format!(
+                "let mut v: bool = false; let mut n: int = 0; int e[3]; {loops}"
+            )),
+            false,
+        );
+        assert!(alone.is_ok(), "{loops}: {:?}", alone.err());
+        err(
+            &after(loops),
+            "can only test one measured bit against 0 or 1",
+        );
+    }
+    err(
+        &after_measuring("let mut n: int = 0; while (c == 1) { if ((n = 1) == 1) { } } RX(n, b);"),
+        "must be a compile-time numeric constant",
+    );
+}
+
+/// Regression: the operation was in the output once, however often the loop would have run it.
+#[test]
+fn a_measured_loop_has_no_quantum_operations_in_a_condition() {
+    let gate = "fn flip(inout q: qubit) -> int { X(q); return 1; }
+        fn deep(inout q: qubit) -> int { return flip(q) + 1; }
+        fn fresh() -> bool { qubit z = |0>; let m: cbit = measure(z); return m == 1; }
+        fn hidden() -> bool { return fresh(); }
+        fn drop(q: qubit) -> int { return 1; }";
+    let program = |loops: &str| {
+        let main = after_measuring(&format!("qreg q[4] = |1111>; let mut i: int = 0; {loops}"));
+        format!("{gate}\n{main}")
+    };
+    for loops in [
+        "while (measure(q[i]) == 1) { i += 1; }",
+        "while (measure(b) == 1) { }",
+        "while (i < 3 & measure(q[i]) == 1) { i += 1; }",
+        "while (i < 3 && measure(q[i]) == 1) { i += 1; }",
+        "while (!(measure(q[i]) == 0)) { i += 1; }",
+        // Skipped in the first round, but not in the next one.
+        "while (c == 1 || i == 1 && measure(q[i]) == 1) { i += 1; }",
+        "while (i < 1 || measure(q[i]) == 1) { i += 1; }",
+        // A gate and a new qubit in a function, and a qubit that moves.
+        "while (flip(b) == 1 & c == 1) { }",
+        "while (deep(b) == 2 & c == 1) { }",
+        "while (fresh()) { }",
+        "while (hidden()) { }",
+        "while (drop(q[i]) == 1 & c == 1) { i += 1; }",
+        // The condition is known, but a measured `break` ends the loop.
+        "while (flip(b) == 1) { if (c == 1) { break; } }",
+        "while (i == 0 | measure(b) == 1) { if (c == 1) { break; } i += 1; }",
+    ] {
+        err(
+            &program(loops),
+            "Quantum operations in the condition of a loop that a measurement controls are not supported",
+        );
+    }
+    for body in [
+        "if (measure(q[i]) == 1) { }",
+        "if (c == 0) { } else if (measure(q[i]) == 1) { }",
+        "if (c == 0 && measure(q[i]) == 1) { }",
+        "while (measure(q[i]) == 1) { i += 1; }",
+        "while (i < 3) { if (flip(b) == 1) { } i += 1; }",
+        "for i in range(flip(b), 3) { }",
+        "for i in range(0, flip(b)) { }",
+        "for i in range(0, 3, deep(b)) { }",
+    ] {
+        err(
+            &program(&format!("while (c == 1) {{ {body} }}")),
+            "Quantum operations inside a `while` loop",
+        );
+        err(
+            &program(&format!(
+                "for k in range(0, 3) {{ if (c == 1) {{ break; }} {body} }}"
+            )),
+            "Quantum operations inside a loop with a `break` or `continue`",
+        );
+    }
+}
+
+#[test]
+fn loops_with_known_conditions_can_have_quantum_operations_everywhere() {
+    let program = |stmts: &str| {
+        let flip = "fn flip(inout q: qubit) -> int { X(q); return 1; }";
+        format!("{flip}\n{}", after_measuring(stmts))
+    };
+    let result = |stmts: &str| body(&ok(&program(stmts)))[2..].join(" ");
+    for (stmts, expected) in [
+        (
+            "let mut i: int = 0; while (flip(b) + i < 3) { Z(b); i += 1; }",
+            "x q[1]; z q[1]; x q[1]; z q[1]; x q[1];",
+        ),
+        // Measured once, but the loop ends in any case.
+        (
+            "while (measure(b) == 1 && false) { X(d); }",
+            "c[1] = measure q[1];",
+        ),
+        ("while (false && measure(b) == 1) { X(d); }", ""),
+        // The range is calculated once.
+        (
+            "for i in range(0, flip(b)) { if (c == 1) { break; } }",
+            "x q[1];",
+        ),
+        (
+            "qreg q[2] = |00>; for i in range(0, 2) { if (measure(q[i]) == 1 && i == 5) { X(d); } break; }",
+            "c[1] = measure q[3];",
+        ),
+        // An assignment in a condition that is known.
+        (
+            "let mut n: int = 0; while ((n += 1) < 3) { X(b); } if (n == 3) { Z(b); }",
+            "x q[1]; x q[1]; z q[1];",
+        ),
+    ] {
+        assert_eq!(result(stmts), expected, "{stmts}");
+    }
+    let each = "qreg q[2] = |11>; mut cbit e[2]; let mut i: int = 0;
+        while (i < 2) { e[i] = measure(q[i]); if (e[i] == 1) { X(b); } i += 1; }";
+    assert!(result(each).ends_with(
+        "c[1] = measure q[3]; if (c[1] == true) { x q[1]; } c[2] = measure q[4]; if (c[2] == true) { x q[1]; }"
+    ));
+}
+
+/// Outside of a loop, a condition is calculated once, so all of this has a place in the output.
+#[test]
+fn conditions_of_a_measured_if_can_measure_and_assign() {
+    assert_eq!(
+        measured("if (c == 1) { X(b); } else if (measure(b) == 1) { X(d); }"),
+        "if (c[0] == true) { x q[1]; } else { c[1] = measure q[1]; if (c[1] == true) { x q[2]; } }"
+    );
+    let start = "let mut v: bool = false;";
+    for change in [
+        "if (c == 1) { if (v = true) { } }",
+        "if (c == 1) { } else if (v = true) { }",
+        "if (c == 1 && (v = true)) { }",
+        "if (c == 1 || (v = true)) { }",
+    ] {
+        err(
+            &after_measuring(&format!("{start} {change} if (v) {{ X(b); }}")),
+            "can only test one measured bit against 0 or 1",
+        );
+    }
+    // On every path, so the value is known.
+    assert_eq!(
+        measured(&format!(
+            "{start} if ((v = true) && c == 1) {{ }} if (v) {{ X(b); }}"
+        )),
+        "x q[1];"
+    );
+}
+
+#[test]
+fn a_measured_loop_can_call_classical_functions() {
+    let functions = "fn add(a: int, b: int) -> int { return a + b; }
+        fn twice(a: int) -> int { return add(a, a); }
+        fn is_one(m: cbit) -> bool { return m == 1; }";
+    for loops in [
+        "while (is_one(c)) { n += 1; }",
+        "while (c == 1) { n = add(n, 1); }",
+        "while (c == 1 && twice(n) < 9) { n = twice(n); }",
+        "while (c == 1) { for i in range(add(0, 1), twice(2)) { n += i; } }",
+        "for i in range(0, 3) { if (is_one(c)) { break; } n = twice(n); }",
+    ] {
+        let program = |then: &str| {
+            let main = after_measuring(&format!("let mut n: int = 1; {loops} {then}"));
+            format!("{functions}\n{main}")
+        };
+        assert_eq!(body(&ok(&program("X(b);")))[2..], ["x q[1];"], "{loops}");
+        if loops.contains("n = ") || loops.contains("n +=") {
+            err(
+                &program("RX(n, b);"),
+                "must be a compile-time numeric constant",
+            );
+        }
+    }
+
+    // Each function calls the one before it twice. Looking at every call would never end.
+    let mut source = "fn f0(a: int) -> int { return a; }\n".to_string();
+    for i in 1..200 {
+        let before = i - 1;
+        source += &format!("fn f{i}(a: int) -> int {{ return f{before}(a) + f{before}(a); }}\n");
+    }
+    ok(&(source + &after_measuring("let mut n: int = 1; while (c == 1) { n = f199(n); }")));
+}
+
+/// A variable inside the loop does not change one outside that has the same name.
+#[test]
+fn a_measured_loop_can_reuse_names() {
+    for loops in [
+        "while (c == 1) { let mut n: int = 0; while ((n += 1) < 3) { } }",
+        "while (c == 1) { let mut n: int = 0; if ((n = 2) == 2) { n = 3; } }",
+        "for i in range(0, 3) { if (c == 1) { break; } let mut n: int = 0; n = 2; }",
+    ] {
+        let stmts = format!("let mut n: int = 5; {loops} RX(n, b);");
+        assert_eq!(measured(&stmts), "rx(5) q[1];", "{loops}");
+    }
+    for loops in [
+        // Before and after the inner variable exists.
+        "while (c == 1) { n = 1; let mut n: int = 0; }",
+        "while (c == 1) { { let mut n: int = 0; } n = 1; }",
+        "while (c == 1) { for n in range(0, 2) { } n = 1; }",
+        "while (c == 1) { let mut n: int = (n = 1); }",
+    ] {
+        err(
+            &after_measuring(&format!("let mut n: int = 5; {loops} RX(n, b);")),
+            "must be a compile-time numeric constant",
+        );
+    }
 }
 
 #[test]
