@@ -257,7 +257,13 @@ fn the_deepest_allowed_programs_compile() {
     let signs = format!("let x: int = {}1;", "- ".repeat(190));
     let sum = format!("let x: int = 1{};", " + 1".repeat(1000));
     let blocks = format!("{}{}", "if (true) { ".repeat(190), "} ".repeat(190));
-    for body in [parens, signs, sum, blocks] {
+    let logic = format!("let x: bool = true{};", " && true".repeat(1000));
+    let nested = format!(
+        "let x: bool = {}true{};",
+        "(false || ".repeat(190),
+        ")".repeat(190)
+    );
+    for body in [parens, signs, sum, blocks, logic, nested] {
         assert_eq!(errors_of(main_with(&body)), json!([]), "{}", &body[..40]);
     }
 
@@ -274,6 +280,8 @@ fn the_deepest_allowed_programs_compile() {
     };
     let sum = format!("let x: int = 1{};", " + 1".repeat(1000));
     assert_eq!(errors_of(chain(6, &sum)), json!([]));
+    let logic = format!("let x: bool = true{};", " && true".repeat(1000));
+    assert_eq!(errors_of(chain(6, &logic)), json!([]));
     let errors = errors_of(chain(60, ""));
     let message = errors[0]["message"].as_str().unwrap();
     assert!(message.contains("nested too deeply"), "{message}");
