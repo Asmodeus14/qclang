@@ -34,7 +34,7 @@ qiskit = ["qiskit>=2.0,<3", "qiskit-ibm-runtime>=0.45.1,<1", "qiskit-qasm3-impor
 
 [project.urls]
 Homepage = "https://asmodeus14.github.io/qclang/"
-Documentation = "https://github.com/Asmodeus14/qclang/blob/master/docs/README.md"
+Documentation = "https://asmodeus14.github.io/qclang/docs/"
 Repository = "https://github.com/Asmodeus14/qclang"
 Issues = "https://github.com/Asmodeus14/qclang/issues"
 Changelog = "https://github.com/Asmodeus14/qclang/blob/master/CHANGELOG.md"

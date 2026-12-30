@@ -100,6 +100,7 @@ def pipeline():
         ("QCLang source", "a .qc file", "", INK, False),
         ("Lexer", "tokens with line:column; rejects unknown characters", "lexer.rs", BLUE, False),
         ("Parser", "recursive descent → AST", "parser.rs · ast.rs", BLUE, False),
+        ("Modules", "reads and links imported files", "modules.rs", BLUE, False),
         ("Semantic analysis", "types, scopes, returns, gate operand types", "semantics/analyzer.rs", TEAL, False),
         ("Affine ownership check", "no cloning · measurement consumes · distinct operands", "semantics/ownership_checker.rs", TEAL, False),
         ("IR builder", "compile-time evaluation · loop unrolling · lowers fn main", "qir/builder.rs", VIOLET, False),

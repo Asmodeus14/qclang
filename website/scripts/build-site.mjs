@@ -1,6 +1,6 @@
 // Puts the whole site into _site/, as it is served at https://asmodeus14.github.io/qclang/: the home
 // page, the documentation in docs/ and the playground in playground/. Build those two first.
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createHighlighter } from "shiki";
 import themes from "../src/code-themes.mjs";
@@ -62,6 +62,8 @@ mkdirSync(SITE);
 writeFileSync(`${SITE}index.html`, home);
 cpSync(DOCS, `${SITE}docs`, { recursive: true });
 cpSync(PLAYGROUND, `${SITE}playground`, { recursive: true });
+// All pages share it, so it is not at an address of the documentation. See PREVIEW in astro.config.mjs.
+renameSync(`${SITE}docs/og-image.png`, `${SITE}og-image.png`);
 // GitHub Pages shows this for every address that does not exist.
 cpSync(`${DOCS}404.html`, `${SITE}404.html`);
 console.log(`Home page (${Math.round(home.length / 1024)} KB), documentation and playground are in _site/`);

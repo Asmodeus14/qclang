@@ -72,7 +72,7 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | `PI` | Planned (ST-4) | — | — | |
 | Statistics and depth | Implemented | codegen | `tests/lowering.rs`, `tests/cli.rs` | |
 | Comparison with Qiskit | Implemented | `tests/stage1/` | itself | runs in CI, together with `script/validate_qasm.py` |
-| OpenQASM 3 `if`, loops, `def`, `barrier`, `reset`, custom `gate` | Not implemented | — | — | |
+| OpenQASM 3 loops, `def`, `barrier`, `reset`, custom `gate` | Not implemented | — | — | |
 | OpenQASM 2 | Not supported | — | — | replaced by OpenQASM 3 |
 
 ## Runtime and tools

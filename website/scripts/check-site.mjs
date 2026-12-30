@@ -28,7 +28,10 @@ const pages = new Map(
       // It names itself as docs/404/, which is not an address that anyone opens.
       if (name.endsWith("404.html")) html = html.replace(/<link rel="canonical"[^>]*>/, "");
       const ids = [...html.matchAll(/\sid="([^"]*)"/g)].map((match) => decode(match[1]));
-      const links = [...html.matchAll(/\s(?:href|src)="([^"]*)"/g)].map((match) => decode(match[1]));
+      // No browser loads the picture of a page, so nobody would see that it is missing.
+      const pictures = [...html.matchAll(/<meta\s+property="og:image"\s+content="([^"]*)"/g)];
+      if (!pictures.length) problems.push(`${name}: no og:image`);
+      const links = [...html.matchAll(/\s(?:href|src)="([^"]*)"/g), ...pictures].map((match) => decode(match[1]));
       return [name, { ids: new Set(ids), links }];
     }),
 );

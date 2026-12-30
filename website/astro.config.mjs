@@ -5,6 +5,15 @@ import { defineConfig } from "astro/config";
 import codeThemes from "./src/code-themes.mjs";
 
 const REPOSITORY = "https://github.com/Asmodeus14/qclang";
+// The picture that a link to the site shows. The same tags are in home/index.html and in
+// ../playground/index.html, and scripts/build-site.mjs puts the file at this address.
+const PREVIEW = {
+  "og:image": "https://asmodeus14.github.io/qclang/og-image.png",
+  "og:image:width": "1280",
+  "og:image:height": "640",
+  "og:image:alt":
+    "QCLang: a quantum programming language with compile-time promise checks. Below, the compiler reports that a function does not do what it promises.",
+};
 const grammar = (/** @type {string} */ name) =>
   JSON.parse(readFileSync(new URL(`./src/grammars/${name}.json`, import.meta.url), "utf8"));
 
@@ -22,6 +31,7 @@ export default defineConfig({
         alt: "",
       },
       favicon: "/favicon.svg",
+      head: Object.entries(PREVIEW).map(([property, content]) => ({ tag: "meta", attrs: { property, content } })),
       routeMiddleware: "./src/route-data.mjs",
       customCss: [
         "@fontsource-variable/atkinson-hyperlegible-next/wght.css",
