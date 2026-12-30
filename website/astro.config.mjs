@@ -64,6 +64,8 @@ export default defineConfig({
             { label: "Type system", slug: "language/type-system" },
             { label: "Classical control flow", slug: "language/classical-control-flow" },
             { label: "Quantum operations", slug: "language/quantum-operations" },
+            { label: "Modules", slug: "language/modules" },
+            { label: "The library std", slug: "language/standard-library" },
             { label: "OpenQASM 3 output", slug: "compiler/code-generation" },
           ],
         },

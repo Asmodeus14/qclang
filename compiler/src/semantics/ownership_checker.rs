@@ -182,7 +182,7 @@ struct Lent {
 
 /// What a function does to a quantum parameter.
 #[derive(Debug, Clone)]
-struct Effect {
+pub(crate) struct Effect {
     inout: bool,
     /// The same number for parameters that can influence each other.
     group: usize,
@@ -270,6 +270,8 @@ impl Flow {
     }
 }
 
+pub(crate) type Effects = HashMap<String, Vec<Option<Effect>>>;
+
 /// Gates that cannot affect any result.
 #[derive(Debug, Clone)]
 struct Unused {
@@ -293,6 +295,8 @@ pub struct OwnershipChecker {
     taker: Taker,
     /// Which parameters of each function are `inout`. Functions without one are left out.
     signatures: HashMap<String, Vec<bool>>,
+    /// What the functions in `signatures` do to their parameters.
+    effects: Effects,
     /// The `inout` parameters of the function being checked.
     lent: HashMap<usize, Param>,
     /// What was consumed at each end of the function.
@@ -324,6 +328,7 @@ impl OwnershipChecker {
             loop_exits: Vec::new(),
             taker: Taker::Variable,
             signatures: HashMap::new(),
+            effects: HashMap::new(),
             lent: HashMap::new(),
             ends: Vec::new(),
             flow: Flow::default(),
@@ -339,19 +344,28 @@ impl OwnershipChecker {
         self.type_registry = registry;
     }
 
-    pub fn check_program(&mut self, program: &Program) -> Result<(), Vec<Diagnostic>> {
-        for type_alias in &program.type_aliases {
-            self.type_registry
-                .add_type_alias(type_alias.name.clone(), type_alias.target.clone());
-        }
-        for struct_def in &program.struct_defs {
-            self.type_registry.add_struct_def(struct_def.clone());
-        }
+    /// The functions of other files that the program can call. `effects` comes from
+    /// [`OwnershipChecker::effects`] of these files, with the same names as `functions`.
+    pub(crate) fn set_externals(&mut self, functions: &[Function], effects: Effects) {
+        self.add_signatures(functions);
+        self.effects.extend(effects);
+    }
 
-        for function in program.functions.iter().filter(|f| f.has_inout()) {
+    /// What each function with `inout` parameters does to them.
+    pub(crate) fn effects(&self) -> &Effects {
+        &self.effects
+    }
+
+    fn add_signatures(&mut self, functions: &[Function]) {
+        for function in functions.iter().filter(|f| f.has_inout()) {
             let params = function.params.iter().map(|p| p.inout).collect();
             self.signatures.insert(function.name.clone(), params);
         }
+    }
+
+    pub fn check_program(&mut self, program: &Program) -> Result<(), Vec<Diagnostic>> {
+        self.type_registry.add_definitions(program);
+        self.add_signatures(&program.functions);
 
         for function in &program.functions {
             self.check_function(function);
@@ -532,16 +546,16 @@ impl OwnershipChecker {
 
     /// Look at every function, after those that it calls.
     fn find_unused(&mut self, program: &Program) {
-        let mut effects: HashMap<&str, Vec<Option<Effect>>> = HashMap::new();
         let mut unused: HashMap<&str, Vec<Unused>> = HashMap::new();
         for function in self.callees_first(program) {
             let name = function.name.as_str();
             let mut flow = self.flows.remove(name).unwrap_or_default();
             for call in std::mem::take(&mut flow.calls) {
-                flow.apply(&call, &effects[call.callee.as_str()]);
+                flow.apply(&call, &self.effects[&call.callee]);
             }
             if function.has_inout() {
-                effects.insert(name, flow.effects(function));
+                self.effects
+                    .insert(function.name.clone(), flow.effects(function));
             }
             let params = function.params.iter().zip(&flow.params);
             let returned = params.filter_map(|(param, uid)| uid.filter(|_| param.inout));

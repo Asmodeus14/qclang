@@ -8,6 +8,8 @@
 compiler/                     crate `qclang_compiler` (library + `qclang` binary)
   build.rs                    embeds the git commit hash (GIT_HASH)
   src/lib.rs                  Compiler::compile_with_stats: the pipeline driver
+  src/modules.rs              reads the imports of all files, checks and links them
+  src/disk.rs                 finds imported files, and keeps them in the folder of the program
   src/diagnostic.rs           errors and warnings, shown with their source lines
   src/lexer.rs                logos tokenizer, `lex()` returns tokens + errors
   src/parser.rs               recursive-descent parser with error recovery
@@ -34,6 +36,7 @@ compiler/                     crate `qclang_compiler` (library + `qclang` binary
   src/error.rs                CompilerError (currently unused by the pipeline)
   src/bin/qclang.rs           CLI (clap)
   tests/                      integration tests (see development/testing.md)
+std/                          the library: QCLang files that become part of the compiler
 runtime/                      placeholder crate, no functionality
 wasm/                         crate `qclang-wasm`: the compiler and exact simulator for JavaScript
 playground/                   static page that runs `wasm/` in a Web Worker
@@ -55,11 +58,12 @@ QCLang is a *front-end-heavy* compiler. The type system (including affine owners
 * Stops at the first phase that reports errors and returns all of that phase's diagnostics.
 * `CompilationResult` holds `qasm`, `stats` (qubits, cbits, gates, measurements, depth), the final `ir`, `warnings`, and how many promises were `kept` and `unchecked`.
 * The library itself prints nothing. The CLI prints diagnostics and warnings.
+* `Compiler::build_files(start, files, optimize, need_main)` compiles a program with several files. `files` is something that finds an imported file: `disk::Folder` for the command line, and `modules::NoFiles` where there is no disk. The functions with only a `source` accept `import std::...`, and answer every import of a file with an error. The result has the texts of all files (`Sources`), which errors need to show their lines.
 * `Compiler::build_with_reports` also returns how each promise turned out: kept, broken, unchecked or invalid. `Compiler::circuit` stops before the promises.
 
 ## The `cli` feature
 
-The feature `cli` is on by default. It adds the `qclang` binary, `execution`, `simulator` and the crates that only these need. Without it, the library needs no files, processes, clock or random numbers, so it also builds for `wasm32-unknown-unknown`:
+The feature `cli` is on by default. It adds the `qclang` binary, `disk`, `execution`, `simulator` and the crates that only these need. Without it, the library needs no files, processes, clock or random numbers, so it also builds for `wasm32-unknown-unknown`:
 
 ```bash
 cargo build --lib --no-default-features --target wasm32-unknown-unknown
@@ -72,6 +76,7 @@ cargo build --lib --no-default-features --target wasm32-unknown-unknown
 | After | Invariant |
 |---|---|
 | Lexing | Every byte of the source is a token, whitespace/comment, or a reported error |
+| Linking | Every function has a name that no other file can take, and every name with `::` belongs to one `pub fn` |
 | Semantic analysis | Every expression has a type; every name resolves |
 | Ownership check | No *statically resolvable* affine violation |
 | IR builder | One block per function; every gate operand is a `QirValue::Qubit`; no classical ops remain |

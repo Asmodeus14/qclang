@@ -1,5 +1,5 @@
 // src/semantics/symbols.rs - FULLY CORRECTED
-use crate::ast::{Param, StructDef, Type};
+use crate::ast::{Param, Program, StructDef, Type};
 use std::collections::HashMap;
 
 #[derive(Debug, Clone)]
@@ -24,6 +24,22 @@ impl TypeRegistry {
             type_aliases: HashMap::new(),
             struct_defs: HashMap::new(),
             builtin_types,
+        }
+    }
+
+    /// The types that a program defines.
+    pub fn of(program: &Program) -> Self {
+        let mut types = Self::new();
+        types.add_definitions(program);
+        types
+    }
+
+    pub fn add_definitions(&mut self, program: &Program) {
+        for alias in &program.type_aliases {
+            self.add_type_alias(alias.name.clone(), alias.target.clone());
+        }
+        for def in &program.struct_defs {
+            self.add_struct_def(def.clone());
         }
     }
 

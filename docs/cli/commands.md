@@ -65,6 +65,8 @@ error: `a/x.qc` and `./a/x.qc` would write the same `.qasm` file
 
 `x.qc` next to `x.txt` is such a case too. Names that differ only in upper and lower case count as the same, because they are one file on Windows and macOS.
 
+Files that a program [imports](../language/modules.md) have no output of their own. Their functions are part of the program that calls them.
+
 Before version 0.4.0, everything went directly into `DIR`, and a second file with the same name replaced the output of the first one without a message.
 
 ## `check`
@@ -73,7 +75,9 @@ Before version 0.4.0, everything went directly into `DIR`, and a second file wit
 qclang check [--ast] [--fail-on-unchecked] <INPUT>...
 ```
 
-Runs the whole compiler without writing files. It reports the same errors and warnings as `compile`, and exits with status `1` whenever `compile` would reject the program. For programs with [promises](../language/promises.md) it says how many were kept:
+Runs the whole compiler without writing files. It reports the same errors and warnings as `compile`, and exits with status `1` whenever `compile` would reject the program, with one exception: a file without `main` is accepted, so that a [module](../language/modules.md) can be checked alone. It is shown as ``Checked adders.qc (no `main`)``. This exception is not in a release yet, only on `master`. Up to version 0.4.1, such a file is an error.
+
+For programs with [promises](../language/promises.md) it says how many were kept:
 
 ```text
      Checked teleport.qc
@@ -149,6 +153,10 @@ A golden-file runner for QCLang programs (default directory: `tests`). For every
 
 * if its first line is `// expect-error: <text>`, compilation must fail with an error containing `<text>` (capital letters do not matter);
 * otherwise it must compile (with `-O` only if the file name ends in `.O.qc`), and if a sibling `.qasm` exists the output must match it.
+
+A file without `main` passes if it has no error and keeps its promises. It is shown as ``checked (no `main`)``, and has no output to compare. Up to version 0.4.1, such a file fails.
+
+[Imports](../language/modules.md#which-files-can-be-imported) can reach every file in `DIR` and below. A file that several programs import is read for each of them, but its promises are counted once, and its warnings are shown once.
 
 If a program does not compile, its errors are shown. `--report` writes `test_report.json`. The exit status is `1` if any file fails or none is found.
 

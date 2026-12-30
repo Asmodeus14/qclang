@@ -98,11 +98,18 @@ impl std::fmt::Display for PromiseCounts {
 
 /// Everything about the promises of `function` that is wrong whatever the function does.
 ///
-/// The types of `name = value` are checked by the semantic analyzer.
-pub fn check_form(function: &Function, program: &Program, types: &TypeRegistry) -> Vec<Diagnostic> {
+/// The types of `name = value` are checked by the semantic analyzer. `externals` are the functions
+/// of other files that this one can use.
+pub fn check_form(
+    function: &Function,
+    program: &Program,
+    externals: &[Function],
+    types: &TypeRegistry,
+) -> Vec<Diagnostic> {
     let mut errors = Vec::new();
     for promise in &function.promises {
-        if let Err((message, hint)) = promise_form(promise, function, program, types) {
+        let form = promise_form(promise, function, program, externals, types);
+        if let Err((message, hint)) = form {
             errors.push(Diagnostic::error(
                 Phase::Analyzer,
                 &promise.span,
@@ -124,6 +131,7 @@ fn promise_form(
     promise: &Promise,
     function: &Function,
     program: &Program,
+    externals: &[Function],
     types: &TypeRegistry,
 ) -> Form<()> {
     let name = &function.name;
@@ -274,7 +282,8 @@ fn promise_form(
             Ok(())
         }
         Expect::SameAs(other, _) => {
-            let Some(other) = program.functions.iter().find(|f| f.name == *other) else {
+            let mut all = program.functions.iter().chain(externals);
+            let Some(other) = all.find(|f| f.name == *other) else {
                 return wrong(
                     format!("There is no function '{}' to compare with", other),
                     "Write `same as input`, or `same as` and the name of a function",
@@ -506,14 +515,16 @@ struct Difference {
 /// Check every promise of a program that passed all earlier phases.
 ///
 /// Every promise adds to `reports`, and one that is too large to check also to `warnings`.
+/// Functions that are not `wanted` are left out, because their promises have been checked before.
 pub fn check_program(
     program: &Program,
     types: &TypeRegistry,
+    wanted: impl Fn(&Function) -> bool,
     warnings: &mut Vec<Diagnostic>,
     reports: &mut Vec<PromiseReport>,
 ) -> Result<(), Vec<Diagnostic>> {
     let mut errors = Vec::new();
-    for function in &program.functions {
+    for function in program.functions.iter().filter(|f| wanted(f)) {
         for promise in &function.promises {
             let (span, name) = (&promise.span, &function.name);
             let status = match (Check { program, types }).promise(function, promise) {
@@ -537,9 +548,11 @@ pub fn check_program(
                 }
                 Err(Problem::Invalid(list)) => {
                     errors.extend(list.into_iter().map(|e| {
+                        let same_file = e.span.as_ref().is_none_or(|s| s.file == span.file);
+                        let place = format!("{}:{}", span.line, span.column);
+                        let of = if same_file { "" } else { " of another file" };
                         let detail = format!(
-                            "\n  while checking the promise of '{}' at line {}:{}",
-                            name, span.line, span.column
+                            "\n  while checking the promise of '{name}' at line {place}{of}"
                         );
                         e.relate(span, "found while checking this promise", detail)
                     }));

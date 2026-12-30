@@ -22,7 +22,7 @@
 // no effect on the emitted circuit.
 use super::*;
 use crate::ast::{BinaryOp, Expr, Function, Gate as AstGate, Program, Span, Stmt, Type, UnaryOp};
-use crate::diagnostic::{plural, Diagnostic, Phase};
+use crate::diagnostic::{line_of, plural, Diagnostic, Phase};
 use crate::semantics::analyzer::bounds_hint;
 use crate::semantics::symbols::TypeRegistry;
 use std::collections::{HashMap, HashSet};
@@ -186,11 +186,16 @@ impl QirBuilder {
             let source = program.source.as_deref().unwrap_or("").trim_end();
             let last = source.lines().last().unwrap_or("");
             let end = Span::new(source.lines().count(), last.chars().count() + 1, 0, 0);
+            // Functions for other files, or a program that is not finished?
+            let hint = match program.functions.iter().any(|f| f.public) {
+                true => "Compile the program that imports this file. `qclang check` also takes a file without `main`",
+                false => "The output is the circuit of `main`: add `fn main() -> int { ... return 0; }`",
+            };
             return Err(vec![Diagnostic::error(
                 Phase::Lowering,
                 &end,
                 "The program has no `main` function",
-                "The output is the circuit of `main`: add `fn main() -> int { ... return 0; }`",
+                hint,
             )]);
         };
         if let Some(param) = main.params.first() {
@@ -212,13 +217,7 @@ impl QirBuilder {
     }
 
     fn add_definitions(&mut self, program: &Program) {
-        for alias in &program.type_aliases {
-            self.types
-                .add_type_alias(alias.name.clone(), alias.target.clone());
-        }
-        for def in &program.struct_defs {
-            self.types.add_struct_def(def.clone());
-        }
+        self.types.add_definitions(program);
         for f in &program.functions {
             self.functions.insert(f.name.clone(), Rc::new(f.clone()));
         }
@@ -508,7 +507,9 @@ impl QirBuilder {
 
     fn report<T>(&mut self, mut error: Diagnostic) -> Lower<T> {
         if let Some((name, call)) = self.calls.last() {
-            let detail = format!(" (in '{}', called at line {})", name, call.line);
+            let same_file = error.span.as_ref().is_none_or(|s| s.file == call.file);
+            let line = line_of(call.line, same_file);
+            let detail = format!(" (in '{name}', called at {line})");
             error = error.relate(
                 &(*call).into(),
                 &format!("in this call of '{}'", name),

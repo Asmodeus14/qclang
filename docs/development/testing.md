@@ -21,25 +21,29 @@ cargo test
 | `gates.rs` | every gate against its matrix in all three simulators, known decompositions as promises, operands, angles, functions with the name of a gate | 8 |
 | `registers.rs` | the registers of the output: names, order, reserved names, random programs | 7 |
 | `optimizer.rs` | pass behaviour + randomized statevector equivalence (2 × 400 circuits) | 16 |
+| `modules.rs` | `import` and `pub fn`: the complete text of every error, paths and links, files that several others import, the same circuit as in one file, ownership and promises across files | 39 (the tests with links need rights that Windows does not give to everyone, and say so) |
+| `cli_modules.rs` | programs with several files with the real binary: every command, JSON, `-o`, files without `main` | 9 (one more only on Linux and macOS) |
+| `std_library.rs` | the [rules](rfc-stdlib-and-modules.md#rules-for-every-function) for `std/`: every promise is kept, every public function has a comment and a promise with `exactly`, and every gate matters | 4 |
 | `stage2.rs` | the [Stage 2 pass mark](#stage-2-tests): textbook programs, and broken versions of them | 3 |
 | `lessons.rs` | the [lessons](../../playground/README.md#lessons) of the playground: starts, steps on the way, and solutions | 5 |
-| `golden.rs` | `examples/*.qc`, `tests/golden/*.qc`, `tests/*.qc` and `tests/stage2/*.qc` vs. checked-in `.qasm`; structural QASM checks | 5 |
-| `ui.rs` | `tests/ui/fail/*.qc` and `examples/invalid/*.qc` must fail with the expected error | 2 (29 programs) |
+| `golden.rs` | `examples/*.qc`, `examples/modules/*.qc`, `tests/golden/*.qc`, `tests/*.qc` and `tests/stage2/*.qc` vs. checked-in `.qasm`; structural QASM checks | 6 |
+| `ui.rs` | `tests/ui/fail/*.qc` and `examples/invalid/*.qc` must fail with the expected error | 2 (36 programs) |
 | `src/bin/qclang.rs` | which release `qclang update` chooses: versions compared as numbers, never an older one; which answers mean yes | 4 |
 | `src/update.rs` | which program belongs to pip; releases, checksums, redirects, new attempts and errors, with a local server instead of GitHub; what leaves the archive | 18 (one only on Linux and macOS) |
 | `update.rs` | `qclang update` with the real binary: from pip, from an archive, wrong options. Never uses the network | 4 |
 | `cli.rs` | the real `qclang` binary: exit codes, formats, most commands, options without effect, promises, colours, `--quiet`; every invalid program shows its place, line, caret and hint; where `compile` writes | 48 (one only on Windows) |
-| `diagnostics.rs` | the complete text of typical errors, and of the example in both READMEs for users | 16 |
+| `diagnostics.rs` | the complete text of typical errors, and of the example in both READMEs for users | 17 |
 | `execution.rs` | execution providers, and the state after every gate compared with Qiskit; the Qiskit ones only if `QCLANG_PYTHON` is set; the files of the Python bridge | 17 |
 | `src/diagnostic.rs` | layout, tabs and wide letters, control characters, suggestions for misspelled names | 11 |
 | `src/statevector.rs` | exact simulation: `tests/teleport.qc` in all four branches, broken versions of it, measured `if`, rotations, limits | 25 |
-| `src/execution/`, `src/highlight.rs`, `src/program.rs` | unit tests | 22 |
+| `src/disk.rs` | the forms in which Windows writes a path | 2 (only on Windows) |
+| `src/execution/`, `src/highlight.rs`, `src/program.rs` | unit tests | 23 |
 
 Helpers are in `tests/common/`. `statevector.rs` is an **independent** simulator that parses emitted OpenQASM text. It deliberately shares no code with the compiler.
 
 ## Golden files
 
-* `examples/*.qc` → `examples/*.qasm`, and the same in `tests/` and `tests/stage2/` (compiled without `-O`)
+* `examples/*.qc` → `examples/*.qasm`, and the same in `examples/modules/`, `tests/` and `tests/stage2/` (compiled without `-O`)
 * `compiler/tests/golden/*.qc` → `*.qasm`; a `.O.qc` suffix compiles with `-O`
 
 After an intentional output change:
@@ -63,6 +67,8 @@ The test passes only if compilation fails with an error that contains that text.
 qclang test compiler/tests/ui/fail
 qclang test tests          # the original sample programs
 qclang test examples
+qclang test examples/modules      # a program with several files
+qclang test std                   # the promises of the library
 ```
 
 ## Adding a test for a bug fix
@@ -96,7 +102,7 @@ cargo test --test stage2 -- --nocapture --test-threads=1     # prints the score
 
 ## WebAssembly tests
 
-The tests in [`wasm/`](../../wasm/README.md) check the JSON for JavaScript. The same 16 tests run natively and in Node:
+The tests in [`wasm/`](../../wasm/README.md) check the JSON for JavaScript. The same 19 tests run natively and in Node:
 
 ```bash
 cd wasm
@@ -158,7 +164,7 @@ python python/test_wheel.py "dist/*.whl" --native compiler/target/debug/qclang  
 
 ## Independent QASM validation
 
-`script/validate_qasm.py` uses `qiskit.qasm3.loads` (the `qiskit-qasm3-import` package) to parse every checked-in `.qasm` file. It also compares the ideal statevectors of the Bell, GHZ and register-loop examples with analytic results.
+`script/validate_qasm.py` uses `qiskit.qasm3.loads` (the `qiskit-qasm3-import` package) to parse every checked-in `.qasm` file. It also compares the ideal statevectors of the Bell, GHZ and register-loop examples, of the functions in `std`, and of the example with several files with analytic results.
 
 ```bash
 python -m venv .venv
@@ -168,7 +174,7 @@ python -m venv .venv
 
 CI runs this script on every branch and pull request, in the job "Stage 1 score". The compiler itself does not depend on Qiskit.
 
-Last recorded run (2026-12-29, Qiskit 2.6.3, qiskit-qasm3-import 0.6.0): 21 files parsed, 3 statevector checks, 0 failures.
+Last recorded run (2026-12-29, Qiskit 2.6.3, qiskit-qasm3-import 0.6.0): 23 files parsed, 5 statevector checks, 0 failures.
 
 ## Links in the documentation
 

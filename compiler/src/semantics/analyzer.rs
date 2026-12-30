@@ -23,6 +23,8 @@ pub struct SemanticAnalyzer {
     pub loop_depth: usize,
     /// Every call to a user function: caller, callee and where the call is.
     calls: Vec<(String, String, Span)>,
+    /// Functions of other files, by the names that this file uses for them.
+    externals: Vec<Function>,
 }
 
 impl Default for SemanticAnalyzer {
@@ -42,7 +44,14 @@ impl SemanticAnalyzer {
             current_return_type: None,
             loop_depth: 0,
             calls: Vec::new(),
+            externals: Vec::new(),
         }
+    }
+
+    /// The functions of other files that the program can call, such as `states::ghz3`. Their types
+    /// have to be resolved.
+    pub fn set_externals(&mut self, functions: Vec<Function>) {
+        self.externals = functions;
     }
 
     pub fn analyze_program(&mut self, program: &Program) -> Result<(), Vec<Diagnostic>> {
@@ -148,6 +157,14 @@ impl SemanticAnalyzer {
         if let Some(same) = functions.iter().find(|f| f.eq_ignore_ascii_case(name)) {
             return format!("Did you mean '{}'?", same);
         }
+        // `ghz3` instead of `states::ghz3`.
+        let external = |f: &&&str| match f.rsplit_once("::") {
+            Some((_, function)) => function.eq_ignore_ascii_case(name),
+            None => false,
+        };
+        if let Some(external) = functions.iter().filter(external).min() {
+            return format!("Did you mean '{}'?", external);
+        }
         // Names from other tools. For most of them, the nearest gate would be a wrong one.
         let missing = |instead: &str| format!("QCLang has no {} gate yet{}", name, instead);
         match name.to_lowercase().as_str() {
@@ -160,7 +177,7 @@ impl SemanticAnalyzer {
             "cs" => missing(". Write `CP(1.5707963267948966, a, b);`"),
             "csdg" => missing(". Write `CP(-1.5707963267948966, a, b);`"),
             "csx" => missing(". Write `H(b); CP(1.5707963267948966, a, b); H(b);`"),
-            "ccz" => missing(". Write `H(c); CCX(a, b, c); H(c);`"),
+            "ccz" => "It is a function of the library. Add `import std::gates;` at the top, and write `gates::ccz(a, b, c);`".to_string(),
             "u" | "u2" | "u3" | "cu" | "rxx" | "ryy" | "rzz" | "iswap" => missing(""),
             _ => match closest(name, GATES.split(", ")) {
                 Some(gate) => format!("Did you mean '{}'?", gate),
@@ -233,6 +250,15 @@ impl SemanticAnalyzer {
 
         for function in &program.functions {
             self.collect_function_signature(function);
+        }
+        for function in &self.externals {
+            // No name in the file has a `::`, and no module is imported twice under one name.
+            let _ = self.symbol_table.insert(Symbol::Function {
+                name: function.name.clone(),
+                params: function.params.clone(),
+                return_type: function.return_type.clone(),
+                defined: true,
+            });
         }
     }
 
@@ -400,8 +426,12 @@ impl SemanticAnalyzer {
                 }
             }
         }
-        self.errors
-            .extend(check_form(function, program, &self.type_registry));
+        self.errors.extend(check_form(
+            function,
+            program,
+            &self.externals,
+            &self.type_registry,
+        ));
     }
 
     fn is_constant(expr: &Expr) -> bool {
@@ -715,7 +745,10 @@ impl SemanticAnalyzer {
 
     fn analyze_assign_stmt(&mut self, name: &str, expr: &Expr, span: &Span) {
         // The name is the first token of the statement.
-        let place = Span::new(span.line, span.column, span.start, 0);
+        let place = Span {
+            end: 0,
+            ..span.clone()
+        };
         let target = Expr::Variable(name.to_string(), place);
         if let Err(e) = self.check_assignment(&target, &BinaryOp::Assign, expr) {
             self.errors.push(*e);

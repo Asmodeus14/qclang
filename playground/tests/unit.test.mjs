@@ -129,6 +129,19 @@ test("inout is a word only in front of a parameter", () => {
   assert.equal(keywords("fn f(inout: qubit) { X(inout); }\nfn g() { qubit inout = |0>; }"), 0);
 });
 
+test("the words of modules are words only where they stand for one", () => {
+  const keywords = (code) =>
+    language
+      .highlight(code)
+      .flat()
+      .filter(({ colour }) => colour === "keyword")
+      .map(({ text }) => text);
+  const code = 'import std::states;\nimport "lib/adders.qc" as wide;\npub fn f() {}';
+  assert.deepEqual(keywords(code), ["import", "import", "as", "pub", "fn"]);
+  assert.deepEqual(keywords("fn import(pub: int) { let as: int = import(pub); }"), ["fn", "int", "let", "int"]);
+  assert.deepEqual(keywords("fn f() { import = 1; pub = as; }"), ["fn"]);
+});
+
 test("there are five lessons in order, each with its own programs", () => {
   const { LESSONS, promisesOf } = lessons;
   const titles = ["One qubit", "Entanglement", "Teleportation", "Deutsch-Jozsa", "Grover"];

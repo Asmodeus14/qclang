@@ -1,0 +1,104 @@
+# Modules
+
+A program can have several files, and use the functions of the [library `std`](standard-library.md) that comes with the compiler.
+
+> **Not in a release yet.** Everything on this page works on the `master` branch, and comes with the first version after 0.4.1. To try it, [build from source](../getting-started/installation.md#from-source).
+
+```rust
+import std::states;                  // a module of the library
+import "lib/parity.qc";              // a file, relative to this one
+import "lib/count-ones.qc" as count; // the same, with another name
+
+fn main() -> int {
+    qreg q[3] = |000>;
+    states::ghz3(q);
+    ...
+}
+```
+
+[`examples/modules/`](../../examples/modules/main.qc) is a complete program with three files.
+
+## Imports
+
+* Imports stand at the top of a file, before the first `fn`, `struct` or `type`.
+* A file is one module, with the name of the file: `lib/parity.qc` is `parity`. If the name of the file is not a [valid name](syntax.md#lexical-elements), `as` is required.
+* A function of a module is always called with the module in front: `states::ghz3(q);`. There is no way to import a name without its module, so a new function in `std` can never change what an old program means.
+* The short form is the only one. `std::states::ghz3(q)` is an error that shows the right call.
+* `as` gives a module another name, for files and for `std`. Two modules in one file cannot have the same name. If you have a `lib/states.qc` of your own:
+
+```rust
+import std::states as library;
+import "lib/states.qc";
+```
+
+* An import counts only for the file that it stands in. If `a.qc` imports `b.qc`, a program that imports only `a.qc` cannot call `b::f`.
+* Only functions can be imported. A function whose parameters or result use a `struct` or `type` of its own file cannot be called from another file.
+
+`import`, `pub` and `as` are only special in these places. A variable or a function can still be called `import`.
+
+## `pub fn`
+
+Other files can only call functions with `pub` in front:
+
+```rust
+// lib/parity.qc
+pub fn flip_if_odd(inout q: qreg[3], inout target: qubit) { ... }
+
+fn helper(inout q: qubit) { ... }    // only for this file
+```
+
+Calling `helper` from another file is an error:
+
+```text
+error[import]: 'helper' is private to `lib/parity.qc`
+ --> main.qc:6:5
+  |
+6 |     parity::helper(q[0]);
+  |     ^^^^^^^^^^^^^^
+  |
+ ::: lib/parity.qc:4:1
+  |
+4 | fn helper(inout q: qubit) {
+  | ------------------------- without `pub`
+  |
+  = hint: write `pub fn helper` there, so that other files can call it
+```
+
+Inside its own file, `pub` changes nothing. A program that nobody imports does not need it.
+
+Everything else works across files as it does inside one: [ownership](affine-ownership.md), `inout`, [promises](promises.md), and `same as` with a function of another module, such as `expect same as gates::ccz`. [A function with the name of a gate](quantum-operations.md#functions-with-the-name-of-a-gate) replaces that gate only in its own file.
+
+## Which files can be imported
+
+A program can import the files in its own folder and in the folders below. That folder is the one of the file that you compile. For [`qclang test DIR`](../cli/commands.md#test), it is `DIR`.
+
+* **`/` between folders, on every system.** `\` is an error.
+* **`..` is allowed inside the folder**, as in `import "../parity.qc";` in `lib/more/count.qc`. A path that leaves the folder is an error. So is a symbolic link that leads out of it, an absolute path or an address.
+* **Upper and lower case have to be as on disk.** Windows and macOS would accept `Lib/Parity.qc` for `lib/parity.qc`, but Linux would not.
+* The file has to end in `.qc` and be UTF-8 text.
+
+If `lib/count.qc` imports `../shared.qc`, `qclang check lib/count.qc` is an error, because `lib/` is then the folder of the program. The same file works when a program above it is compiled.
+
+Two files cannot import each other, also not through others:
+
+```text
+error[import]: `a.qc` imports itself: `a.qc` -> `b.qc` -> `a.qc`
+```
+
+Two files may import the same third file, by different paths too. It is read once, and its promises are checked once. At most 200 files can import each other in a row.
+
+## Files without `main`
+
+An imported file must not have a `main`. [`qclang check`](../cli/commands.md#check) and [`qclang test`](../cli/commands.md#test) accept such a file, and check its types, ownership and promises. `compile` and `run` need a `main`, because its circuit is the output.
+
+## Promises
+
+The promises of all your files are checked on every build, like those of the program itself. `std` is not checked again on your computer: it is part of the compiler, and its promises are checked on every change to it.
+
+## In the playground
+
+The [playground](https://asmodeus14.github.io/qclang/playground/) has only one file, so importing another file is an error there. `import std::...` works.
+
+## Not available
+
+Names without a module in front, imports of `struct` and `type`, passing on an import to others, packages from other projects, and a project file. The [RFC](../development/rfc-stdlib-and-modules.md) and the [plan for 1.0](../development/rfc-standalone-v1-architecture.md#m2-projects-and-modules-v05) say what is planned.

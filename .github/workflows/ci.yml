@@ -42,6 +42,8 @@ jobs:
           cargo run --quiet --bin qclang -- test ../tests --color=never
           cargo run --quiet --bin qclang -- test ../tests/stage2 --color=never
           cargo run --quiet --bin qclang -- test ../examples --color=never
+          cargo run --quiet --bin qclang -- test ../examples/modules --color=never
+          cargo run --quiet --bin qclang -- test ../std --fail-on-unchecked --color=never
           cargo run --quiet --bin qclang -- test ../examples/invalid --color=never
           cargo run --quiet --bin qclang -- test tests/golden --color=never
           cargo run --quiet --bin qclang -- test tests/ui/fail --color=never

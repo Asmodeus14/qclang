@@ -81,6 +81,7 @@ fn a_broken_promise_has_every_field() {
         "severity": "error",
         "kind": "promise",
         "message": "'bell' does not do what it promises",
+        "file": "main.qc",
         "line": 2, "col": 5, "length": 32, "start": 50, "end": 82,
         "given": "00",
         "expected": "00: 50%, 11: 50%",
@@ -91,6 +92,77 @@ fn a_broken_promise_has_every_field() {
         "text": text,
     }]);
     assert_eq!(result["diagnostics"], expected);
+}
+
+#[test]
+fn the_library_is_part_of_the_compiler() {
+    let source = "import std::states;
+import std::gates as more;
+
+fn main() -> int {
+    qreg q[3] = |000>;
+    states::ghz3(q);
+    more::ccz(q[0], q[1], q[2]);
+    return 0;
+}
+";
+    let result = check(source);
+    assert_eq!(result["ok"], true, "{result}");
+    let gates =
+        "\nh q[0];\ncx q[0], q[1];\ncx q[1], q[2];\nh q[2];\nccx q[0], q[1], q[2];\nh q[2];\n";
+    assert!(result["qasm"].as_str().unwrap().ends_with(gates));
+    // Its promises are not those of the program.
+    assert_eq!(result["promises"], json!([]));
+    let state = &run(source)["branches"][0]["state"];
+    assert_eq!(state[0]["digits"], "000");
+    assert_eq!(state[1]["digits"], "111");
+    assert!(close(&state[1]["re"], -0.5f64.sqrt()), "{state}");
+}
+
+#[test]
+fn another_file_cannot_be_imported() {
+    let source = main_with("").replacen("fn", "import \"lib/adders.qc\";\nfn", 1);
+    for result in [check(&source), run(&source)] {
+        assert_eq!(result["ok"], false);
+        let errors = result["diagnostics"].as_array().unwrap();
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0]["kind"], "import");
+        assert_eq!(errors[0]["message"], "The playground has only one file");
+        let hint = "Copy the functions into this program. `import std::...` works";
+        assert_eq!(errors[0]["hint"], hint);
+        assert_eq!(marked(&source, &errors[0]), "\"lib/adders.qc\"");
+    }
+}
+
+/// An editor must not mark the lines of another file in the program.
+#[test]
+fn every_place_names_its_file() {
+    let source = "import std::gates;
+fn main() -> int { qreg q[3] = |000>; gates::_ccz_by_phases(q[0], q[1], q[2]); return 0; }";
+    let error = &check(source)["diagnostics"][0];
+    assert_eq!(error["file"], "main.qc");
+    assert_eq!(marked(source, error), "gates::_ccz_by_phases");
+    let other = &error["related"][0];
+    assert_eq!(other["file"], "std/gates.qc");
+    assert_eq!(other["label"], "without `pub`");
+    let library = include_str!("../../std/gates.qc");
+    assert!(marked(library, other).starts_with("fn _ccz_by_phases("));
+    assert!(error["text"]
+        .as_str()
+        .unwrap()
+        .contains(" ::: std/gates.qc:"));
+
+    // Too large to simulate, which is noticed at a gate inside the library.
+    let source = "import std::states;
+fn main() -> int { qreg q[3] = |000>; states::ghz3(q); qreg more[30]; H(more); return 0; }";
+    let result = run(source);
+    assert_eq!(result["ok"], false, "{result}");
+    let error = &result["diagnostics"][0];
+    let file = error["file"].as_str();
+    assert!(
+        matches!(file, None | Some("main.qc" | "std/states.qc")),
+        "{error}"
+    );
 }
 
 #[test]

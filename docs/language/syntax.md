@@ -16,11 +16,13 @@ This page is the reference for QCLang's concrete syntax as accepted by `compiler
 
 `%` is only used in [promises](promises.md). Any other character is a lexical error that names the character and its position.
 
+`::` stands between a [module](modules.md) and its function. `import`, `pub`, `as`, `inout`, `given` and `expect` are special only in their places, and can be used as names.
+
 **Keywords:** `fn let mut return if else while for in range break continue qif qelse qfor type struct tuple int float bool string qubit qreg cbit true false`
 
 ## Program structure
 
-A program is a sequence of top-level items: functions, `struct` definitions and `type` aliases. A statement at the top level is a syntax error.
+A program is a sequence of top-level items: imports, functions, `struct` definitions and `type` aliases. A statement at the top level is a syntax error.
 
 ```rust
 type Pair = (int, int);
@@ -42,6 +44,15 @@ fn main() -> int {                   // the entry point lowered to OpenQASM
 * Parameters can be written `name: type` or `type name`. A `mut` prefix makes the parameter assignable.
 * An `inout` prefix, as in `inout q: qubit`, leaves the qubit or register [with the caller](affine-ownership.md#10-inout-qubits-come-back). The call has no mark: `plus(q[0]);`. `inout` is only special in front of a parameter and can still be used as a name.
 * `-> type` can be left out for a function that returns nothing. `-> ()` means the same.
+* Imports come first, and `pub` in front of `fn` lets other files call the function. See [Modules](modules.md), which are not in a release yet, only on `master`:
+
+```rust
+import std::states;
+import "lib/adders.qc" as wide;
+
+pub fn prepare(inout q: qreg[3]) { states::ghz3(q); }
+```
+
 * Between the header and the body there can be [promises](promises.md) about what the function does:
 
 ```rust
@@ -139,4 +150,4 @@ In an unparenthesised condition, `name {` begins the body rather than a struct l
 
 ## Error recovery
 
-The parser reports every syntax error it can find in one run. After an error inside a function it skips to the next statement; after an error in an item it skips to the next `fn`, `struct` or `type`.
+The parser reports every syntax error it can find in one run. After an error inside a function it skips to the next statement; after an error in an item it skips to the next `fn`, `struct` or `type`. After an error in an import, the next import is read as well.

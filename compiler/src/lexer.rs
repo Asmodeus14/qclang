@@ -162,6 +162,9 @@ pub enum Token {
     Comma,
     #[token(":")]
     Colon,
+    /// Between a module and its function: `states::ghz3`.
+    #[token("::")]
+    PathSep,
     #[token(";")]
     Semicolon,
     #[token("->")]

@@ -6,7 +6,7 @@ use qclang_compiler::parser::{ParseError, Parser};
 fn parse(src: &str) -> (Program, Vec<ParseError>) {
     let (tokens, lex_errors) = lex(src);
     assert!(lex_errors.is_empty(), "{:?}", lex_errors);
-    let mut parser = Parser::new(tokens.into_iter(), src.to_string());
+    let mut parser = Parser::new(tokens.into_iter(), src.to_string(), 0);
     let program = parser.parse_program();
     (program, parser.errors)
 }

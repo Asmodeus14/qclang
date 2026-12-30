@@ -28,7 +28,7 @@ except ImportError:  # pragma: no cover
     sys.exit("qiskit and qiskit-qasm3-import are required; see the module docstring")
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-QASM_DIRS = [ROOT / "examples", ROOT / "compiler" / "tests" / "golden", ROOT / "tests", ROOT / "tests" / "stage2"]
+QASM_DIRS = [ROOT / "examples", ROOT / "examples" / "modules", ROOT / "compiler" / "tests" / "golden", ROOT / "tests", ROOT / "tests" / "stage2"]
 
 
 def unitary_part(circuit):
@@ -71,10 +71,18 @@ def main():
     plus = np.array([s, s])
     minus = np.array([s, -s])
     reg = np.kron(np.kron(plus, minus), np.kron(plus, minus))  # q3 q2 q1 q0
+    # std_library.qc: `ghz3`, then `ccz` changes the sign of |111>.
+    library = np.zeros(8, dtype=complex)
+    library[0b000], library[0b111] = s, -s
+    # modules/main.qc: |000>|00>|0> and |111>|11>|1>, for q, n and odd.
+    modules = np.zeros(64, dtype=complex)
+    modules[0b000000] = modules[0b111111] = s
     checks = [
         (ROOT / "examples" / "bell.qasm", bell),
         (ROOT / "examples" / "ghz.qasm", ghz),
         (ROOT / "examples" / "register_loop.qasm", reg),
+        (ROOT / "compiler" / "tests" / "golden" / "std_library.qasm", library),
+        (ROOT / "examples" / "modules" / "main.qasm", modules),
     ]
     for path, expected in checks:
         if not expect_state(path, expected):

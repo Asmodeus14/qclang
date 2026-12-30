@@ -2,6 +2,7 @@ import type {
   Branch,
   CheckResult,
   Diagnostic,
+  Place,
   PromiseResult,
   SimulateResult,
 } from "../../wasm/pkg/qclang_wasm.js";
@@ -74,8 +75,8 @@ export function verdict(run: Run): { status: Status | null; text: string } {
 /** What to mark in the code. */
 export function marks(check: CheckResult): Mark[] {
   const found: Mark[] = [];
-  const add = (place: { start: number | null; end: number | null }, status: Mark["status"], text: string) => {
-    if (place.start !== null && place.end !== null) {
+  const add = (place: Place, status: Mark["status"], text: string) => {
+    if (inProgram(place) && place.start !== null && place.end !== null) {
       found.push({ start: place.start, end: place.end, status, text });
     }
   };
@@ -90,8 +91,9 @@ export function marks(check: CheckResult): Mark[] {
 
 /** The lines of the code that an error is about, with its places marked, as in the terminal. */
 function excerpt(diagnostic: Diagnostic, source: string): HTMLElement | null {
-  const places = [{ ...diagnostic, label: "", main: true }];
-  for (const related of diagnostic.related) places.push({ ...diagnostic, ...related, main: false });
+  const all = [{ ...diagnostic, label: "", main: true }];
+  for (const related of diagnostic.related) all.push({ ...diagnostic, ...related, main: false });
+  const places = all.filter(inProgram);
   const lines = new Map<number, typeof places>();
   for (const place of places) {
     if (place.line !== null) lines.set(place.line, [...(lines.get(place.line) ?? []), place]);
@@ -124,8 +126,14 @@ function excerpt(diagnostic: Diagnostic, source: string): HTMLElement | null {
   return h("div", { class: "excerpt" }, h("table", {}, h("tbody", {}, ...rows)));
 }
 
-function where(place: { line: number | null; col: number | null; start: number | null; end: number | null }, actions: Actions) {
+/** The other files are in the library, which the editor does not show. */
+function inProgram(place: Place): boolean {
+  return place.file === "main.qc";
+}
+
+function where(place: Place, actions: Actions) {
   if (place.line === null) return null;
+  if (!inProgram(place)) return h("span", {}, `${place.file}, line ${place.line}, column ${place.col}`);
   return button("place", `line ${place.line}, column ${place.col}`, () => actions.select(place.start!, place.end!));
 }
 

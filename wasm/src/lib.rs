@@ -7,7 +7,8 @@
 //! Both can take seconds for 20 qubits, so a page should call them from a worker.
 
 use qclang_compiler::ast::Span;
-use qclang_compiler::diagnostic::{Diagnostic, Phase, Severity, SourceMap};
+use qclang_compiler::diagnostic::{Diagnostic, Phase, Severity, SourceMap, Sources};
+use qclang_compiler::modules::{NoFiles, Start};
 use qclang_compiler::promise::{PromiseCounts, PromiseReport, PromiseStatus};
 use qclang_compiler::statevector::{self, Branch, SimError};
 use qclang_compiler::Compiler;
@@ -17,6 +18,9 @@ use wasm_bindgen::prelude::*;
 
 /// The name that diagnostics show for the source.
 const FILE: &str = "main.qc";
+
+/// A program can import the library, but no other files.
+const FILES: NoFiles = NoFiles("The playground");
 
 /// The longest lists that [`run`] returns. 20 measured qubits have a million results.
 pub const MAX_OUTCOMES: usize = 256;
@@ -57,34 +61,36 @@ pub fn simulate(source: &str) -> JsValue {
 
 /// See [`check_and_compile`].
 pub fn check(source: &str) -> Value {
-    let (result, reports) = Compiler::build_with_reports(source, false);
-    let counts = PromiseCounts::of(&reports);
-    let (qasm, diagnostics) = match result {
-        Ok(done) => (Some(done.qasm), done.warnings),
+    let build = Compiler::build_files(Start::text(FILE, source), &FILES, false, true);
+    let counts = PromiseCounts::of(&build.reports);
+    let (qasm, diagnostics) = match build.result {
+        Ok(done) => (done.map(|done| done.qasm), build.warnings),
         Err(errors) => (None, errors),
     };
-    let map = SourceMap::new(source);
-    let promises = reports.iter().map(|r| promise(r, source, &map));
+    let places = Places::new(&build.sources);
+    let promises = build.reports.iter().map(|r| promise(r, &places));
     json!({
         "ok": qasm.is_some(),
         "qasm": qasm,
         "promises_kept": counts.kept,
         "promises_skipped": counts.unchecked,
         "promises": promises.collect::<Vec<_>>(),
-        "diagnostics": all(&diagnostics, source),
+        "diagnostics": all(&diagnostics, &places),
     })
 }
 
 /// See [`simulate`].
 pub fn run(source: &str) -> Value {
-    let module = match Compiler::circuit(source) {
+    let (sources, module) = Compiler::circuit_files(Start::text(FILE, source), &FILES);
+    let places = Places::new(&sources);
+    let module = match module {
         Ok(module) => module,
-        Err(errors) => return json!({ "ok": false, "diagnostics": all(&errors, source) }),
+        Err(errors) => return json!({ "ok": false, "diagnostics": all(&errors, &places) }),
     };
     let branches = match statevector::simulate(&module) {
         Ok(branches) => branches,
         Err(error) => {
-            return json!({ "ok": false, "diagnostics": all(&[not_simulated(error)], source) })
+            return json!({ "ok": false, "diagnostics": all(&[not_simulated(error)], &places) })
         }
     };
     let main = module.functions.iter().find(|f| f.name == "main");
@@ -180,14 +186,15 @@ fn not_simulated(error: SimError) -> Diagnostic {
     }
 }
 
-fn promise(report: &PromiseReport, source: &str, map: &SourceMap) -> Value {
+fn promise(report: &PromiseReport, places: &Places) -> Value {
     let status = match report.status {
         PromiseStatus::Kept => "kept",
         PromiseStatus::Broken => "broken",
         PromiseStatus::Unchecked => "skipped",
         PromiseStatus::Invalid => "invalid",
     };
-    let mut fields = place(Some(&report.span), source, map);
+    let mut fields = places.of(Some(&report.span));
+    let (_, source, map) = places.file(&report.span);
     fields.insert("function".into(), json!(report.function));
     fields.insert("status".into(), json!(status));
     fields.insert(
@@ -197,8 +204,7 @@ fn promise(report: &PromiseReport, source: &str, map: &SourceMap) -> Value {
     Value::Object(fields)
 }
 
-fn all(diagnostics: &[Diagnostic], source: &str) -> Vec<Value> {
-    let map = SourceMap::new(source);
+fn all(diagnostics: &[Diagnostic], places: &Places) -> Vec<Value> {
     let one = |d: &Diagnostic| {
         let note = |name| {
             d.notes
@@ -207,7 +213,7 @@ fn all(diagnostics: &[Diagnostic], source: &str) -> Vec<Value> {
                 .map(|(_, text)| text)
         };
         let related = d.related.iter().map(|(span, label)| {
-            let mut fields = place(Some(span), source, &map);
+            let mut fields = places.of(Some(span));
             fields.insert("label".into(), json!(label));
             Value::Object(fields)
         });
@@ -215,7 +221,7 @@ fn all(diagnostics: &[Diagnostic], source: &str) -> Vec<Value> {
             Severity::Error => "error",
             Severity::Warning => "warning",
         };
-        let mut fields = place(d.span.as_ref(), source, &map);
+        let mut fields = places.of(d.span.as_ref());
         for (name, value) in [
             ("severity", json!(severity)),
             ("kind", json!(d.phase.tag())),
@@ -226,7 +232,7 @@ fn all(diagnostics: &[Diagnostic], source: &str) -> Vec<Value> {
             ("when", json!(note("when"))),
             ("hint", json!(d.hint)),
             ("related", related.collect()),
-            ("text", json!(d.render_plain(source, FILE))),
+            ("text", json!(places.sources.render_plain(d))),
         ] {
             fields.insert(name.into(), value);
         }
@@ -235,22 +241,53 @@ fn all(diagnostics: &[Diagnostic], source: &str) -> Vec<Value> {
     diagnostics.iter().map(one).collect()
 }
 
-/// Where something is: for people (`line`, `col` and `length`, in characters, as in the text) and
-/// for an editor (`start` and `end`, in UTF-16 units from the start, as JavaScript counts).
-fn place(span: Option<&Span>, source: &str, map: &SourceMap) -> Map<String, Value> {
-    let mark = span.map(|span| map.mark(span));
-    let units = |end: usize| source[..end].encode_utf16().count();
-    let fields = [
-        ("line", mark.as_ref().map(|m| m.line)),
-        ("col", mark.as_ref().map(|m| m.column)),
-        (
-            "length",
-            mark.as_ref()
-                .map(|m| source[m.range.clone()].chars().count().max(1)),
-        ),
-        ("start", mark.as_ref().map(|m| units(m.range.start))),
-        ("end", mark.as_ref().map(|m| units(m.range.end))),
-    ];
-    let fields = fields.map(|(name, value)| (name.to_string(), json!(value)));
-    fields.into_iter().collect()
+/// Finds places in the files of a program.
+struct Places<'a> {
+    sources: &'a Sources,
+    maps: Vec<SourceMap<'a>>,
+}
+
+impl<'a> Places<'a> {
+    fn new(sources: &'a Sources) -> Self {
+        let files = sources.files().iter();
+        let maps = files.map(|file| SourceMap::new(&file.text)).collect();
+        Self { sources, maps }
+    }
+
+    /// The name, text and map of the file that `span` is in.
+    fn file(&self, span: &Span) -> (&str, &str, &SourceMap<'a>) {
+        let file = self.sources.file(span.file);
+        (&file.name, &file.text, &self.maps[span.file])
+    }
+
+    /// Where something is: for people (`file`, `line`, `col` and `length`, in characters, as in the
+    /// text) and for an editor (`start` and `end`, in UTF-16 units from the start, as JavaScript
+    /// counts).
+    fn of(&self, span: Option<&Span>) -> Map<String, Value> {
+        let values = match span {
+            None => [
+                Value::Null,
+                Value::Null,
+                Value::Null,
+                Value::Null,
+                Value::Null,
+                Value::Null,
+            ],
+            Some(span) => {
+                let (name, source, map) = self.file(span);
+                let mark = map.mark(span);
+                let units = |end: usize| source[..end].encode_utf16().count();
+                [
+                    json!(name),
+                    json!(mark.line),
+                    json!(mark.column),
+                    json!(source[mark.range.clone()].chars().count().max(1)),
+                    json!(units(mark.range.start)),
+                    json!(units(mark.range.end)),
+                ]
+            }
+        };
+        let names = ["file", "line", "col", "length", "start", "end"];
+        names.map(String::from).into_iter().zip(values).collect()
+    }
 }

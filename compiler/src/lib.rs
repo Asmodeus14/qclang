@@ -3,7 +3,9 @@
 //! Pipeline (see `docs/compiler/compilation-pipeline.md`):
 //!
 //! ```text
-//! source -> lexer -> parser -> semantic analysis -> ownership (affine) check
+//! source -> lexer -> parser -> imports (the same for every imported file)
+//!        -> semantic analysis -> ownership (affine) check, each file on its own
+//!        -> all files as one program
 //!        -> QIR builder (constant evaluation + unrolling) -> QIR verifier
 //!        -> promise check (`given ... expect ...`)
 //!        -> [optimizer, if enabled -> QIR verifier] -> OpenQASM 3 emitter
@@ -14,11 +16,14 @@
 pub mod ast;
 pub mod codegen;
 pub mod diagnostic;
+#[cfg(feature = "cli")]
+pub mod disk;
 pub mod error;
 #[cfg(feature = "cli")]
 pub mod execution;
 pub mod highlight;
 pub mod lexer;
+pub mod modules;
 pub mod parser;
 pub mod program;
 pub mod promise;
@@ -30,15 +35,17 @@ pub mod statevector;
 #[cfg(feature = "cli")]
 pub mod update;
 
-use ast::{Program, Span};
+use ast::{Function, Program, Span};
 use codegen::QASMGenerator;
-use diagnostic::{Diagnostic, Phase};
+use diagnostic::{Diagnostic, Phase, Sources};
+use modules::{Files, Graph, NoFiles, Start};
 use parser::Parser;
 use promise::{PromiseCounts, PromiseReport};
 use qir::analysis::QirAnalyzer;
 use qir::builder::QirBuilder;
 use qir::optimizer::QirOptimizer;
 use qir::QirModule;
+use semantics::ownership_checker::Effects;
 use semantics::{OwnershipChecker, SemanticAnalyzer, TypeRegistry};
 
 /// Compiler version (the crate version from `Cargo.toml`).
@@ -93,11 +100,25 @@ pub struct CompilationResult {
     pub promises: PromiseCounts,
 }
 
+/// What [`Compiler::build_files`] has done.
+#[derive(Debug)]
+pub struct Build {
+    /// The files, for showing errors and warnings.
+    pub sources: Sources,
+    /// `None` stands for a file without `main` that is fine otherwise.
+    pub result: Result<Option<CompilationResult>, Vec<Diagnostic>>,
+    /// Non-fatal diagnostics, if there are no errors.
+    pub warnings: Vec<Diagnostic>,
+    /// How each promise turned out, except those of `std`. Empty if an error stops the build before.
+    pub reports: Vec<PromiseReport>,
+}
+
 /// A program that passed every check except its promises.
 struct Checked {
+    graph: Graph,
+    /// All files together.
     program: Program,
-    types: TypeRegistry,
-    ir: QirModule,
+    ir: Option<QirModule>,
     warnings: Vec<Diagnostic>,
 }
 
@@ -118,6 +139,7 @@ impl Compiler {
             "Frontend",
             "- Lexer, recursive-descent parser, type checking (int, float, bool, string, qubit, qreg, cbit, arrays, tuples, structs, type aliases)",
             "- Affine ownership checking: no cloning, no use after measurement, distinct gate operands",
+            "- Several files: `import`, `pub fn`, and the library `std` inside the compiler",
             "Lowering (QCLang internal IR)",
             "- Compile-time evaluation of classical code; for/qfor/while unrolling; constant if",
             "- User function calls, pasted in at each call (no recursion); `inout` parameters",
@@ -144,7 +166,15 @@ impl Compiler {
     ///
     /// On failure, returns every diagnostic of the first failing phase.
     pub fn parse_source(source: &str) -> Result<Program, Vec<Diagnostic>> {
-        let at = |line, column| Span::new(line, column, 0, 0);
+        Self::parse_file(source, 0)
+    }
+
+    /// `file` is the number of the file, as in [`Span::file`].
+    fn parse_file(source: &str, file: usize) -> Result<Program, Vec<Diagnostic>> {
+        let at = |line, column| Span {
+            file,
+            ..Span::new(line, column, 0, 0)
+        };
         let (tokens, lex_errors) = lexer::lex(source);
         if !lex_errors.is_empty() {
             return Err(lex_errors
@@ -153,7 +183,7 @@ impl Compiler {
                 .collect());
         }
 
-        let mut parser = Parser::new(tokens.into_iter(), source.to_string());
+        let mut parser = Parser::new(tokens.into_iter(), source.to_string(), file);
         let program = parser.parse_program();
         if !parser.errors.is_empty() {
             return Err(parser
@@ -196,66 +226,204 @@ impl Compiler {
         Result<CompilationResult, Vec<Diagnostic>>,
         Vec<PromiseReport>,
     ) {
+        let start = Start::text("main.qc", source);
+        let build = Self::build_files(start, &ONLY_TEXT, optimize, true);
+        let result = build.result.and_then(|result| {
+            let missing = || vec![Diagnostic::internal("Lowering error", "`main` is gone")];
+            result.ok_or_else(missing)
+        });
+        (result, build.reports)
+    }
+
+    /// Compile a program with all files that it imports. If it does not `need_main`, a file with
+    /// functions for other files is fine too.
+    ///
+    /// On failure, returns every diagnostic of the first failing phase.
+    pub fn build_files(start: Start, files: &dyn Files, optimize: bool, need_main: bool) -> Build {
         let mut reports = Vec::new();
-        let result = Self::check_circuit(source)
-            .and_then(|checked| Self::finish(checked, optimize, &mut reports));
-        (result, reports)
+        let mut warnings = Vec::new();
+        let (sources, graph) = modules::load(start, files);
+        let result = graph
+            .and_then(|graph| Self::check_circuit(graph, need_main))
+            .and_then(|checked| {
+                let graph = checked.graph.clone();
+                let result = Self::finish(checked, optimize, &mut reports, &mut warnings);
+                for report in &mut reports {
+                    report.function = graph.restore(&report.function, report.span.file);
+                }
+                let restore = |d| graph.restore_names(d);
+                warnings = std::mem::take(&mut warnings)
+                    .into_iter()
+                    .map(restore)
+                    .collect();
+                result.map_err(|errors| errors.into_iter().map(restore).collect())
+            });
+        let result = match result {
+            Ok(result) => Ok(result.map(|result| CompilationResult {
+                warnings: warnings.clone(),
+                ..result
+            })),
+            Err(errors) => {
+                warnings.clear();
+                Err(errors)
+            }
+        };
+        Build {
+            sources,
+            result,
+            warnings,
+            reports,
+        }
     }
 
     /// The verified circuit of `main`, without a look at the promises. For simulation: a program
     /// with a broken promise still does something.
     pub fn circuit(source: &str) -> Result<QirModule, Vec<Diagnostic>> {
-        Self::check_circuit(source).map(|checked| checked.ir)
+        Self::circuit_files(Start::text("main.qc", source), &ONLY_TEXT).1
     }
 
-    fn check_circuit(source: &str) -> Result<Checked, Vec<Diagnostic>> {
-        // 1-2. LEXING AND PARSING
-        let program = Self::parse_source(source)?;
+    /// Like [`Compiler::circuit`], with all files that the program imports.
+    pub fn circuit_files(
+        start: Start,
+        files: &dyn Files,
+    ) -> (Sources, Result<QirModule, Vec<Diagnostic>>) {
+        let (sources, graph) = modules::load(start, files);
+        let missing = || vec![Diagnostic::internal("Lowering error", "`main` is gone")];
+        let module = graph
+            .and_then(|graph| Self::check_circuit(graph, true))
+            .and_then(|checked| checked.ir.ok_or_else(missing));
+        (sources, module)
+    }
 
-        // 3. SEMANTIC ANALYSIS (types, scopes)
-        let mut semantic_analyzer = SemanticAnalyzer::new();
-        semantic_analyzer.analyze_program(&program)?;
-        let mut warnings = semantic_analyzer.get_warnings().to_vec();
+    fn check_circuit(graph: Graph, need_main: bool) -> Result<Checked, Vec<Diagnostic>> {
+        // 1-2. LEXING, PARSING AND IMPORTS (done by `modules::load`)
+        let errors = graph.check_names();
+        if !errors.is_empty() {
+            return Err(errors);
+        }
+        let mut warnings = Vec::new();
+        Self::check_each_file(&graph, &mut warnings)?;
 
-        // 4. AFFINE OWNERSHIP CHECK
-        let mut ownership = OwnershipChecker::new();
-        ownership.set_type_registry(semantic_analyzer.get_type_registry().clone());
-        ownership.check_program(&program)?;
+        // From here on, all files are one program, with other names for some functions.
+        let program = graph.link();
+        let restore = |errors: Vec<Diagnostic>| -> Vec<Diagnostic> {
+            let errors = errors.into_iter();
+            errors.map(|e| graph.restore_names(e)).collect()
+        };
 
         // 5. QIR GENERATION
-        let mut qir_builder = QirBuilder::new();
-        let ir = qir_builder.build_from_program(&program)?;
-        warnings.extend(qir_builder.warnings().iter().cloned());
+        let has_main = program.functions.iter().any(|f| f.name == "main");
+        let mut ir = None;
+        if has_main || need_main {
+            let mut qir_builder = QirBuilder::new();
+            let module = qir_builder.build_from_program(&program).map_err(restore)?;
+            warnings.extend(restore(qir_builder.warnings().to_vec()));
 
-        // 6. QIR VERIFICATION
-        let mut verifier = QirAnalyzer::new();
-        if !verifier.analyze_module(&ir) {
-            return Err(verifier.get_errors().to_vec());
+            // 6. QIR VERIFICATION
+            let mut verifier = QirAnalyzer::new();
+            if !verifier.analyze_module(&module) {
+                return Err(restore(verifier.get_errors().to_vec()));
+            }
+            ir = Some(module);
         }
 
         Ok(Checked {
+            graph,
             program,
-            types: semantic_analyzer.get_type_registry().clone(),
             ir,
             warnings,
         })
+    }
+
+    /// Types and ownership. A file is not looked at if one that it imports has errors, because the
+    /// rest of its errors could come from there.
+    fn check_each_file(
+        graph: &Graph,
+        warnings: &mut Vec<Diagnostic>,
+    ) -> Result<(), Vec<Diagnostic>> {
+        let modules = &graph.modules;
+        let mut errors = Vec::new();
+        let ready = |done: &[bool], file: usize| {
+            let mut uses = modules[file].uses.iter();
+            uses.all(|used| done[used.module])
+        };
+
+        // 3. SEMANTIC ANALYSIS (types, scopes)
+        let mut types: Vec<Option<TypeRegistry>> = vec![None; modules.len()];
+        let mut externals: Vec<Vec<Function>> = vec![Vec::new(); modules.len()];
+        let mut done = vec![false; modules.len()];
+        for file in graph.order.iter().copied() {
+            if !ready(&done, file) {
+                continue;
+            }
+            externals[file] = graph.externals(file, &types);
+            let mut semantic_analyzer = SemanticAnalyzer::new();
+            semantic_analyzer.set_externals(externals[file].clone());
+            match semantic_analyzer.analyze_program(&modules[file].program) {
+                Ok(()) => done[file] = true,
+                Err(found) => errors.extend(found),
+            }
+            warnings.extend(semantic_analyzer.get_warnings().iter().cloned());
+            types[file] = Some(semantic_analyzer.get_type_registry().clone());
+        }
+        if !errors.is_empty() {
+            return Err(errors);
+        }
+
+        // 4. AFFINE OWNERSHIP CHECK
+        let mut effects: Vec<Effects> = vec![Effects::new(); modules.len()];
+        done.fill(false);
+        for file in graph.order.iter().copied() {
+            if !ready(&done, file) {
+                continue;
+            }
+            let mut ownership = OwnershipChecker::new();
+            ownership.set_type_registry(types[file].clone().unwrap_or_default());
+            let mut imported = Effects::new();
+            for used in &modules[file].uses {
+                for (name, effect) in &effects[used.module] {
+                    imported.insert(format!("{}::{}", used.name, name), effect.clone());
+                }
+            }
+            ownership.set_externals(&externals[file], imported);
+            match ownership.check_program(&modules[file].program) {
+                Ok(()) => done[file] = true,
+                Err(found) => errors.extend(found),
+            }
+            // Only its own functions: nothing leaks out of a file.
+            let own = ownership.effects().iter();
+            let own = own.filter(|(name, _)| !name.contains("::"));
+            effects[file] = own.map(|(n, e)| (n.clone(), e.clone())).collect();
+        }
+        match errors.is_empty() {
+            true => Ok(()),
+            false => Err(errors),
+        }
     }
 
     fn finish(
         checked: Checked,
         optimize: bool,
         reports: &mut Vec<PromiseReport>,
-    ) -> Result<CompilationResult, Vec<Diagnostic>> {
+        warnings: &mut Vec<Diagnostic>,
+    ) -> Result<Option<CompilationResult>, Vec<Diagnostic>> {
         let Checked {
+            graph,
             program,
-            types,
-            ir: mut qir_module,
-            mut warnings,
+            ir,
+            warnings: found,
         } = checked;
+        warnings.extend(found);
 
         // 7. PROMISES (before the optimizer, which removes gates on qubits that
         //    are never measured)
-        promise::check_program(&program, &types, &mut warnings, reports)?;
+        // The promises of `std` were checked before this compiler was released.
+        let types = TypeRegistry::of(&program);
+        let wanted = |function: &Function| !graph.modules[function.span.file].library;
+        promise::check_program(&program, &types, wanted, warnings, reports)?;
+        let Some(mut qir_module) = ir else {
+            return Ok(None);
+        };
 
         // 8. OPTIMIZATION (re-verified afterwards)
         if optimize {
@@ -291,13 +459,13 @@ impl Compiler {
             depth: qasm_generator.depth(),
         };
 
-        Ok(CompilationResult {
+        Ok(Some(CompilationResult {
             qasm,
             stats,
             ir: qir_module,
-            warnings,
+            warnings: Vec::new(),
             promises: PromiseCounts::of(reports),
-        })
+        }))
     }
 
     /// Compile with optimizations enabled and return only the OpenQASM text.
@@ -312,6 +480,8 @@ impl Compiler {
         }
     }
 }
+
+const ONLY_TEXT: NoFiles = NoFiles("This program");
 
 fn texts(errors: Vec<Diagnostic>) -> Vec<String> {
     errors.iter().map(Diagnostic::to_string).collect()

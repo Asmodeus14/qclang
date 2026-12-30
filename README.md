@@ -179,7 +179,7 @@ Everything is on the [documentation site](https://asmodeus14.github.io/qclang/do
 
 ## Roadmap
 
-The compiler, the promises, the bug contest, the playground and the Python package are done. Next come programs with several files, a standard library and a stronger optimizer. See the [roadmap](docs/development/ROADMAP.md).
+The compiler, the promises, the bug contest, the playground and the Python package are done. [Programs with several files](docs/language/modules.md) and the first functions of a standard library are on `master`, and come with the next version. After that come more of the library and a stronger optimizer. See the [roadmap](docs/development/ROADMAP.md).
 
 ## Contributing
 
