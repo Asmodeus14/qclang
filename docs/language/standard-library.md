@@ -48,4 +48,4 @@ Checked for \|000⟩.
 
 ## New functions
 
-[Rules for every function](../development/rfc-stdlib-and-modules.md#rules-for-every-function) says what a function in `std` needs. The most important ones: a promise for every input, with `exactly`, and a test that finds every gate that is left out.
+[Rules for every function](../development/rfc-stdlib-and-modules.md#rules-for-every-function) says what a function in `std` needs. The most important ones: a promise for every input, with `exactly` unless the function measures, and a test that finds every gate that is left out.
