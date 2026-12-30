@@ -17,6 +17,7 @@
 // * Branches: a value consumed on either side of an `if`/`else` is treated as
 //   consumed afterwards ("may have been measured"). A side that returns never
 //   reaches the code after the branch, so what it consumed does not count there.
+//   The right side of `&&` and `||` is such a branch too.
 // * Loops: a value declared outside a loop may not be consumed inside it,
 //   because it would be consumed again on the next iteration.
 // * Gates have a purpose: a function may drop a qubit, but not one whose gates
@@ -1191,6 +1192,16 @@ impl OwnershipChecker {
                             self.touch(first, Action::Move);
                         }
                     }
+                }
+            }
+
+            Expr::BinaryOp(lhs, BinaryOp::AndAnd | BinaryOp::OrOr, rhs, _) => {
+                self.check_expr(lhs, Ctx::Value);
+                let before = self.consumed.len();
+                self.check_expr(rhs, Ctx::Value);
+                // The right side can be skipped, like the body of an `if`.
+                for consumed in &mut self.consumed[before..] {
+                    consumed.maybe = true;
                 }
             }
 

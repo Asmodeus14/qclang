@@ -1670,7 +1670,9 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             None => return None,
         };
 
-        let lhs = self.parse_or_expr()?;
+        let lhs = self.parse_lazy_expr(&Token::OpOrOr, BinaryOp::OrOr, |p| {
+            p.parse_lazy_expr(&Token::OpAndAnd, BinaryOp::AndAnd, Self::parse_or_expr)
+        })?;
 
         if self.consume_if(&Token::OpAssign) {
             let rhs = self.parse_expr()?;
@@ -1722,6 +1724,41 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         }
     }
 
+    /// A chain of `&&` or of `||`, from left to right. `operand` parses what binds more tightly.
+    fn parse_lazy_expr(
+        &mut self,
+        token: &Token,
+        op: BinaryOp,
+        operand: fn(&mut Self) -> Option<Expr>,
+    ) -> Option<Expr> {
+        let start_pos = self.position;
+        let (start_line, start_col) = match self.peek_token_with_pos() {
+            Some((_, line, col)) => (*line, *col),
+            None => return None,
+        };
+
+        let mut expr = operand(self)?;
+
+        while self.peek_token() == Some(token) {
+            let (_, line, col) = self.next_token()?;
+            if self.peek_token() == Some(&Token::OpAssign) {
+                self.add_error(
+                    format!("QCLang has no `{}=`", op),
+                    line,
+                    col,
+                    format!("Write the variable on both sides, as in `a = a {} b`", op),
+                );
+                return None;
+            }
+            let rhs = operand(self)?;
+            let span = self.span(start_line, start_col, start_pos, self.position);
+            self.count_operator()?;
+            expr = Expr::BinaryOp(Box::new(expr), op.clone(), Box::new(rhs), span);
+        }
+
+        Some(expr)
+    }
+
     fn parse_or_expr(&mut self) -> Option<Expr> {
         let start_pos = self.position;
         let (start_line, start_col) = match self.peek_token_with_pos() {
@@ -1733,16 +1770,6 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
 
         while self.peek_token() == Some(&Token::OpOr) {
             self.next_token();
-            if let Some((Token::OpOr, line, col)) = self.peek_token_with_pos().cloned() {
-                self.next_token();
-                self.add_error(
-                    "Expected expression, found '|'",
-                    line,
-                    col,
-                    "Write `|` for \"or\"",
-                );
-                return None;
-            }
             let rhs = self.parse_and_expr()?;
             let span = self.span(start_line, start_col, start_pos, self.position);
             self.count_operator()?;
@@ -1763,16 +1790,6 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
 
         while self.peek_token() == Some(&Token::OpAnd) {
             self.next_token();
-            if let Some((Token::OpAnd, line, col)) = self.peek_token_with_pos().cloned() {
-                self.next_token();
-                self.add_error(
-                    "Expected expression, found '&'",
-                    line,
-                    col,
-                    "Write `&` for \"and\"",
-                );
-                return None;
-            }
             let rhs = self.parse_equality_expr()?;
             let span = self.span(start_line, start_col, start_pos, self.position);
             self.count_operator()?;
@@ -2606,6 +2623,8 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             Token::OpDiv => "/".to_string(),
             Token::OpAnd => "&".to_string(),
             Token::OpOr => "|".to_string(),
+            Token::OpAndAnd => "&&".to_string(),
+            Token::OpOrOr => "||".to_string(),
             Token::OpXor => "^".to_string(),
             Token::OpNot => "!".to_string(),
             Token::Percent => "%".to_string(),

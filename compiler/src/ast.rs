@@ -204,8 +204,14 @@ pub enum BinaryOp {
     Gt,
     Le,
     Ge,
+    /// `&`: both sides are always evaluated.
     And,
+    /// `|`: both sides are always evaluated.
     Or,
+    /// `&&`: the right side is only evaluated if the left side can be true.
+    AndAnd,
+    /// `||`: the right side is only evaluated if the left side can be false.
+    OrOr,
     Xor,
     Assign,
     AddAssign,
@@ -229,6 +235,8 @@ impl std::fmt::Display for BinaryOp {
             BinaryOp::Ge => ">=",
             BinaryOp::And => "&",
             BinaryOp::Or => "|",
+            BinaryOp::AndAnd => "&&",
+            BinaryOp::OrOr => "||",
             BinaryOp::Xor => "^",
             BinaryOp::Assign => "=",
             BinaryOp::AddAssign => "+=",
@@ -260,6 +268,8 @@ impl BinaryOp {
             | BinaryOp::Ge
             | BinaryOp::And
             | BinaryOp::Or
+            | BinaryOp::AndAnd
+            | BinaryOp::OrOr
             | BinaryOp::Xor => None,
         }
     }

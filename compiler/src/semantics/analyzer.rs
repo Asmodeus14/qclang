@@ -900,6 +900,20 @@ impl SemanticAnalyzer {
                     let (left, right) = self.operand_types(left, right)?;
                     self.check_logical_types(&left, &right, expr.span())
                 }
+                BinaryOp::AndAnd | BinaryOp::OrOr => {
+                    let (left_ty, right_ty) = self.operand_types(left, right)?;
+                    // Both sides are checked, also one that is never evaluated.
+                    let left = check_bool_side(op, "left", left, &left_ty);
+                    let right = check_bool_side(op, "right", right, &right_ty);
+                    match (left, right) {
+                        (Ok(()), Ok(())) => Ok(Type::Bool),
+                        (Err(error), Ok(())) | (Ok(()), Err(error)) => Err(error),
+                        (Err(left), Err(right)) => {
+                            self.errors.push(*left);
+                            Err(right)
+                        }
+                    }
+                }
             },
 
             Expr::UnaryOp(op, operand, _) => {
@@ -1427,6 +1441,39 @@ pub(crate) const GATES: &str = "H, X, Y, Z, S, Sdg, T, Tdg, SX, P, RX, RY, RZ, \
 
 fn problem(span: &Span, message: impl Into<String>, hint: impl Into<String>) -> Box<Diagnostic> {
     Box::new(Diagnostic::error(Phase::Analyzer, span, message, hint))
+}
+
+/// `&&` and `||` take only bool. `side` is "left" or "right".
+fn check_bool_side(op: &BinaryOp, side: &str, expr: &Expr, ty: &Type) -> Checked<()> {
+    let text = |other: &str| place_text(expr).unwrap_or_else(|| other.to_string());
+    let hint = match ty {
+        Type::Bool => return Ok(()),
+        Type::Cbit => format!("A measured bit is not a bool. Write `{} == 1`", text("c")),
+        Type::Qubit => format!(
+            "Measure the qubit and compare the result, as in `measure({}) == 1`",
+            text("q")
+        ),
+        Type::Int | Type::Float => {
+            format!("Compare the number, as in `{} != 0`", text("x"))
+        }
+        _ => "Use a comparison, or a variable of type bool".to_string(),
+    };
+    let message = format!("The {} side of `{}` must be bool, found {}", side, op, ty);
+    Err(problem(expr.span(), message, hint))
+}
+
+/// How an expression such as `bits[0]` or `measure(q)` is written, for hints.
+fn place_text(expr: &Expr) -> Option<String> {
+    match expr {
+        Expr::Variable(name, _) => Some(name.clone()),
+        Expr::LiteralInt(i, _) => Some(i.to_string()),
+        Expr::Index(base, index, _) => {
+            Some(format!("{}[{}]", place_text(base)?, place_text(index)?))
+        }
+        Expr::MemberAccess(base, field, _) => Some(format!("{}.{}", place_text(base)?, field)),
+        Expr::Measure(qubit, _) => Some(format!("measure({})", place_text(qubit)?)),
+        _ => None,
+    }
 }
 
 /// How to get from a value of type `found` to one of type `wanted`.

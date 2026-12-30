@@ -58,12 +58,14 @@ fn ket_literal() {
 #[test]
 fn multi_character_operators_use_longest_match() {
     assert_eq!(
-        kinds("== != <= >= -> += -= *= /= ++ --"),
+        kinds("== != <= >= && || -> += -= *= /= ++ --"),
         vec![
             Token::OpEq,
             Token::OpNeq,
             Token::OpLe,
             Token::OpGe,
+            Token::OpAndAnd,
+            Token::OpOrOr,
             Token::Arrow,
             Token::OpAddAssign,
             Token::OpSubAssign,
@@ -72,6 +74,24 @@ fn multi_character_operators_use_longest_match() {
             Token::OpIncrement,
             Token::OpDecrement,
         ]
+    );
+    assert_eq!(
+        kinds("&&& ||| & & | |"),
+        vec![
+            Token::OpAndAnd,
+            Token::OpAnd,
+            Token::OpOrOr,
+            Token::OpOr,
+            Token::OpAnd,
+            Token::OpAnd,
+            Token::OpOr,
+            Token::OpOr,
+        ]
+    );
+    // Not the state `|0>`.
+    assert_eq!(
+        kinds("a||0>b")[1..4],
+        [Token::OpOrOr, Token::IntLiteral(0), Token::OpGt]
     );
 }
 

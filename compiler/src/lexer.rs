@@ -125,6 +125,10 @@ pub enum Token {
     OpAnd,
     #[token("|")]
     OpOr,
+    #[token("&&")]
+    OpAndAnd,
+    #[token("||")]
+    OpOrOr,
     #[token("^")]
     OpXor,
     #[token("!")]

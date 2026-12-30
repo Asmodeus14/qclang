@@ -94,9 +94,21 @@ struct Arm {
 /// A place that some measurement results do not get past.
 #[derive(Debug, Clone, Copy)]
 struct Divergence {
-    /// "`if`" or "loop"
-    what: &'static str,
+    what: Decider,
     at: SourceLoc,
+}
+
+/// What looks at the measurement result.
+#[derive(Debug, Clone, Copy)]
+enum Decider {
+    /// An `if` with a `return` in one branch.
+    If,
+    /// A loop with a `return`.
+    Loop,
+    /// The left side of `&&`.
+    And,
+    /// The left side of `||`.
+    Or,
 }
 
 /// Error marker; the message has already been pushed to `errors`.
@@ -524,9 +536,32 @@ impl QirBuilder {
     /// Guard every quantum operation against run-time-dependent control flow.
     fn check_unconditional(&mut self, at: SourceLoc) -> Lower<()> {
         if let Some(Divergence { what, at: cause }) = self.divergence {
-            let hint = match what {
-                "loop" => "Do the quantum operations before the loop",
-                _ => "Put the operation in an `else` instead",
+            let elsewhere = "Do it in a statement of its own before this one, or inside an `if`";
+            let (what, effect, label, hint) = match what {
+                Decider::If => (
+                    "`if`",
+                    "may return",
+                    "this may return first",
+                    "Put the operation in an `else` instead",
+                ),
+                Decider::Loop => (
+                    "loop",
+                    "may return",
+                    "this may return first",
+                    "Do the quantum operations before the loop",
+                ),
+                Decider::And => (
+                    "`&&`",
+                    "can skip it",
+                    "the right side only runs if this is true",
+                    elsewhere,
+                ),
+                Decider::Or => (
+                    "`||`",
+                    "can skip it",
+                    "the right side only runs if this is false",
+                    elsewhere,
+                ),
             };
             let error = Diagnostic::error(
                 Phase::Lowering,
@@ -534,8 +569,8 @@ impl QirBuilder {
                 "This quantum operation would run only for some measurement results",
                 hint,
             );
-            let detail = format!(", because the {} at line {} may return", what, cause.line);
-            return self.report(error.relate(&cause.into(), "this may return first", detail));
+            let detail = format!(", because the {} at line {} {}", what, cause.line, effect);
+            return self.report(error.relate(&cause.into(), label, detail));
         }
         Ok(())
     }
@@ -811,7 +846,7 @@ impl QirBuilder {
         if (then_flow == Flow::Return) != (else_flow == Flow::Return) {
             // Only the other branch reaches the code after the `if`.
             self.divergence.get_or_insert(Divergence {
-                what: "`if`",
+                what: Decider::If,
                 at: loc,
             });
             let (scopes, flow) = if then_flow == Flow::Return {
@@ -914,8 +949,10 @@ impl QirBuilder {
         }
         if returns {
             self.returned = Some(Val::Runtime);
-            self.divergence
-                .get_or_insert(Divergence { what: "loop", at });
+            self.divergence.get_or_insert(Divergence {
+                what: Decider::Loop,
+                at,
+            });
         }
         self.warn_classical_only(at, &capitalize(what));
         Ok(())
@@ -1270,6 +1307,22 @@ impl QirBuilder {
                 | BinaryOp::SubAssign
                 | BinaryOp::MulAssign
                 | BinaryOp::DivAssign => self.lower_assign(lhs, op, rhs, at, func),
+                BinaryOp::AndAnd => match self.eval(lhs, func)? {
+                    Val::Bool(false) => Ok(Val::Bool(false)),
+                    Val::Bool(true) => self.eval(rhs, func),
+                    measured => {
+                        let r = self.eval_skippable(rhs, Decider::And, lhs.span().into(), func)?;
+                        self.fold_binary(op, measured, r, at)
+                    }
+                },
+                BinaryOp::OrOr => match self.eval(lhs, func)? {
+                    Val::Bool(true) => Ok(Val::Bool(true)),
+                    Val::Bool(false) => self.eval(rhs, func),
+                    measured => {
+                        let r = self.eval_skippable(rhs, Decider::Or, lhs.span().into(), func)?;
+                        self.fold_binary(op, measured, r, at)
+                    }
+                },
                 BinaryOp::Add
                 | BinaryOp::Sub
                 | BinaryOp::Mul
@@ -1371,6 +1424,26 @@ impl QirBuilder {
         }
     }
 
+    /// The right side of `&&` or `||` when the left side, at `at`, depends on a measurement. It is
+    /// like the body of an `if` that is only decided when the circuit runs: a quantum operation
+    /// would have to be conditional, and what is assigned here may keep its old value.
+    fn eval_skippable(
+        &mut self,
+        expr: &Expr,
+        what: Decider,
+        at: SourceLoc,
+        func: &mut QirFunction,
+    ) -> Lower<Val> {
+        let skipped = self.scopes.clone();
+        let divergence = self.divergence;
+        self.divergence.get_or_insert(Divergence { what, at });
+        let value = self.eval(expr, func)?;
+        self.divergence = divergence;
+        let ran = std::mem::take(&mut self.scopes);
+        self.scopes = self.join_scopes(ran, skipped, at)?;
+        Ok(value)
+    }
+
     fn check_not_moved(&mut self, value: &Val, at: SourceLoc, func: &QirFunction) -> Lower<()> {
         let Some((qubit, moved_at)) = find_moved(value) else {
             return Ok(());
@@ -1434,11 +1507,12 @@ impl QirBuilder {
             (BinaryOp::Gt, _, _) => compare(Ordering::is_gt),
             (BinaryOp::Le, _, _) => compare(Ordering::is_le),
             (BinaryOp::Ge, _, _) => compare(Ordering::is_ge),
-            (BinaryOp::And, Bool(a), Bool(b)) => Some(Bool(*a && *b)),
-            (BinaryOp::Or, Bool(a), Bool(b)) => Some(Bool(*a || *b)),
+            (BinaryOp::And | BinaryOp::AndAnd, Bool(a), Bool(b)) => Some(Bool(*a && *b)),
+            (BinaryOp::Or | BinaryOp::OrOr, Bool(a), Bool(b)) => Some(Bool(*a || *b)),
             (BinaryOp::Xor, Bool(a), Bool(b)) => Some(Bool(*a ^ *b)),
             // The type checker allows only bool here, and assignments go to `lower_assign`.
             (BinaryOp::And | BinaryOp::Or | BinaryOp::Xor, _, _) => None,
+            (BinaryOp::AndAnd | BinaryOp::OrOr, _, _) => None,
             (
                 BinaryOp::Assign
                 | BinaryOp::AddAssign

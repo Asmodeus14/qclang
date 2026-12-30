@@ -71,6 +71,21 @@ fn comparison_and_logical_precedence() {
         show(&expr("a | b & c == d < e + f")),
         "(a Or (b And (c Eq (d Lt (e Add f)))))"
     );
+    // || < && < |
+    assert_eq!(
+        show(&expr("a || b && c | d & !e")),
+        "(a OrOr (b AndAnd (c Or (d And (Not e)))))"
+    );
+    assert_eq!(
+        show(&expr("a == b && c < d || e")),
+        "(((a Eq b) AndAnd (c Lt d)) OrOr e)"
+    );
+    assert_eq!(
+        show(&expr("a && b && c || d || e")),
+        "((((a AndAnd b) AndAnd c) OrOr d) OrOr e)"
+    );
+    assert_eq!(show(&expr("a && (b || c)")), "(a AndAnd (b OrOr c))");
+    assert_eq!(show(&expr("a = b || c")), "(a Assign (b OrOr c))");
 }
 
 #[test]
@@ -294,6 +309,7 @@ fn the_length_of_an_expression_is_limited() {
         sum(1001),
         sum(5_000),
         format!("let x: bool = true{};", " & true".repeat(1001)),
+        format!("let x: bool = true{};", " && true || true".repeat(501)),
         format!("let x: int = s{};", ".a".repeat(1001)),
         // It is the sum of the inner expressions that makes the tree.
         format!("let x: int = (1{0}){0};", " + 1".repeat(501)),
