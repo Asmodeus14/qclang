@@ -1,6 +1,6 @@
 # CLI configuration
 
-QCLang has **no configuration file**. Behaviour is controlled by command-line flags and a few environment variables. [`qclang.toml`](../language/modules.md#projects-with-several-folders), which is not in a release yet, describes a project and has no options.
+QCLang has **no configuration file**. Behaviour is controlled by command-line flags and a few environment variables. [`qclang.toml`](../language/modules.md#projects-with-several-folders) describes a project and has no options.
 
 ## Colour
 

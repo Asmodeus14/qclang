@@ -43,7 +43,7 @@ There are no other implicit conversions. `let i: int = 1.5;` is an error.
 | unary `-` | int/float | same |
 | unary `!` | bool | bool |
 
-`&&` and `||` come with the first version after 0.4.1. Qubits cannot be compared; measure them first. A `cbit` is not a `bool`: write `r == 1 && flag`.
+Qubits cannot be compared; measure them first. A `cbit` is not a `bool`: write `r == 1 && flag`.
 
 ## Checks performed
 

@@ -44,7 +44,7 @@ fn main() -> int {                   // the entry point lowered to OpenQASM
 * Parameters can be written `name: type` or `type name`. A `mut` prefix makes the parameter assignable.
 * An `inout` prefix, as in `inout q: qubit`, leaves the qubit or register [with the caller](affine-ownership.md#10-inout-qubits-come-back). The call has no mark: `plus(q[0]);`. `inout` is only special in front of a parameter and can still be used as a name.
 * `-> type` can be left out for a function that returns nothing. `-> ()` means the same.
-* Imports come first, and `pub` in front of `fn` lets other files call the function. See [Modules](modules.md), which are not in a release yet, only on `master`:
+* Imports come first, and `pub` in front of `fn` lets other files call the function. See [Modules](modules.md):
 
 ```rust
 import std::states;
@@ -112,8 +112,6 @@ Blocks, brackets, types and signs can be at most 200 levels deep inside each oth
 
 `&&`, `||`, `&` and `|` take two `bool` values. [Classical control flow](classical-control-flow.md#-and-) describes when the right side of `&&` and `||` is skipped. There is no `&&=` and no `||=`: write `a = a && b;`. `^`, `++` and `--` are recognised by the lexer but are **not** valid in expressions.
 
-> `&&` and `||` are **not in a release yet.** They work on the `master` branch, and come with the first version after 0.4.1. In 0.4.1, use `&` and `|`.
-
 `&&` and `||` bind less tightly than `&` and `|`, so each side can contain them: `a | b && c` means `(a | b) && c`.
 
 Other forms: tuples `(1, true)`, struct literals `Node { id: 1, q: |0> }`, parentheses for grouping.
@@ -130,7 +128,7 @@ Calls whose name is a gate are parsed as gate applications. Gate names are case-
 ```rust
 H(q);  X(q);  Y(q);  Z(q);  S(q);  Sdg(q);  T(q);  Tdg(q);  SX(q);
 P(angle, q);  RX(angle, q);  RY(angle, q);  RZ(angle, q);   // the angle comes first
-U(theta, phi, lambda, q);                                   // after 0.4.1, not in a release yet
+U(theta, phi, lambda, q);                                   // every gate on one qubit
 CNOT(control, target);  CY(control, target);  CZ(control, target);  CH(control, target);
 CP(angle, control, target);  CRX(angle, control, target);   // also CRY and CRZ
 SWAP(a, b);  CCX(control1, control2, target);  CSWAP(control, a, b);

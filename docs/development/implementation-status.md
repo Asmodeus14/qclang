@@ -1,6 +1,6 @@
 # Implementation status
 
-Last checked on 2026-12-29 against `master` (version 0.4.1). A feature is marked **Implemented** only if it is lowered correctly end-to-end *and* covered by tests.
+Last checked on 2026-12-30 against `master` (version 0.5.0). A feature is marked **Implemented** only if it is lowered correctly end-to-end *and* covered by tests.
 
 Legend: **Implemented** · **Partially implemented** · **Experimental** · **Planned** · **Not implemented**
 
@@ -10,7 +10,7 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 |---|---|---|---|---|
 | Lexer with accurate positions and error reporting | Implemented | `lexer.rs` | `tests/lexer.rs` | ASCII identifiers only; no string escapes; `t.0.1` lexes `0.1` as a float |
 | Parser with recovery | Implemented | `parser.rs` | `tests/parser.rs` | indexing only on names; no postfix after a struct literal |
-| `&&`, `\|\|` | Implemented after 0.4.1, not in a release yet | `parser.rs`, `analyzer.rs`, ownership checker, `qir/builder.rs` | `tests/logic.rs`, `tests/golden/logic.qc` | two measured bits need two `if`s; no `&&=`; not in the values of a promise |
+| `&&`, `\|\|` | Implemented | `parser.rs`, `analyzer.rs`, ownership checker, `qir/builder.rs` | `tests/logic.rs`, `tests/golden/logic.qc` | two measured bits need two `if`s; no `&&=`; not in the values of a promise |
 | `^`, `++`, `--` operators | Not implemented | `lexer.rs` | — | lexed, rejected by the parser |
 | Limits on nesting and expression length | Implemented | `parser.rs`, `MAX_CALL_NESTING` in the builder | `tests/parser.rs`, `tests/lowering.rs`, `wasm/tests/api.rs` | 200 levels, 1,000 operators |
 | Tuple destructuring | Not implemented | `parser.rs` | `tests/parser.rs` | reported as unsupported |
@@ -24,8 +24,8 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | Affine: loops | Implemented | ownership checker + verifier | `tests/affine.rs` | rejects consuming outer values even in 1-iteration loops |
 | Gates on a dropped qubit | Implemented | ownership checker | `tests/affine.rs` | not in `main`; a call counts as a use; a helper qubit that is still entangled is found only by a promise |
 | Ownership across calls (passing and returning qubits) | Implemented | ownership checker, builder | `tests/affine.rs`, `tests/stage1/` | without `inout`, an element passed as `q[i]` cannot be put back into its register |
-| `import`, `pub fn`, several files | Implemented after 0.4.1, not in a release yet | `modules.rs`, `disk.rs`, `parser.rs` | `tests/modules.rs`, `tests/cli_modules.rs`, `tests/ui`, `examples/modules/` | functions only, no structs or types from other files; files in the folder of the program and below; no packages |
-| The library `std` | Partially implemented after 0.4.1, not in a release yet | `std/`, `modules.rs::STD` | `tests/std_library.rs`, `tests/golden/std_library.qc` | two functions: `gates::ccz` and `states::ghz3` |
+| `import`, `pub fn`, several files | Implemented | `modules.rs`, `disk.rs`, `parser.rs` | `tests/modules.rs`, `tests/cli_modules.rs`, `tests/ui`, `examples/modules/` | functions only, no structs or types from other files; files in the folder of the program and below; no packages |
+| The library `std` | Partially implemented | `std/`, `modules.rs::STD` | `tests/std_library.rs`, `tests/golden/std_library.qc` | two functions: `gates::ccz` and `states::ghz3` |
 | `inout` parameters: the qubit stays with the caller | Implemented | ownership checker, `inline_call` in the builder | `tests/inout.rs`, `tests/ui` | only `qubit` and `qreg[n]`, no structs or tuples |
 
 ## Lowering and IR
@@ -68,7 +68,7 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | A register for each variable (ST-1) | Implemented | `codegen/registers.rs`, `qir/builder.rs` | `tests/registers.rs`, `tests/golden.rs` | a declaration in a loop makes a register in each round |
 | Gates `h x y z s t rx ry rz cx swap` | Implemented | all layers | `tests/gates.rs`, `tests/golden.rs`, `tests/execution.rs` | |
 | Gates `sdg tdg sx p cy cz ch cp crx cry crz ccx cswap` | Implemented | all layers | the same | a function of the same name replaces them |
-| `U(θ, φ, λ, q)` | Implemented after 0.4.1, not in a release yet | all layers up to `qir/operations.rs` | `tests/gates.rs`, `tests/golden/u_gate.qc`, Qiskit script | written as `p ry p`; no `CU`; a function of the same name replaces it |
+| `U(θ, φ, λ, q)` | Implemented | all layers up to `qir/operations.rs` | `tests/gates.rs`, `tests/golden/u_gate.qc`, Qiskit script | written as `p ry p`; no `CU`; a function of the same name replaces it |
 | `PI` | Planned (ST-4) | — | — | |
 | Statistics and depth | Implemented | codegen | `tests/lowering.rs`, `tests/cli.rs` | |
 | Comparison with Qiskit | Implemented | `tests/stage1/` | itself | runs in CI, together with `script/validate_qasm.py` |
@@ -95,5 +95,5 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | WebAssembly build (`check_and_compile`, `simulate`) | Implemented | `wasm/` | `wasm/tests/api.rs`, `wasm/parity.mjs` | needs its own build step |
 | Playground in the browser | Implemented | `playground/`, `.github/workflows/pages.yml` | `playground/tests/` | CI tests it in Chrome only; one file, so it can import `std` but no other file |
 | Five lessons in the playground | Implemented | `playground/src/lessons/` | `lessons.rs`, `playground/tests/` | |
-| Projects (`qclang.toml` with `name` and `version`) | Implemented after 0.4.1, not in a release yet | `project.rs`, `disk.rs` | `tests/project.rs` | `main`, `[dependencies]`, `qclang new`, `build` and `fetch` are planned |
+| Projects (`qclang.toml` with `name` and `version`) | Implemented | `project.rs`, `disk.rs` | `tests/project.rs` | `main`, `[dependencies]`, `qclang new`, `build` and `fetch` are planned |
 | LSP, editor plugins, packages from other projects | Planned | — | — | |

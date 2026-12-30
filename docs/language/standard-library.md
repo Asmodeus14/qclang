@@ -2,7 +2,7 @@
 
 `std` is part of the compiler. It needs no installation, no network and no path, and works in the same way in the program, the Python package and the [playground](https://asmodeus14.github.io/qclang/playground/).
 
-> **Not in a release yet.** The library works on the `master` branch, and comes with the first version after 0.4.1. It starts with one function in each of two modules. The [RFC](../development/rfc-stdlib-and-modules.md#step-5-the-library) lists what is planned.
+The library needs version 0.5.0 or newer. It starts with one function in each of two modules. The [RFC](../development/rfc-stdlib-and-modules.md#step-5-the-library) lists what is planned.
 
 ```rust
 import std::gates;

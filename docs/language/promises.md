@@ -282,7 +282,7 @@ The flag needs version 0.4.0 or newer. Run the command as a step of its own, so 
 
 * `main` cannot have a promise, because it returns no qubits or bits. Move the circuit into a function.
 * A parameter that holds both qubits and numbers, such as a struct with a `qubit` and an `int`, cannot get an input.
-* `same as` can name a function of a [module](modules.md): `expect exactly same as gates::ccz`. This is not in a release yet, only on `master`.
+* `same as` can name a function of a [module](modules.md): `expect exactly same as gates::ccz`.
 * `given`, `expect`, `any`, `same`, `as`, `input` and `exactly` are only special inside a promise. They can still be used as names. If there is a function called `input`, `same as input` is an error, because it could mean either.
 * Digits are read as a number first, and 20 digits that start with 1 are out of range. Use the ket form for them: `given |1010...>`.
 * Promises are checked before `-O`, which removes gates on qubits that are never measured.

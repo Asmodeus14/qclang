@@ -1,6 +1,6 @@
 # RFC: modules and a standard library
 
-**Status:** proposal of 27 December 2026, changed on 28 and 29 December. The rules of steps 2, 3 and 4 are decided. Steps 1 to 4 have code: 1, 2 and 4 are in version 0.4.0, and [step 3](#step-3-modules) is on `master`, but not in a release yet. Of [step 5](#step-5-the-library), two functions exist. Nothing else on this page works yet, unless it says so.
+**Status:** proposal of 27 December 2026, changed on 28 and 29 December. The rules of steps 2, 3 and 4 are decided. Steps 1 to 4 have code: 1, 2 and 4 are in version 0.4.0, and [step 3](#step-3-modules) is in version 0.5.0. Of [step 5](#step-5-the-library), two functions exist. Nothing else on this page works yet, unless it says so.
 
 QCLang programs are single files, and every program starts from zero. In the [bug contest](../../benchmarks/stage3/RESULTS.md), eleven of 20 programs had to build a Toffoli or a controlled rotation before they could begin. This page plans two things that belong together: programs with several files, and a library `std` that comes with the compiler. The [plan for version 1.0](rfc-standalone-v1-architecture.md#what-this-changes-in-earlier-plans) goes on from here. Three points of this page changed with it, and are decided: [`pub`](#which-name-means-what) for functions that other files may call, `q[a..b]` for slices, and [when `qclang.toml` comes](#step-6-what-waits-and-for-what).
 
@@ -10,7 +10,7 @@ QCLang programs are single files, and every program starts from zero. In the [bu
 2. The steps are: [core gates](#step-1-core-gates-st-4), [named registers](#step-2-named-registers-st-1), [modules](#step-3-modules), [`inout` parameters](#step-4-qubits-that-come-back-inout), then [the library](#step-5-the-library).
 3. Functions of another file are always called with the name of the file in front: `states::bell(a, b);`. So a new library function can never change what an old program means.
 4. Every library function has a [promise](../language/promises.md), and CI checks all of them on every change.
-5. Generics, `controlled` and `adjoint`, and register slices [wait](#step-6-what-waits-and-for-what) until something specific needs them. The manifest `qclang.toml` comes last, after modules and `std` work without it. Its first part is on `master`.
+5. Generics, `controlled` and `adjoint`, and register slices [wait](#step-6-what-waits-and-for-what) until something specific needs them. The manifest `qclang.toml` comes last, after modules and `std` work without it. Its first part is in version 0.5.0.
 
 ## Where things stand
 
@@ -197,7 +197,7 @@ The pull request for this step therefore also
 
 ## Step 3: modules
 
-**Done** on `master`, and not in a release yet. [Modules](../language/modules.md) is the page for users. Five points were open, and are decided since 29 December 2026:
+**Done**, in version 0.5.0. [Modules](../language/modules.md) is the page for users. Five points were open, and are decided since 29 December 2026:
 
 | Point | Decision |
 |---|---|
@@ -557,7 +557,7 @@ It would use the label `enhancement`, and a new label `std`.
 | **`controlled` and `adjoint`** (LT-2) | `std` has three pairs such as `qft3` and `inverse_qft3` that are kept in step by hand |
 | **Register slices** `q[a..b]` | sizes as parameters exist. Without them, a slice saves little. The form is decided: `q[b]` is [not part of it](rfc-standalone-v1-architecture.md#slices) |
 | **Own `gate` definitions in the output** | the importer with the fix for issue 70 is on PyPI, and the output of a real program is too long to read |
-| **A manifest `qclang.toml`** | modules and `std` work without it, which they do now. [The first part](rfc-standalone-v1-architecture.md#what-the-manifest-does-today) is on `master`: a name, a version, and the folder of the project as the limit for imports. Dependencies wait. This is decided: it is the last part of [the same milestone](rfc-standalone-v1-architecture.md#m2-projects-and-modules-v05). A single file, relative paths and `std` never need one |
+| **A manifest `qclang.toml`** | modules and `std` work without it, which they do now. [The first part](rfc-standalone-v1-architecture.md#what-the-manifest-does-today) is in version 0.5.0: a name, a version, and the folder of the project as the limit for imports. Dependencies wait. This is decided: it is the last part of [the same milestone](rfc-standalone-v1-architecture.md#m2-projects-and-modules-v05). A single file, relative paths and `std` never need one |
 | **A registry** | see [Why one repository](#why-one-repository) |
 
 ## Open questions

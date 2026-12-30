@@ -8,7 +8,7 @@ These eight tasks for the compiler follow the stabilisation pass of November 202
 | 2 | Prune unused IR operations; rename `qir/` to avoid confusion with QIR-Alliance QIR | IM-3 | — | S |
 | 3 | ~~Named quantum and classical registers in OpenQASM output~~ **done** | ST-1 | 1 | M |
 | 4 | ~~Function inlining with ownership transfer and a recursion check~~ **done** | ST-2 | 1 | M |
-| 5 | ~~Gates `Sdg Tdg CZ CCX` and controlled rotations~~ **done**, and `U` after 0.4.1; a `PI` constant is open | ST-4 | — | S |
+| 5 | ~~Gates `Sdg Tdg CZ CCX` and controlled rotations~~ **done**, and `U` in 0.5.0; a `PI` constant is open | ST-4 | — | S |
 | 6 | ~~Classical feed-forward with OpenQASM 3 `if`~~ **done** | ST-3 | 4 | L |
 | 7 | Stable textual IR and IR-level golden tests | ST-5 | 1, 2 | M |
 | 8 | Commutation-aware gate cancellation on a circuit DAG | MT-1 | 5, 7 | L |
@@ -34,7 +34,7 @@ Original plan:
 * `inline_call` in `qir/builder.rs` lowers the function's body at each call. `SemanticAnalyzer::check_recursion` rejects recursion. See [Functions](../language/classical-control-flow.md#functions).
 
 ## 5. Gate set (partly done)
-* Done: `Sdg Tdg SX P CY CZ CH CP CRX CRY CRZ CCX CSWAP`, and after 0.4.1 `U`. Open: `PI`.
+* Done: `Sdg Tdg SX P CY CZ CH CP CRX CRY CRZ CCX CSWAP`, and in 0.5.0 `U`. Open: `PI`.
 * Follow the "New gate" checklist in [contributing.md](contributing.md) for each gate.
 * `PI` is a predefined immutable `float`.
 * **Done when:** each gate has golden, lowering and equivalence coverage, and cancellation includes `S·Sdg`, `T·Tdg` and `CZ·CZ`.

@@ -210,30 +210,30 @@ jobs:
 
             `qclang --version` shows whether it works. For other systems, [build from source](https://github.com/Asmodeus14/qclang/blob/${{ github.ref_name }}/docs/getting-started/installation.md).
 
-            ## New in 0.4.1
+            ## New in 0.5.0
 
-            * **`qclang update` checks what it installs.** The SHA-256 checksum of the download must be the one that GitHub lists. It asks before it replaces the program, and no answer means no. **Scripts need the new option `--yes`.**
-            * **A program from pip is left to pip.** There, `qclang update` stops and names the command.
-            * **Options that would do nothing are an error**, such as `qclang run` with `--shots` but without `--provider`, or `qclang benchmark -i 0`.
-            * The Qiskit helper script runs from a private temporary directory for each run.
-            * The documentation describes how to [uninstall](https://github.com/Asmodeus14/qclang/blob/${{ github.ref_name }}/docs/getting-started/installation.md#uninstalling) QCLang, and what to do if an older copy still runs.
+            * **Programs with several files.** `import "lib/adders.qc";` makes the functions of another file available as `adders::half(a, b);`. Only functions with `pub fn` can be called from other files. See [Modules](https://github.com/Asmodeus14/qclang/blob/${{ github.ref_name }}/docs/language/modules.md).
+            * **A library, `std`**, inside the program. It starts with `states::ghz3` and `gates::ccz`. See [the library](https://github.com/Asmodeus14/qclang/blob/${{ github.ref_name }}/docs/language/standard-library.md).
+            * **`qclang.toml`** describes a project with a `name` and optionally a `version`. Its programs can import files from every folder of the project.
+            * **`&&` and `||`** skip the right side if the left side already decides the result.
+            * **The gate `U(theta, phi, lambda, q)`** is every gate on one qubit. In the output it is `p`, `ry` and `p`, and counts as three gates.
+            * **Fixed: some loops that depend on a measurement compiled to a wrong circuit** without an error, such as `while (measure(q[i]) == 1) { i += 1; }`. They are errors now.
 
-            The language and the output of the compiler are the same as in 0.4.0. To update, use `pip install --upgrade qclang`, or `qclang update --latest` for the program from this page.
+            To update, use `pip install --upgrade qclang`, or `qclang update --latest` for the program from this page.
 
-            ## New in 0.4.0
+            ## Coming from 0.4.1
 
-            * **13 more gates**, such as `CZ`, `CCX` (Toffoli), `CSWAP` and the controlled rotations.
-            * **`inout` parameters.** `fn plus(inout q: qubit) { H(q); }` works like a gate: the qubit stays with the caller.
-            * **Names in the output.** The registers in the OpenQASM code have the names of your variables. This can break Python code, see below.
-            * **`--fail-on-unchecked`** for `check` and `test` makes CI fail if a promise was too large to check.
-            * **`pip install "qclang[qiskit]"`** also installs what `qclang run` needs for Qiskit's simulators.
+            Programs do not have to change, with these exceptions. The output of all others is the same.
 
-            ## Coming from v0.3.0
+            * **Loops that depend on a measurement.** A gate or a measurement in the condition of such a loop is an error. A variable that is assigned in a condition or range in such a loop depends on the measurement afterwards. New: such a loop can call functions without qubits.
+            * **`qclang.toml`.** A mistake in this file stops every program in its folder and below. 0.4.1 ignored the file.
+            * **Files without `main`** pass `qclang check` and `qclang test`. `compile` and `run` still need a `main`.
 
-            * **Breaking: the output has a register for each variable**, instead of one `q` and one `c`. In Python, replace `result[0].data.c` with `result[0].join_data()`. If a program has a variable `c` next to other measured variables, `data.c` gives no error, but holds only the bits of that variable.
-            * **`qclang compile -o DIR` keeps the directories** of programs from different directories, so some files are in a new place. If two programs would write the same file, nothing is written, and the exit status is 1.
+            ## Coming from an older version
 
-            Version 0.2.1 is older and wrote OpenQASM 2.0. Coming from there, also read what changed in 0.3.0.
+            * **From 0.4.0:** `qclang update --latest` and `--tag` need `--yes` in a script. Options that would do nothing are an error, such as `qclang run` with `--shots` but without `--provider`.
+            * **From 0.3.0: the output has a register for each variable**, instead of one `q` and one `c`. In Python, replace `result[0].data.c` with `result[0].join_data()`. If a program has a variable `c` next to other measured variables, `data.c` gives no error, but holds only the bits of that variable. `qclang compile -o DIR` also keeps the directories of programs from different directories.
+            * **From 0.2.1:** it wrote OpenQASM 2.0. Read what changed in 0.3.0 too.
 
             ## What it does
 
@@ -247,6 +247,6 @@ jobs:
 
             * **Comparison with Guppy and Q#.** In a test with 20 real quantum bugs, chosen before any of them was tried, QCLang caught 19. Guppy and Q# caught all 20, so QCLang did not reach the pass mark that we had set. It needed 38 lines of tests, against 103 and 136, but its programs were longer. Two things were fixed afterwards: the missed bug (B01) is a compile error now, and a misleading hint (B12) is corrected. The score stays 19. See the [full results](https://github.com/Asmodeus14/qclang/blob/${{ github.ref_name }}/benchmarks/stage3/RESULTS.md).
             * **IBM hardware is untested.** `qclang run --provider ibm` has never been tried on the live IBM Quantum service. The simulators `local`, `qiskit-sim` and `ibm-fake` work.
-            * **Gates.** There is no general one-qubit gate `U` and no constant `PI` yet.
+            * **Not in 0.5.0:** the constant `PI`, the remainder `%`, the gates `CU`, `U1`, `U2` and `U3`, importing a `struct` or a `type`, and `main` and `[dependencies]` in `qclang.toml`.
 
             The [changelog](https://github.com/Asmodeus14/qclang/blob/${{ github.ref_name }}/CHANGELOG.md) lists every change.
