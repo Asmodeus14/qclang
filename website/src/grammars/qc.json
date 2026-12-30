@@ -59,7 +59,7 @@
         { "name": "constant.language.qc", "match": "\\b(true|false)\\b" },
         {
           "name": "support.function.gate.qc",
-          "match": "\\b(?i:cnot|cy|cz|ch|cp|crx|cry|crz|swap|ccx|cswap|sdg|tdg|sx|rx|ry|rz|h|x|y|z|s|t|p)\\b(?=\\s*\\()|\\bmeasure\\b(?=\\s*\\()"
+          "match": "\\b(?i:cnot|cy|cz|ch|cp|crx|cry|crz|swap|ccx|cswap|sdg|tdg|sx|rx|ry|rz|h|x|y|z|s|t|p|u)\\b(?=\\s*\\()|\\bmeasure\\b(?=\\s*\\()"
         },
         { "name": "constant.numeric.qc", "match": "\\b[0-9]+(\\.[0-9]*)?" }
       ]

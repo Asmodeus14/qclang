@@ -12,7 +12,7 @@ export const KEYWORDS = new Set(
   ).split(" "),
 );
 export const GATES = new Set(
-  "h x y z s sdg t tdg sx p rx ry rz cnot cy cz ch cp crx cry crz swap ccx cswap".split(" "),
+  "h x y z s sdg t tdg sx p rx ry rz u cnot cy cz ch cp crx cry crz swap ccx cswap".split(" "),
 );
 
 interface State {

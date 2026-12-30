@@ -54,6 +54,8 @@ pub enum Gate {
     RX(Box<Expr>),
     RY(Box<Expr>),
     RZ(Box<Expr>),
+    /// Any gate on one qubit: `U(theta, phi, lambda, q)` is `P(lambda, q); RY(theta, q); P(phi, q);`.
+    U(Box<Expr>, Box<Expr>, Box<Expr>),
     // The control comes first.
     CNOT,
     CY,
@@ -518,7 +520,8 @@ impl Gate {
             | Gate::P(_)
             | Gate::RX(_)
             | Gate::RY(_)
-            | Gate::RZ(_) => 1,
+            | Gate::RZ(_)
+            | Gate::U(..) => 1,
             Gate::CNOT
             | Gate::CY
             | Gate::CZ
@@ -535,6 +538,7 @@ impl Gate {
     /// Like [`Gate::angles`], to change them.
     pub fn angles_mut(&mut self) -> Vec<&mut Expr> {
         match self {
+            Gate::U(theta, phi, lambda) => vec![theta, phi, lambda],
             Gate::P(angle)
             | Gate::RX(angle)
             | Gate::RY(angle)
@@ -565,6 +569,7 @@ impl Gate {
     /// The angles, which come before the qubits.
     pub fn angles(&self) -> Vec<&Expr> {
         match self {
+            Gate::U(theta, phi, lambda) => vec![theta, phi, lambda],
             Gate::P(angle)
             | Gate::RX(angle)
             | Gate::RY(angle)

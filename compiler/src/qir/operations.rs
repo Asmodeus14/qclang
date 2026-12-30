@@ -135,6 +135,18 @@ impl QirGate {
             AstGate::RX(_) => angle.map(QirGate::RX),
             AstGate::RY(_) => angle.map(QirGate::RY),
             AstGate::RZ(_) => angle.map(QirGate::RZ),
+            // As a product of matrices, this is P(phi) · RY(theta) · P(lambda). Not `U3`: the `u3`
+            // of OpenQASM and its built-in `U` have other global phases.
+            AstGate::U(..) => {
+                let &[theta, phi, lambda] = angles else {
+                    return None;
+                };
+                return Some(vec![
+                    QirGate::P(lambda),
+                    QirGate::RY(theta),
+                    QirGate::P(phi),
+                ]);
+            }
             AstGate::CNOT => Some(QirGate::CNOT),
             AstGate::CY => Some(QirGate::CY),
             AstGate::CZ => Some(QirGate::CZ),

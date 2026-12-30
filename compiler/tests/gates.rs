@@ -10,6 +10,9 @@ use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_4};
 /// The angle of every gate in [`matrices`] that has one.
 const ANGLE: f64 = 0.7;
 
+/// The angles of `U`: theta, phi and lambda. None of them can stand for another one.
+const THREE: [f64; 3] = [1.1, 0.4, -2.3];
+
 /// Name, number of qubits, matrix. As in a book: the first operand is the digit on the left, so the
 /// rows and columns are |00>, |01>, |10>, |11>.
 fn matrices() -> Vec<(&'static str, usize, Vec<Vec<C>>)> {
@@ -19,6 +22,13 @@ fn matrices() -> Vec<(&'static str, usize, Vec<Vec<C>>)> {
     let phase = |angle: f64| c(angle.cos(), angle.sin());
     let (cos, sin) = (c((ANGLE / 2.0).cos(), 0.0), c((ANGLE / 2.0).sin(), 0.0));
     let (plus, minus) = (c(0.5, 0.5), c(0.5, -0.5));
+    // As in the documentation of `UGate` in Qiskit.
+    let [theta, phi, lambda] = THREE;
+    let (near, far) = (c((theta / 2.0).cos(), 0.0), c((theta / 2.0).sin(), 0.0));
+    let u = vec![
+        vec![near, -phase(lambda) * far],
+        vec![phase(phi) * far, phase(phi + lambda) * near],
+    ];
     let one = |a, b, c, d| vec![vec![a, b], vec![c, d]];
     // The control is the digit on the left, so the matrix is in the lower right corner.
     let two = |a, b, c, d| {
@@ -56,6 +66,7 @@ fn matrices() -> Vec<(&'static str, usize, Vec<Vec<C>>)> {
         ("RX", 1, one(cos, -i * sin, -i * sin, cos)),
         ("RY", 1, one(cos, -sin, sin, cos)),
         ("RZ", 1, one(phase(-ANGLE / 2.0), o, o, phase(ANGLE / 2.0))),
+        ("U", 1, u),
         ("CNOT", 2, two(o, l, l, o)),
         ("CY", 2, two(o, -i, i, o)),
         ("CZ", 2, two(l, o, o, -l)),
@@ -70,17 +81,19 @@ fn matrices() -> Vec<(&'static str, usize, Vec<Vec<C>>)> {
     ]
 }
 
-fn has_angle(gate: &str) -> bool {
-    matches!(
-        gate,
-        "P" | "RX" | "RY" | "RZ" | "CP" | "CRX" | "CRY" | "CRZ"
-    )
+/// The angles that [`apply`] writes in front of the qubits.
+fn angles(gate: &str) -> &'static [f64] {
+    match gate {
+        "P" | "RX" | "RY" | "RZ" | "CP" | "CRX" | "CRY" | "CRZ" => &[ANGLE],
+        "U" => &THREE,
+        _ => &[],
+    }
 }
 
 /// `CRX(0.7, a, b);` for the operands `a` and `b`.
 fn apply(gate: &str, operands: &[String]) -> String {
-    let angle = has_angle(gate).then(|| ANGLE.to_string());
-    let args: Vec<String> = angle.into_iter().chain(operands.iter().cloned()).collect();
+    let angles = angles(gate).iter().map(f64::to_string);
+    let args: Vec<String> = angles.chain(operands.iter().cloned()).collect();
     format!("{}({});", gate, args.join(", "))
 }
 
@@ -335,10 +348,11 @@ fn a_missing_or_extra_operand_is_an_error() {
     for (gate, n, _) in matrices() {
         for count in [n - 1, n + 1] {
             let qubits: Vec<usize> = (0..count).collect();
-            let message = match (has_angle(gate), n) {
-                (true, _) => format!("{} gate expects {} arguments (angle", gate, n + 1),
-                (false, 1) => format!("Gate {} expects 1 qubit argument,", gate),
-                (false, _) => format!("Gate {} expects {} qubit arguments,", gate, n),
+            let message = match (angles(gate).len(), n) {
+                (0, 1) => format!("Gate {} expects 1 qubit argument,", gate),
+                (0, _) => format!("Gate {} expects {} qubit arguments,", gate, n),
+                (1, _) => format!("{} gate expects {} arguments (angle", gate, n + 1),
+                _ => "U gate expects 4 arguments (theta, phi, lambda and qubit)".to_string(),
             };
             err(
                 &main_with(&format!(
@@ -348,7 +362,7 @@ fn a_missing_or_extra_operand_is_an_error() {
                 &message,
             );
         }
-        if has_angle(gate) {
+        if angles(gate).len() == 1 {
             let qubits = ["q[0]", "q[1]"][..n].join(", ");
             for angle in ["true", "q[2]", "\"pi\""] {
                 err(
@@ -375,7 +389,8 @@ fn only_gates_on_one_qubit_take_a_whole_register() {
             call
         ));
         if n == 1 {
-            assert_eq!(body(&ok(&src)).len(), 2, "{}", gate);
+            let lines = if gate == "U" { 3 } else { 1 };
+            assert_eq!(body(&ok(&src)).len(), 2 * lines, "{}", gate);
         } else {
             err(&src, "whole register");
         }
@@ -426,4 +441,247 @@ fn the_names_of_the_older_gates_are_reserved() {
             assert_eq!(result.is_err(), old, "{}: {:?}", name, result);
         }
     }
+}
+
+// -------------------------------------------------------------------- `U`
+
+/// The errors for a function on one qubit that has to do the same as `built`.
+fn compared(how: &str, gates: &str, built: &str) -> Result<String, Vec<String>> {
+    compile(&format!(
+        "fn built(inout q: qubit) {{ {built} }}
+         fn f(inout q: qubit) given any expect {how} as built {{ {gates} }}
+         fn main() -> int {{ return 0; }}"
+    ))
+}
+
+#[test]
+fn u_is_every_gate_on_one_qubit() {
+    let pi = std::f64::consts::PI;
+    let half = pi / 2.0;
+    let general = "U(1.1, 0.4, -2.3, q);";
+    for (gates, built) in [
+        (format!("U({pi}, 0, {pi}, q);"), "X(q);".to_string()),
+        (format!("U({pi}, {half}, {half}, q);"), "Y(q);".to_string()),
+        (format!("U(0, 0, {pi}, q);"), "Z(q);".to_string()),
+        (format!("U({half}, 0, {pi}, q);"), "H(q);".to_string()),
+        // Only the sum counts without a rotation.
+        ("U(0, 0.3, 0.4, q);".to_string(), "P(0.7, q);".to_string()),
+        ("U(0.7, 0, 0, q);".to_string(), "RY(0.7, q);".to_string()),
+        (
+            format!("U(0.7, -{half}, {half}, q);"),
+            "RX(0.7, q);".to_string(),
+        ),
+        // The order of the three gates that the output has.
+        (
+            general.to_string(),
+            "P(-2.3, q); RY(1.1, q); P(0.4, q);".to_string(),
+        ),
+        // The inverse: all signs change, and the outer two swap places.
+        (
+            format!("{general} U(-1.1, 2.3, -0.4, q);"),
+            "P(0, q);".to_string(),
+        ),
+    ] {
+        if let Err(errors) = compared("exactly same", &gates, &built) {
+            panic!("{}\n{}", gates, errors.join("\n"));
+        }
+    }
+    // Every other place for an angle is another gate, also up to a global phase.
+    for wrong in [
+        "U(1.1, -2.3, 0.4, q);",
+        "U(0.4, 1.1, -2.3, q);",
+        "U(-2.3, 0.4, 1.1, q);",
+        "U(-1.1, 0.4, -2.3, q);",
+        "U(1.1, -0.4, -2.3, q);",
+        "U(1.1, 0.4, 2.3, q);",
+    ] {
+        for how in ["same", "exactly same"] {
+            let errors = compared(how, wrong, general).expect_err(wrong);
+            assert!(
+                errors[0].contains("does not do what it promises"),
+                "{errors:?}"
+            );
+        }
+    }
+}
+
+/// The names `U` and `u3` stand for other global phases in OpenQASM.
+#[test]
+fn the_global_phase_of_u_is_the_one_of_qiskit() {
+    let general = "U(1.1, 0.4, -2.3, q);";
+    let turns = "RZ(-2.3, q); RY(1.1, q); RZ(0.4, q);";
+    // `u3` in `stdgates.inc` is this one.
+    assert!(compared("same", general, turns).is_ok());
+    assert!(compared("exactly same", general, turns).is_err());
+    // The built-in `U` of OpenQASM 3 has a factor of e^(i theta/2). `X P X P` multiplies by
+    // e^(i angle).
+    let factor = |angle: f64| format!("{general} X(q); P({angle}, q); X(q); P({angle}, q);");
+    assert!(compared("same", general, &factor(0.55)).is_ok());
+    assert!(compared("exactly same", general, &factor(0.55)).is_err());
+    assert!(compared("exactly same", general, &factor(0.0)).is_ok());
+    // So the output has neither of the two names.
+    let qasm = ok(&main_with(&format!("qubit q = |0>; {general}")));
+    assert_eq!(
+        body(&qasm),
+        ["p(-2.3) q[0];", "ry(1.1) q[0];", "p(0.4) q[0];"]
+    );
+
+    // Amplitudes: the two columns of the matrix, with five digits.
+    for (given, state) in [
+        (0, "0.85252|0> + (0.48143 + 0.20354i)|1>"),
+        (1, "(0.34825 + 0.38977i)|0> + (-0.27561 - 0.80674i)|1>"),
+    ] {
+        let program = |state: &str| {
+            format!(
+                "fn f(inout q: qubit) given {given} expect exactly {state} {{ {general} }}
+                 fn main() -> int {{ return 0; }}"
+            )
+        };
+        ok(&program(state));
+        for wrong in [
+            state.replacen("0.", "-0.", 1),
+            state.replace(" + (", " - ("),
+        ] {
+            err(&program(&wrong), "does not do what it promises");
+        }
+    }
+}
+
+#[test]
+fn u_takes_any_number_as_an_angle() {
+    let src = main_with(
+        "qubit q = |0>; let t: float = 0.5; let n: int = 3;
+         for i in range(0, 2) { U(t * i, 2 * n, -t, q); } u(n, 0, 1 / 4.0, q);",
+    );
+    let lines = [
+        ["p(-0.5) q[0];", "ry(0) q[0];", "p(6) q[0];"],
+        ["p(-0.5) q[0];", "ry(0.5) q[0];", "p(6) q[0];"],
+        ["p(0.25) q[0];", "ry(3) q[0];", "p(0) q[0];"],
+    ];
+    assert_eq!(body(&ok(&src)), lines.concat());
+
+    // A register gets the gate on each qubit, one after the other.
+    assert_eq!(
+        body(&ok(&main_with("qreg q[2] = |00>; U(0.1, 0.2, 0.3, q);"))),
+        [
+            "p(0.3) q[0];",
+            "ry(0.1) q[0];",
+            "p(0.2) q[0];",
+            "p(0.3) q[1];",
+            "ry(0.1) q[1];",
+            "p(0.2) q[1];"
+        ]
+    );
+
+    for (place, name) in ["theta", "phi", "lambda"].into_iter().enumerate() {
+        let call = |wrong: &str| {
+            let mut angles = ["0.1", "2", "0.3"];
+            angles[place] = wrong;
+            format!("U({}, q);", angles.join(", "))
+        };
+        for (wrong, ty) in [("true", "bool"), ("other", "qubit"), ("\"pi\"", "string")] {
+            let src = main_with(&format!(
+                "qubit q = |0>; qubit other = |0>; {}",
+                call(wrong)
+            ));
+            let message = format!("The angle {name} of U must be a number, found {ty}");
+            let errors = err(&src, &message);
+            assert!(errors[0].contains("he angles come first: `U(theta, phi, lambda, q);`"));
+        }
+        let start = "qubit m = |0>; H(m); let r: cbit = measure(m); let mut t: float = 0.1; if (r == 1) { t = 0.2; } qubit q = |0>;";
+        err(
+            &main_with(&format!("{start} {}", call("t"))),
+            "must be a compile-time numeric constant",
+        );
+        err(
+            &main_with(&format!("{start} {}", call("1.0 / 0"))),
+            "is not a finite number",
+        );
+    }
+    err(
+        &main_with("qubit q = |0>; U(q, 0.1, 0.2, 0.3);"),
+        "The angle theta of U must be a number, found qubit",
+    );
+}
+
+#[test]
+fn u_counts_as_three_gates() {
+    let build = |src: &str| Compiler::compile_with_stats(&main_with(src), false).unwrap();
+    let result = build("qubit q = |0>; U(0.1, 0.2, 0.3, q);");
+    assert_eq!((result.stats.gates, result.stats.depth), (3, 3));
+    let text = result.ir.to_text();
+    let gates: Vec<&str> = text.lines().filter(|l| l.contains("0.")).collect();
+    assert_eq!(gates.len(), 3, "{}", text);
+    let result = build("qreg q[2] = |00>; U(0.1, 0.2, 0.3, q);");
+    assert_eq!((result.stats.gates, result.stats.depth), (6, 3));
+}
+
+#[test]
+fn u_works_wherever_a_gate_does() {
+    // In a branch on a measured bit, all three gates are inside.
+    let src = main_with(
+        "qubit a = |0>; H(a); let r: cbit = measure(a); qubit b = |0>;
+         if (r == 1) { U(0.1, 0.2, 0.3, b); } else { X(b); }",
+    );
+    assert_eq!(
+        body(&ok(&src))[2..],
+        [
+            "if (c[0] == true) {",
+            "p(0.3) q[1];",
+            "ry(0.1) q[1];",
+            "p(0.2) q[1];",
+            "} else {",
+            "x q[1];",
+            "}"
+        ]
+    );
+    // It changes the qubit in place, and its value is the qubit.
+    let src = main_with("qubit a = |0>; qubit b = |0>; CNOT(U(0.1, 0.2, 0.3, a), b);");
+    assert_eq!(body(&ok(&src)).last().unwrap(), "cx q[0], q[1];");
+    err(
+        &main_with("qubit a = |0>; let r: cbit = measure(a); U(0.1, 0.2, 0.3, a);"),
+        "Qubit 'a' used after measurement",
+    );
+    err(
+        "fn f(q: qubit) { U(0.1, 0.2, 0.3, q); } fn main() -> int { return 0; }",
+        "Qubit 'q' is dropped, so its gates have no effect",
+    );
+    // `U` and `u` are also names for variables. The output cannot use `U` for a register.
+    let qasm = ok(&main_with(
+        "qubit U = |0>; qubit u = |0>; U(0.1, 0.2, 0.3, U); CNOT(U, u);",
+    ));
+    assert!(
+        qasm.ends_with("p(0.2) U_2[0];\ncx U_2[0], u[0];\n"),
+        "{qasm}"
+    );
+}
+
+/// Programs from the time when QCLang had no `U` define it themselves.
+#[test]
+fn a_function_replaces_u() {
+    let main = main_with("qubit q = |0>; NAME(0.1, 0.2, 0.3, q);");
+    let own = "fn NAME(a: float, b: float, c: float, inout q: qubit) { RX(a + b + c, q); }";
+    for name in ["u", "U"] {
+        let src = format!("{own}\n{main}").replace("NAME", name);
+        let lines = body(&ok(&src));
+        assert_eq!(lines.len(), 1, "{:?}", lines);
+        assert!(lines[0].starts_with("rx(0.6"), "{:?}", lines);
+        // The other spelling does not silently mean the gate.
+        let other = if name == "u" { "U" } else { "u" };
+        let src = format!(
+            "{}\n{}",
+            own.replace("NAME", name),
+            main.replace("NAME", other)
+        );
+        let errors = err(&src, &format!("Function '{other}' not found"));
+        assert!(errors[0].contains(&format!("Did you mean '{name}'?")));
+    }
+    // `u3` is not the name of a gate.
+    let src = format!("{own}\n{main}").replace("NAME", "u3");
+    assert_eq!(body(&ok(&src)).len(), 1);
+    let both = src.replace(
+        "u3(0.1, 0.2, 0.3, q);",
+        "u3(0.1, 0.2, 0.3, q); U(0.1, 0.2, 0.3, q);",
+    );
+    assert_eq!(body(&ok(&both)).len(), 4);
 }

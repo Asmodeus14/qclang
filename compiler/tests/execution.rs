@@ -282,6 +282,7 @@ print(len(cases))
         "RX(0.7, q[1]);",
         "RY(0.7, q[2]);",
         "RZ(0.7, q[0]);",
+        "U(1.1, 0.4, -2.3, q[1]);",
         "CNOT(q[0], q[1]);",
         "CY(q[2], q[0]);",
         "CZ(q[1], q[2]);",
@@ -296,7 +297,8 @@ print(len(cases))
         // All of them in a row, so that a wrong phase of one gate reaches the next ones.
         "H(q); T(q[0]); CRX(0.3, q[0], q[1]); SX(q[2]); CP(1.1, q[1], q[2]); CH(q[2], q[0]); \
          CCX(q[0], q[1], q[2]); Sdg(q[1]); CRZ(-0.9, q[2], q[0]); CY(q[0], q[1]); P(2.5, q[2]); \
-         CSWAP(q[0], q[1], q[2]); CRY(0.4, q[1], q[2]); Tdg(q[2]); CZ(q[0], q[2]); H(q);",
+         CSWAP(q[0], q[1], q[2]); CRY(0.4, q[1], q[2]); Tdg(q[2]); CZ(q[0], q[2]); H(q); \
+         U(-0.8, 2.9, 0.6, q);",
     ] {
         for input in 0..8 {
             let src = main_with(&format!("qreg q[3] = |{:03b}>; {}", input, gate));
@@ -323,7 +325,7 @@ print(len(cases))
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "200");
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "208");
 }
 
 #[test]

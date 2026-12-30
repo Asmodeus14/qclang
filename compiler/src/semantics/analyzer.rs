@@ -178,7 +178,9 @@ impl SemanticAnalyzer {
             "csdg" => missing(". Write `CP(-1.5707963267948966, a, b);`"),
             "csx" => missing(". Write `H(b); CP(1.5707963267948966, a, b); H(b);`"),
             "ccz" => "It is a function of the library. Add `import std::gates;` at the top, and write `gates::ccz(a, b, c);`".to_string(),
-            "u" | "u2" | "u3" | "cu" | "rxx" | "ryy" | "rzz" | "iswap" => missing(""),
+            "u2" => missing(". Write `U(1.5707963267948966, phi, lambda, q);`"),
+            "u3" => "Did you mean 'U'?".to_string(),
+            "cu" | "rxx" | "ryy" | "rzz" | "iswap" => missing(""),
             _ => match closest(name, GATES.split(", ")) {
                 Some(gate) => format!("Did you mean '{}'?", gate),
                 None => {
@@ -1045,23 +1047,26 @@ impl SemanticAnalyzer {
                     ));
                 }
 
-                for angle in gate.angles() {
+                for (i, angle) in gate.angles().into_iter().enumerate() {
                     let angle_ty = self.analyze_expression_type(angle)?;
-                    if !matches!(angle_ty, Type::Int | Type::Float) {
-                        return Err(problem(
-                            angle.span(),
-                            format!(
-                                "Rotation angle of {} must be a number, found {}",
-                                gate_name(gate),
-                                angle_ty
-                            ),
-                            format!(
-                                "The angle comes first: `{}(0.5, {});`",
-                                gate_name(gate),
-                                if expected_arity == 1 { "q" } else { "a, b" }
-                            ),
-                        ));
+                    if matches!(angle_ty, Type::Int | Type::Float) {
+                        continue;
                     }
+                    let name = gate_name(gate);
+                    let (message, hint) = if let Gate::U(..) = **gate {
+                        let angle = ["theta", "phi", "lambda"][i];
+                        (
+                            format!("The angle {angle} of U must be a number, found {angle_ty}"),
+                            "The angles come first: `U(theta, phi, lambda, q);`".to_string(),
+                        )
+                    } else {
+                        let qubits = if expected_arity == 1 { "q" } else { "a, b" };
+                        (
+                            format!("Rotation angle of {name} must be a number, found {angle_ty}"),
+                            format!("The angle comes first: `{name}(0.5, {qubits});`"),
+                        )
+                    };
+                    return Err(problem(angle.span(), message, hint));
                 }
 
                 let mut first = None;
@@ -1436,7 +1441,7 @@ impl SemanticAnalyzer {
 type Checked<T> = Result<T, Box<Diagnostic>>;
 
 const BUILT_IN: &str = "int, float, bool, string, qubit, cbit, qreg[n]";
-pub(crate) const GATES: &str = "H, X, Y, Z, S, Sdg, T, Tdg, SX, P, RX, RY, RZ, \
+pub(crate) const GATES: &str = "H, X, Y, Z, S, Sdg, T, Tdg, SX, P, RX, RY, RZ, U, \
      CNOT, CY, CZ, CH, CP, CRX, CRY, CRZ, SWAP, CCX, CSWAP, measure";
 
 fn problem(span: &Span, message: impl Into<String>, hint: impl Into<String>) -> Box<Diagnostic> {
@@ -1528,6 +1533,7 @@ pub fn gate_name(gate: &Gate) -> &'static str {
         Gate::RX(_) => "RX",
         Gate::RY(_) => "RY",
         Gate::RZ(_) => "RZ",
+        Gate::U(..) => "U",
         Gate::CNOT => "CNOT",
         Gate::CY => "CY",
         Gate::CZ => "CZ",

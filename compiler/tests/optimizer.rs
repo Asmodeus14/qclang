@@ -86,6 +86,35 @@ fn gates_that_are_not_inverse_stay() {
     }
 }
 
+/// `U` becomes `P`, `RY` and `P`, for which `-O` has no rule. Nothing is dropped, also with angle 0.
+#[test]
+fn the_three_gates_of_u_stay() {
+    let u = "U(1.1, 0.4, -2.3, q[0]);";
+    for (gates, left) in [
+        (u, 3),
+        ("U(0, 0, 0, q[0]);", 3),
+        // Two times, the inverse, and `P` next to `P`.
+        ("U(1.1, 0.4, -2.3, q[0]); U(1.1, 0.4, -2.3, q[0]);", 6),
+        ("U(1.1, 0.4, -2.3, q[0]); U(-1.1, 2.3, -0.4, q[0]);", 6),
+        ("P(0.5, q[0]); U(1.1, 0.4, -0.5, q[0]);", 4),
+        // Gates that cancel around it, and next to it.
+        ("H(q[0]); U(1.1, 0.4, -2.3, q[0]); H(q[0]);", 5),
+        ("U(1.1, 0.4, -2.3, q[0]); H(q[0]); H(q[0]);", 3),
+    ] {
+        assert_eq!(left_of(gates), left, "{gates}");
+    }
+    // On a qubit that is never measured, all three go like any other gate.
+    let src = main_with(&format!(
+        "qreg q[2] = |00>; {u} H(q[1]); let r: cbit = measure(q[1]);"
+    ));
+    assert_eq!(
+        body(&compile_opt(&src).unwrap()),
+        ["h q[1];", "c[0] = measure q[1];"]
+    );
+    let src = src.replace("H(q[1]);", "CNOT(q[0], q[1]);");
+    assert_eq!(body(&compile_opt(&src).unwrap()).len(), 5);
+}
+
 #[test]
 fn gates_on_three_qubits_keep_their_partners_alive() {
     let src = |gate: &str| {
@@ -248,7 +277,7 @@ fn random_program(rng: &mut Lcg, n: usize, gates: usize, measure: &[usize]) -> S
                 (start, qubits)
             }
             _ => {
-                let (start, count) = match rng.next(6) {
+                let (start, count) = match rng.next(7) {
                     0 | 1 => (format!("{}(", TWO[rng.next(TWO.len())]), 2),
                     2 => {
                         let gate = TURN[rng.next(TURN.len())];
@@ -257,6 +286,10 @@ fn random_program(rng: &mut Lcg, n: usize, gates: usize, measure: &[usize]) -> S
                         (format!("{}({}, ", gate, angle), count)
                     }
                     3 if n > 2 => (["CCX(", "CSWAP("][rng.next(2)].to_string(), 3),
+                    4 => {
+                        let [theta, phi, lambda] = [0; 3].map(|_| rng.next(7) as f64 * 0.5 - 1.5);
+                        (format!("U({theta}, {phi}, {lambda}, "), 1)
+                    }
                     _ => (format!("{}(", ONE[rng.next(ONE.len())]), 1),
                 };
                 let mut qubits: Vec<usize> = (0..n).collect();

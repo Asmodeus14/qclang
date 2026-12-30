@@ -11,6 +11,8 @@ What it checks:
      (the `qiskit-qasm3-import` package, built on the OpenQASM 3 reference parser).
   2. For selected examples, the circuit's ideal statevector (measurements
      removed) matches the analytically expected state.
+  3. The gates that `U` becomes have the same matrix as Qiskit's `UGate`, with
+     the same global phase.
 
 Exit status is non-zero if any check fails.
 """
@@ -21,8 +23,8 @@ import sys
 try:
     import numpy as np
     import qiskit_qasm3_import  # noqa: F401 - used by qiskit.qasm3.loads
-    from qiskit import qasm3
-    from qiskit.quantum_info import Statevector
+    from qiskit import QuantumCircuit, qasm3
+    from qiskit.quantum_info import Operator, Statevector
     import qiskit
 except ImportError:  # pragma: no cover
     sys.exit("qiskit and qiskit-qasm3-import are required; see the module docstring")
@@ -43,6 +45,13 @@ def expect_state(path, expected):
     print(f"  statevector {path.relative_to(ROOT)}: {'OK' if ok else 'MISMATCH'}")
     if not ok:
         print("    got", np.round(state.data, 6))
+    return ok
+
+
+def expect_matrix(path, expected):
+    got = Operator(qasm3.loads(path.read_text())).data
+    ok = np.allclose(got, Operator(expected).data, rtol=0, atol=1e-12)
+    print(f"  matrix {path.relative_to(ROOT)}: {'OK' if ok else 'MISMATCH'}")
     return ok
 
 
@@ -88,7 +97,16 @@ def main():
         if not expect_state(path, expected):
             failures += 1
 
-    print(f"{len(files)} file(s) parsed, {len(checks)} statevector check(s), {failures} failure(s)")
+    # u_gate.qc, with Qiskit's own gate. Its order is theta, phi, lambda too.
+    u_gate = QuantumCircuit(3)
+    u_gate.u(1.1, 0.4, -2.3, 0)
+    u_gate.u(0.7, 1.4, 3, [1, 2])
+    u_gate.cx(0, 1)
+    u_gate.u(-0.7, 0, 1.25, 1)
+    if not expect_matrix(ROOT / "compiler" / "tests" / "golden" / "u_gate.qasm", u_gate):
+        failures += 1
+
+    print(f"{len(files)} file(s) parsed, {len(checks)} statevector and 1 matrix check(s), {failures} failure(s)")
     return 1 if failures else 0
 
 

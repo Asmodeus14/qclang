@@ -297,6 +297,7 @@ pub fn is_gate_name(name: &str) -> bool {
             | "rx"
             | "ry"
             | "rz"
+            | "u"
             | "cnot"
             | "cy"
             | "cz"

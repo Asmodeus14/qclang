@@ -2211,6 +2211,11 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             "cp" | "crx" | "cry" | "crz" => {
                 Some((3, "angle, control and target", "angle, control, target"))
             }
+            "u" => Some((
+                4,
+                "theta, phi, lambda and qubit",
+                "theta, phi, lambda, qubit",
+            )),
             _ => None,
         };
         if let Some((count, list, usage)) = with_angles {
@@ -2248,6 +2253,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             "rx" => Gate::RX(angle()?),
             "ry" => Gate::RY(angle()?),
             "rz" => Gate::RZ(angle()?),
+            "u" => Gate::U(angle()?, angle()?, angle()?),
             "cnot" => Gate::CNOT,
             "cy" => Gate::CY,
             "cz" => Gate::CZ,

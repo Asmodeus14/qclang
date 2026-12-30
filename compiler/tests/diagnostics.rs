@@ -280,11 +280,29 @@ fn the_replacements_for_missing_gates_are_right() {
         Compiler::compile_with_stats(&src, false)
             .unwrap_or_else(|e| panic!("{}: {}", name, e.join("\n")));
     }
-    for name in ["U", "U3", "CU", "RXX", "RZZ", "iSWAP"] {
+    for name in ["CU", "RXX", "RZZ", "iSWAP"] {
         let error = hint_for(name);
         let text = format!("QCLang has no {} gate yet", name);
         assert!(error.trim_end().ends_with(&text), "{}", error);
     }
+}
+
+#[test]
+fn the_replacement_for_u2_is_right() {
+    let gate = "U(1.5707963267948966, phi, lambda, q);";
+    for name in ["U2", "u2"] {
+        let error = hint_for(name);
+        let hint = format!("QCLang has no {name} gate yet. Write `{gate}`");
+        assert!(error.trim_end().ends_with(&hint), "{}", error);
+    }
+    // From its definition: a phase, a quarter turn around y, and another phase.
+    let gate = gate.replace("phi", "0.4").replace("lambda", "-2.3");
+    let src = format!(
+        "fn other(inout q: qubit) {{ P(-2.3, q); Z(q); H(q); P(0.4, q); }}
+         fn hint(inout q: qubit) given any expect exactly same as other {{ {gate} }}
+         fn main() -> int {{ return 0; }}"
+    );
+    Compiler::compile_with_stats(&src, false).unwrap_or_else(|e| panic!("{}", e.join("\n")));
 }
 
 #[test]
@@ -296,6 +314,8 @@ fn names_from_other_tools_lead_to_the_gate() {
         ("CCNOT", "CCX"),
         ("Fredkin", "CSWAP"),
         ("U1", "P"),
+        ("U3", "U"),
+        ("u3", "U"),
         ("Phase", "P"),
         ("CU1", "CP"),
         ("CPhase", "CP"),
@@ -321,6 +341,8 @@ fn no_hint_says_that_a_supported_gate_is_missing() {
         "sdg(a)",
         "TDG(a)",
         "ccx(a, b, c)",
+        "U(0.1, 0.2, 0.3, a)",
+        "u(0.1, 0.2, 0.3, a)",
     ] {
         let src = format!(
             "fn main() -> int {{ qubit a = |0>; qubit b = |0>; qubit c = |0>; {}; return 0; }}",
