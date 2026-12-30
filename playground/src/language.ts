@@ -41,6 +41,8 @@ const parser: StreamParser<State> = {
       return "comment";
     }
     if (stream.eatSpace() || stream.match(/^"[^"]*"?/) || stream.match(/^\d+(\.\d*)?/)) return null;
+    // In `a ||0>b`, this is not the state `|0>`.
+    if (stream.match("||")) return null;
     if (stream.match(/^\|[01]+>/)) return "quantum";
     const word = stream.match(/^[A-Za-z_]\w*/) as RegExpMatchArray | null;
     if (!word) {

@@ -51,6 +51,20 @@ test("the grammar has every word and gate of the compiler", () => {
   assert.deepEqual(listed(gate).sort(), gates.sort());
 });
 
+test("`||` is an operator and not the start of a state", async () => {
+  const highlighter = await createHighlighter({ themes, langs: [grammar] });
+  const scopes = (code) =>
+    highlighter
+      .codeToTokensBase(code, { lang: "qc", theme: "qclang-light", includeExplanation: true })
+      .flat()
+      .flatMap(({ explanation }) => explanation)
+      .filter(({ scopes }) => scopes.some(({ scopeName }) => /ket|gate/.test(scopeName)))
+      .map(({ content }) => content);
+  assert.deepEqual(scopes("fn f() { let v: bool = a ||0>b; U(1, 2, 3, q); let U: int = 1; }"), ["U"]);
+  assert.deepEqual(scopes("fn f() { qreg q[2] = |00>; u(1, 2, 3, q); }"), ["|00>", "u"]);
+  highlighter.dispose();
+});
+
 test("inout is a word only in front of a parameter", async () => {
   const highlighter = await createHighlighter({ themes, langs: [grammar] });
   const BOLD = 2;
