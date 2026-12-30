@@ -1,6 +1,6 @@
 # RFC: QCLang 1.0 as a standalone language
 
-**Status:** proposal of 29 December 2026. [Three points](#what-this-changes-in-earlier-plans) are decided: `pub`, the slices `q[a..b]`, and `qclang.toml` at the end of M2. The first part of [M2](#m2-projects-and-modules-v05) is on `master`: imports, `pub fn`, and the first functions of `std`. Nothing else on this page works yet, unless it says so. The version numbers are an order, not dates.
+**Status:** proposal of 29 December 2026. [Three points](#what-this-changes-in-earlier-plans) are decided: `pub`, the slices `q[a..b]`, and `qclang.toml` at the end of M2. The first part of [M2](#m2-projects-and-modules-v05) is on `master`: imports, `pub fn`, the first functions of `std`, and `qclang.toml` with two keys. Nothing else on this page works yet, unless it says so. The version numbers are an order, not dates.
 
 QCLang started as a safer way to write circuits for Qiskit, with a playground to show it. This page plans what it should become: a language of its own, whose compiler tells you what it has checked and what it has not. It begins where [modules and the standard library](rfc-stdlib-and-modules.md) end, and it [changes some points](#what-this-changes-in-earlier-plans) of that plan.
 
@@ -260,7 +260,7 @@ A milestone is finished when its list is, not at a date. If something in it turn
 2. **`pub fn`** for functions that other files may call. This is done, on `master`. Everything else is private to its file, also for files of the same project. A `_` at the beginning of a name means nothing to the compiler. This is **decided**, and the other RFC has [the rules](rfc-stdlib-and-modules.md#which-name-means-what).
 3. **`std/`** inside the compiler: in the program, in the wheel and in WebAssembly, with [tier 1 of the library](rfc-stdlib-and-modules.md#two-tiers). It is there, with [two functions](../language/standard-library.md) so far.
 4. **Output files that do not overwrite each other.** This is done, in version 0.4.0. With several inputs, [the directories below their common one are kept](../cli/commands.md#several-files-in-one-directory): `qclang compile a/x.qc b/x.qc -o out` writes `out/a/x.qasm` and `out/b/x.qasm`. If two inputs would still give the same file, that is an error before anything is written. In 0.3.0, the second output replaced the first one without a message.
-5. **`qclang.toml`**, at the end, after 1 to 3 work without it. This is **decided:** a single file, a program that imports its own files, and `std` never need a manifest.
+5. **`qclang.toml`**, at the end, after 1 to 3 work without it. This is **decided:** a single file, a program that imports its own files, and `std` never need a manifest. The first part is on `master`: `name`, `version`, and [the folder of the project](#what-the-manifest-does-today).
 6. **Four small decisions** about classical code, below.
 
 **The manifest** describes a project, and nothing that the source already says:
@@ -275,6 +275,26 @@ main = "src/main.qc"
 adders = { path = "../adders" }
 codes = { git = "https://example.org/codes.git", rev = "4f1c2ab…" }
 ```
+
+| Key | State |
+|---|---|
+| `name` | On `master`, required |
+| `version` | On `master`, optional |
+| `main` | Planned, together with `qclang build`. Until then an error: "not supported yet" |
+| `[dependencies]` | Planned, together with `qclang build` and `qclang fetch`. Until then an error: "not supported yet" |
+
+#### What the manifest does today
+
+[Projects with several folders](../language/modules.md#projects-with-several-folders) is the page for users. These points were open, and are **decided** since 30 December 2026:
+
+* **The folder of `qclang.toml` is the limit for imports.** `app/main.qc` can import `../lib/parity.qc` if the file lies above both. Without a manifest, the limit stays the folder of the program. In both cases, `..`, links and absolute paths do not lead out.
+* **The nearest file counts**, from the folder of the program up to the top of the drive. The folder in which the command runs does not matter, and each program of a command has its own project.
+* **Imported files belong to the project of the program.** Another `qclang.toml` next to them is not read.
+* **It is checked on every build**, even if the program imports nothing. A mistake in it, an unknown key, a wrong type or a file that cannot be read is an `error[project]` with exit status 1, and stops every program of the project.
+* **It has no options for commands**, such as a provider or a number of shots. They only come from the command line.
+* **The browser has no projects**, and its program contains no parser for them.
+
+#### What is still planned
 
 * `qclang new` creates a project, `qclang build` compiles its `main`, and `qclang test` checks all of its files. A single file still needs no manifest.
 * A dependency is used by its name: `import adders::ripple;`. `std` cannot be replaced.
@@ -297,6 +317,7 @@ codes = { git = "https://example.org/codes.git", rev = "4f1c2ab…" }
 **Done when**
 
 - [x] Every row of the [error table](rfc-stdlib-and-modules.md#errors) has a test with its complete text
+- [x] In a project, `app/main.qc` imports `../lib/parity.qc`, and nothing outside the folder of `qclang.toml` can be imported
 - [ ] A program with three files, a path dependency and a git dependency builds on Windows and Linux without a network after one `qclang fetch`
 - [ ] Changing one byte of a fetched dependency is an error
 - [ ] `import std::...` works in the program, the wheel and the playground, and all promises of `std` are kept, none "not checked"

@@ -10,7 +10,7 @@ QCLang programs are single files, and every program starts from zero. In the [bu
 2. The steps are: [core gates](#step-1-core-gates-st-4), [named registers](#step-2-named-registers-st-1), [modules](#step-3-modules), [`inout` parameters](#step-4-qubits-that-come-back-inout), then [the library](#step-5-the-library).
 3. Functions of another file are always called with the name of the file in front: `states::bell(a, b);`. So a new library function can never change what an old program means.
 4. Every library function has a [promise](../language/promises.md), and CI checks all of them on every change.
-5. Generics, `controlled` and `adjoint`, and register slices [wait](#step-6-what-waits-and-for-what) until something specific needs them. The manifest `qclang.toml` comes last, after modules and `std` work without it.
+5. Generics, `controlled` and `adjoint`, and register slices [wait](#step-6-what-waits-and-for-what) until something specific needs them. The manifest `qclang.toml` comes last, after modules and `std` work without it. Its first part is on `master`.
 
 ## Where things stand
 
@@ -201,7 +201,7 @@ The pull request for this step therefore also
 
 | Point | Decision |
 |---|---|
-| Which files a program can import | Those in its own folder and below. `..` is allowed as long as the path stays there, and symbolic links may not lead out of it. For `qclang test DIR`, the folder is `DIR` |
+| Which files a program can import | Those in its own folder and below. `..` is allowed as long as the path stays there, and symbolic links may not lead out of it. For `qclang test DIR`, the folder is `DIR`. Since 30 December 2026: with a [`qclang.toml`](rfc-standalone-v1-architecture.md#what-the-manifest-does-today), it is the folder of that file |
 | How a call names the module | Only in the short form, `states::ghz3(...)`. `std::states::ghz3(...)` is an error that shows it. `as` also works for `std` |
 | Files without `main` | `check` and `test` accept them. `compile` and `run` need a `main` |
 | How a path is spelled | With `/`, and with upper and lower case as on disk, on every system |
@@ -250,7 +250,7 @@ Two files cannot import each other, directly or through others. Functions cannot
 
 ### Errors
 
-All of them use the tag `error[import]`, show the place, and end with exit status 1. Tests in `compiler/tests/modules.rs`, `compiler/tests/cli_modules.rs` and `wasm/tests/api.rs` have the texts:
+All of them use the tag `error[import]`, show the place, and end with exit status 1. Tests in `compiler/tests/modules.rs`, `compiler/tests/cli_modules.rs`, `compiler/tests/project.rs` and `wasm/tests/api.rs` have the texts:
 
 | Situation | Message | Hint |
 |---|---|---|
@@ -267,6 +267,7 @@ All of them use the tag `error[import]`, show the place, and end with exit statu
 | `main` in an imported file | `adders.qc` has a `main` function | only the program itself has a `main`. Move it into a file of its own |
 | Absolute path | cannot import an absolute path | use a path relative to this file, so that the program works on other computers |
 | Outside the folder | `../secret.qc` is outside the folder of the program | move the file into the folder of `main.qc`, or compile a program in a folder above both |
+| Outside the project, if there is a `qclang.toml` | `../../secret.qc` is outside the folder of the project | move the file into the folder of `/work/repetition/qclang.toml` |
 | `\` in a path | write `/` between folders, not `\` | `import "lib/adders.qc";` works on every system |
 | Upper and lower case | `Lib/adders.qc` is spelled `lib/adders.qc` on disk | write it in the same way: on some systems, upper and lower case are different files |
 | Not a text file | `adders.qc` is not UTF-8 text | save the file as UTF-8 |
@@ -556,7 +557,7 @@ It would use the label `enhancement`, and a new label `std`.
 | **`controlled` and `adjoint`** (LT-2) | `std` has three pairs such as `qft3` and `inverse_qft3` that are kept in step by hand |
 | **Register slices** `q[a..b]` | sizes as parameters exist. Without them, a slice saves little. The form is decided: `q[b]` is [not part of it](rfc-standalone-v1-architecture.md#slices) |
 | **Own `gate` definitions in the output** | the importer with the fix for issue 70 is on PyPI, and the output of a real program is too long to read |
-| **A manifest `qclang.toml`** | modules and `std` work without it, which they do now. This is decided: it is the last part of [the same milestone](rfc-standalone-v1-architecture.md#m2-projects-and-modules-v05). A single file, relative paths and `std` never need one |
+| **A manifest `qclang.toml`** | modules and `std` work without it, which they do now. [The first part](rfc-standalone-v1-architecture.md#what-the-manifest-does-today) is on `master`: a name, a version, and the folder of the project as the limit for imports. Dependencies wait. This is decided: it is the last part of [the same milestone](rfc-standalone-v1-architecture.md#m2-projects-and-modules-v05). A single file, relative paths and `std` never need one |
 | **A registry** | see [Why one repository](#why-one-repository) |
 
 ## Open questions

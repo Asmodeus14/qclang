@@ -13,6 +13,7 @@ Programs can have several files, and use functions of the library `std` that com
 - **`import`:** `import "lib/adders.qc";` makes the functions of another file available, called with the name of the file in front: `adders::half(a, b);`. `as` gives a module another name. Files are found in the folder of the program and below. A cycle, a missing file, two modules with the same name and a path that leaves the folder are errors with the new tag `error[import]`. See [Modules](docs/language/modules.md).
 - **`pub fn`:** other files can only call functions with `pub` in front. Inside its own file, every function can be called as before.
 - **The library `std`** is part of the program and needs no installation. Its first two functions are `gates::ccz` (`import std::gates;`) and `states::ghz3` (`import std::states;`). It also works in the playground. See [the library](docs/language/standard-library.md).
+- **`qclang.toml`** describes a project, with a `name` and optionally a `version`. Programs in its folder can import every file of the project, also from a folder next to their own: `app/main.qc` can import `../lib/adders.qc`. Without this file, nothing changes. A mistake in it is an `error[project]` for every program of the project. `main` and `[dependencies]` are not supported yet. See [projects](docs/language/modules.md#projects-with-several-folders).
 - An error in an imported file shows that file, its line, and where it was imported. An error can also show lines of two files.
 - For the WebAssembly build, every place in the result has the field `file`.
 

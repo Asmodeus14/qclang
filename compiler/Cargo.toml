@@ -30,6 +30,7 @@ cli = [
     "dep:serde_json",
     "dep:sha2",
     "dep:tempfile",
+    "dep:toml-span",
 ]
 
 [dependencies]
@@ -46,6 +47,7 @@ rand = { version = "0.8", optional = true }          # Random number generation
 chrono = { version = "0.4", optional = true }
 tempfile = { version = "3", optional = true }        # Private folders for temporary files
 sha2 = { version = "0.10", optional = true }         # The checksum of a release
+toml-span = { version = "0.7", optional = true }     # `qclang.toml`
 
 # Windows has its own TLS. Elsewhere, rustls keeps the program independent of the system's OpenSSL.
 [target.'cfg(windows)'.dependencies]

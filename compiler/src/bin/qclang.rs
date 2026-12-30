@@ -353,13 +353,32 @@ impl Seen {
 
     /// The warnings that are new.
     fn warnings(&mut self, build: &Build) -> Vec<Diagnostic> {
-        let warnings = build.warnings.iter();
-        let new = warnings.filter(|warning| match &warning.span {
-            Some(span) => self.is_new(&build.sources, span, &warning.message),
-            None => true,
+        self.unseen(&build.warnings, &build.sources)
+    }
+
+    /// The errors to show. Those in `qclang.toml` concern every program of a project, and are
+    /// shown for the first one.
+    fn errors(&mut self, errors: &[Diagnostic], sources: &Sources) -> Vec<Diagnostic> {
+        match in_project(errors) {
+            true => self.unseen(errors, sources),
+            false => errors.to_vec(),
+        }
+    }
+
+    fn unseen(&mut self, all: &[Diagnostic], sources: &Sources) -> Vec<Diagnostic> {
+        let new = all.iter().filter(|diagnostic| match &diagnostic.span {
+            Some(span) => self.is_new(sources, span, &diagnostic.message),
+            None => self
+                .0
+                .insert((PathBuf::new(), 0, 0, diagnostic.message.clone())),
         });
         new.cloned().collect()
     }
+}
+
+/// Whether the program was not even read, because its `qclang.toml` has these errors.
+fn in_project(errors: &[Diagnostic]) -> bool {
+    errors.iter().any(|error| error.phase == Phase::Project)
 }
 
 /// Read a program, or say why that is not possible.
@@ -407,9 +426,14 @@ fn create_dir(dir: &Path) -> bool {
 
 /// Compile a file with everything that it imports.
 fn compile(path: &Path, source: &str, optimize: bool, need_main: bool) -> Build {
-    let folder = Folder::of(path);
     let name = path.display().to_string();
-    Compiler::build_files(folder.start(&name, source), &folder, optimize, need_main)
+    match Folder::of(path) {
+        Ok(folder) => {
+            let start = folder.start(&name, source);
+            Compiler::build_files(start, &folder, optimize, need_main)
+        }
+        Err(problem) => problem.build(&name, source),
+    }
 }
 
 /// Like [`compile`], and show the warnings or errors. `None` if there are errors.
@@ -427,9 +451,13 @@ fn build(
             Some(build)
         }
         Err(errors) => {
-            show_all(errors, &build.sources);
+            show_all(&seen.errors(errors, &build.sources), &build.sources);
+            let place = match (in_project(errors), build.sources.files().last()) {
+                (true, Some(project)) => format!(" in `{}`", project.name),
+                _ => String::new(),
+            };
             error(format!(
-                "could not compile `{}` due to {}",
+                "could not compile `{}` due to {}{place}",
                 path.display(),
                 plural(errors.len(), "error")
             ));
@@ -1471,7 +1499,7 @@ fn run_tests(
     }
     for test in &tests {
         show_all(&test.warnings, &test.sources);
-        show_all(&test.errors, &test.sources);
+        show_all(&seen.errors(&test.errors, &test.sources), &test.sources);
     }
     let accepted = accept_unchecked(promises, fail_on_unchecked);
     if table || !accepted {
@@ -1545,6 +1573,10 @@ fn run_one_test(path: &Path, seen: &mut Seen) -> TestResult {
     let golden = path.with_extension("qasm");
     let file = golden.file_name().unwrap_or_default().to_string_lossy();
     let (passed, detail, errors) = match (built.result, expected) {
+        (Err(errors), _) if in_project(&errors) => {
+            let count = plural(errors.len(), "error");
+            (false, format!("its `qclang.toml` has {count}"), errors)
+        }
         (Err(errors), Some(expected)) => {
             // Errors are shown without a capital letter, so do not insist on one.
             let wanted = expected.to_lowercase();

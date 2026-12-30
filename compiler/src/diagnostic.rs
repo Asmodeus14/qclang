@@ -44,6 +44,8 @@ pub enum Severity {
 pub enum Phase {
     Lexer,
     Parser,
+    /// Reading `qclang.toml`.
+    Project,
     /// Finding other files and their functions.
     Import,
     Analyzer,
@@ -61,6 +63,7 @@ impl Phase {
     pub fn tag(self) -> &'static str {
         match self {
             Phase::Lexer | Phase::Parser => "syntax",
+            Phase::Project => "project",
             Phase::Import => "import",
             Phase::Analyzer => "semantic",
             Phase::Ownership | Phase::Verifier => "ownership",
@@ -74,6 +77,7 @@ impl Phase {
         match self {
             Phase::Lexer => "Lexical error",
             Phase::Parser => "Syntax error",
+            Phase::Project => "Project error",
             Phase::Import => "Import error",
             Phase::Analyzer | Phase::Ownership => "Semantic error",
             Phase::Lowering => "Lowering error",
@@ -91,7 +95,8 @@ pub struct Diagnostic {
     pub message: String,
     /// What `related` says, for the plain text.
     pub detail: String,
-    /// The place to underline. Only a bug in the compiler has none.
+    /// The place to underline. A bug in the compiler has none, and neither has a file that cannot
+    /// be read.
     pub span: Option<Span>,
     /// Other places that matter, such as the measurement that consumed a qubit.
     pub related: Vec<(Span, String)>,
@@ -181,7 +186,7 @@ impl Diagnostic {
             };
             let known = files.iter().position(|(f, _, _)| std::ptr::eq(*f, file));
             let known = known.unwrap_or_else(|| {
-                files.push((file, SourceMap::new(&file.text), Vec::new()));
+                files.push((file, SourceMap::of(file), Vec::new()));
                 files.len() - 1
             });
             let (_, map, marks) = &mut files[known];
@@ -300,6 +305,8 @@ pub struct SourceFile {
     pub text: String,
     /// The first import that led to it. The program itself has none.
     pub imported: Option<Span>,
+    /// Not a program, but `qclang.toml`. The spans in it count bytes and not tokens.
+    pub manifest: bool,
 }
 
 /// The files of a program, numbered as in [`Span::file`]. The program itself is number 0.
@@ -314,7 +321,7 @@ impl Sources {
         let file = SourceFile {
             name: name.to_string(),
             text: text.to_string(),
-            imported: None,
+            ..SourceFile::default()
         };
         Self { files: vec![file] }
     }
@@ -448,6 +455,8 @@ pub struct SourceMap<'a> {
     tokens: Vec<Range<usize>>,
     /// Text that is no token.
     errors: Vec<Range<usize>>,
+    /// Whether spans count bytes and not tokens.
+    bytes: bool,
 }
 
 impl<'a> SourceMap<'a> {
@@ -465,6 +474,14 @@ impl<'a> SourceMap<'a> {
             lines: std::iter::once(0).chain(breaks).collect(),
             tokens,
             errors,
+            bytes: false,
+        }
+    }
+
+    fn of(file: &'a SourceFile) -> Self {
+        Self {
+            bytes: file.manifest,
+            ..Self::new(&file.text)
         }
     }
 
@@ -497,6 +514,17 @@ impl<'a> SourceMap<'a> {
     pub fn mark(&self, span: &Span) -> Mark {
         let line = self.line_range(span.line);
         let start = self.offset(span.line, span.column);
+        if self.bytes {
+            let mut end = span.end.clamp(start, line.end);
+            while !self.source.is_char_boundary(end) {
+                end += 1;
+            }
+            return Mark {
+                line: span.line.max(1),
+                column: span.column.max(1),
+                range: start..end,
+            };
+        }
         let first = self.token_at(start).map_or(start, |token| token.end);
         let inside = self.tokens.iter().take(span.end).rev();
         let last = inside

@@ -70,14 +70,14 @@ Everything else works across files as it does inside one: [ownership](affine-own
 
 ## Which files can be imported
 
-A program can import the files in its own folder and in the folders below. That folder is the one of the file that you compile. For [`qclang test DIR`](../cli/commands.md#test), it is `DIR`.
+A program can import the files in its own folder and in the folders below. That folder is the one of the file that you compile. For [`qclang test DIR`](../cli/commands.md#test), it is `DIR`. A [`qclang.toml`](#projects-with-several-folders) makes it a folder further up.
 
 * **`/` between folders, on every system.** `\` is an error.
 * **`..` is allowed inside the folder**, as in `import "../parity.qc";` in `lib/more/count.qc`. A path that leaves the folder is an error. So is a symbolic link that leads out of it, an absolute path or an address.
 * **Upper and lower case have to be as on disk.** Windows and macOS would accept `Lib/Parity.qc` for `lib/parity.qc`, but Linux would not.
 * The file has to end in `.qc` and be UTF-8 text.
 
-If `lib/count.qc` imports `../shared.qc`, `qclang check lib/count.qc` is an error, because `lib/` is then the folder of the program. The same file works when a program above it is compiled.
+If `lib/count.qc` imports `../shared.qc`, `qclang check lib/count.qc` is an error, because `lib/` is then the folder of the program. The same file works when a program above it is compiled, or with a [`qclang.toml`](#projects-with-several-folders) above both.
 
 Two files cannot import each other, also not through others:
 
@@ -86,6 +86,58 @@ error[import]: `a.qc` imports itself: `a.qc` -> `b.qc` -> `a.qc`
 ```
 
 Two files may import the same third file, by different paths too. It is read once, and its promises are checked once. At most 200 files can import each other in a row.
+
+## Projects with several folders
+
+> **Not in a release yet.** Version 0.4.1 and older ignore `qclang.toml`.
+
+A program can only use a folder next to its own if both belong to the same project:
+
+```text
+repetition/
+  qclang.toml
+  app/main.qc        import "../lib/parity.qc";
+  lib/parity.qc
+```
+
+The folder with `qclang.toml` is the folder of the project. Every program in it can import every file in it, also with `..`. All other rules stay as they are above: what lies outside this folder cannot be imported, neither with `..`, nor with a link, nor as an absolute path.
+
+```toml
+[project]
+name = "repetition"
+version = "0.1.0"
+```
+
+| Key | Needed | Rule |
+|---|---|---|
+| `name` | yes | letters from a to z, digits, `-` and `_`, starting with a letter. Capital letters are fine. `std` is taken |
+| `version` | no | three numbers without zeros in front of them, such as `0.1.0` or `1.12.3` |
+
+You do not need this file for a single program, for `std`, or for imports from the folder of the program and below.
+
+**There is nothing else in it.** An unknown key is an error, so that a typing mistake is noticed. So are `main` and `[dependencies]`: they are [planned](../development/rfc-standalone-v1-architecture.md#m2-projects-and-modules-v05) together with `qclang build` and `qclang fetch`, and would do nothing today. The file cannot run commands, and it has no options such as a provider or a number of shots. Those only come from the command line, so a project from somebody else cannot choose them for you.
+
+**Which file counts**
+
+* The search starts in the folder of the program and goes up to the top of the drive. The nearest `qclang.toml` counts. The folder in which you run `qclang` does not matter. A folder that you are not allowed to look into ends the search.
+* Each program has its own project, also if one command names several programs. `qclang test DIR` still tests only the files directly in `DIR`.
+* An imported file belongs to the project of the program that imports it. If there is another `qclang.toml` next to that file, it is not read.
+* The name is written in lower case. Windows would also find `QCLang.toml`, but Linux would not, so it is an error.
+* It is a UTF-8 text of at most 1 MiB. A link that leads out of its folder is an error.
+
+**A mistake in it stops every program of the project**, even a program that imports nothing. The message shows the full path, because the file can be far above the program:
+
+```text
+error[project]: unknown key `nmae`
+ --> /work/repetition/qclang.toml:2:1
+  |
+2 | nmae = "repetition"
+  | ^^^^
+  |
+  = hint: did you mean `name`?
+
+error: could not compile `app/main.qc` due to 1 error in `/work/repetition/qclang.toml`
+```
 
 ## Files without `main`
 
@@ -101,4 +153,4 @@ The [playground](https://asmodeus14.github.io/qclang/playground/) has only one f
 
 ## Not available
 
-Names without a module in front, imports of `struct` and `type`, passing on an import to others, packages from other projects, and a project file. The [RFC](../development/rfc-stdlib-and-modules.md) and the [plan for 1.0](../development/rfc-standalone-v1-architecture.md#m2-projects-and-modules-v05) say what is planned.
+Names without a module in front, imports of `struct` and `type`, passing on an import to others, and packages from other projects. The [RFC](../development/rfc-stdlib-and-modules.md) and the [plan for 1.0](../development/rfc-standalone-v1-architecture.md#m2-projects-and-modules-v05) say what is planned.

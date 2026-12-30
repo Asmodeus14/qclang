@@ -32,7 +32,7 @@ Where a feature is parsed but not compiled, or is only planned, the page says so
 - [Promises](language/promises.md): `given ... expect ...`, checked by the compiler on every build
 - [Classical control flow](language/classical-control-flow.md): compile-time evaluation, unrolling, and what is rejected
 - [Quantum operations](language/quantum-operations.md): qubits, registers, gates, measurement
-- [Modules](language/modules.md): programs with several files, and `pub fn` (not in a release yet)
+- [Modules](language/modules.md): programs with several files, `pub fn` and `qclang.toml` (not in a release yet)
 - [The library `std`](language/standard-library.md): functions that come with the compiler (not in a release yet)
 
 ## Compiler
