@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Programs can have several files, and use functions of the library `std` that comes with the compiler. Programs of one file do not have to change, and their output is the same as in 0.4.1.
+Programs can have several files, and use functions of the library `std` that comes with the compiler. Programs of one file do not have to change, and their output is the same as in 0.4.1, except for the wrong circuits under [Fixed](#fixed).
 
 ### Added
 - **`import`:** `import "lib/adders.qc";` makes the functions of another file available, called with the name of the file in front: `adders::half(a, b);`. `as` gives a module another name. Files are found in the folder of the program and below. A cycle, a missing file, two modules with the same name and a path that leaves the folder are errors with the new tag `error[import]`. See [Modules](docs/language/modules.md).
@@ -23,6 +23,13 @@ Programs can have several files, and use functions of the library `std` that com
 - `qclang check` and `qclang test` accept a file without `main`, so that a module can be checked alone. Before, this was an error. `compile` and `run` still need a `main`.
 - The hint for `CCZ` names `gates::ccz` of the library. For `U2` and `U3`, hints lead to `U`.
 - The output of `qclang check --ast` has new fields: `imports`, and `public` for each function.
+- A loop that a measurement controls can call functions without qubits, as in `while (r == 1) { n = add(n, 1); }`. Before, this was an error that called them quantum operations.
+
+### Fixed
+- **Conditions in a loop that a measurement controls were ignored,** and the circuit could be wrong without an error:
+  - `while (measure(q[i]) == 1) { i += 1; }` measured only once in the output. A gate, a measurement or a call with a qubit in the condition of such a loop is an error now, also after `&&` and `||`, and when a measured `break` or `continue` ends the loop.
+  - After `while (r == 1) { if (v = true) { } }`, the compiler still used the old value of `v`, so the gates of a later `if (v)` disappeared. The same happened in an `else if`, in the condition or range of an inner loop, and in the condition of the loop itself. `v` now depends on the measurement, as it always did after `while (r == 1) { v = true; }`.
+- A variable that is declared inside such a loop does not change a variable outside with the same name any more.
 
 ## [0.4.1] - 2026-12-29
 

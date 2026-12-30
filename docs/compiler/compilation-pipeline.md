@@ -73,7 +73,7 @@ The builder walks `main` with a scoped environment of compile-time values (`int`
 * replaces each user function call with the function's body, using a new scope and new qubits (100,000 calls at most, nested up to 64 deep, and `MAX_CALL_NESTING` limits the code around them);
 * marks qubits as moved when they get another owner, so a later use through any index is an error. Arguments for `inout` parameters do not move, but no call may get one of their qubits twice;
 * lowers both branches of an `if` on a measured bit from the same starting state, then joins them: a qubit consumed in either branch is gone, and a classical value that differs becomes a *run-time* value;
-* rejects `qif` and quantum operations under any other run-time control, such as the right side of `&&` after a measured left side;
+* rejects `qif` and quantum operations under any other run-time control, such as the right side of `&&` after a measured left side. `Effects` in the builder finds everything that a loop on a measurement could do, in its body, in all conditions and in the functions it calls;
 * emits warnings for classical-only code that depends on measurements.
 
 See [Classical control flow](../language/classical-control-flow.md).
