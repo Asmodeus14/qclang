@@ -5,23 +5,31 @@ All notable changes to the **QCLang** project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.5.0] - 2026-12-30
 
-Programs can have several files, and use functions of the library `std` that comes with the compiler. Programs of one file do not have to change, and their output is the same as in 0.4.1, except for the wrong circuits under [Fixed](#fixed).
+Programs can have several files, and use functions of the library `std` that comes with the compiler. `&&`, `||` and the gate `U` are new. Some loops that depend on a measurement compiled to a wrong circuit, and are errors now.
+
+### Coming from 0.4.1
+Programs do not have to change, with these exceptions. The output of all others is the same as in 0.4.1.
+
+- **Some loops that depend on a measurement are errors now.** In 0.4.1, they compiled without an error and could give a wrong circuit, such as `while (measure(q[i]) == 1) { i += 1; }`. Use a `for` loop with a fixed range and an `if` on the result inside it. The details are under "Fixed" below.
+- **A file called `qclang.toml` now means something,** also in a folder above the program. If there is a mistake in it, no program in its folder or below compiles. In 0.4.1, the file was ignored.
+- **`qclang check` and `qclang test` accept a file without `main`,** so a script cannot use them any more to find a missing `main`. `compile` and `run` still need one.
 
 ### Added
 - **`import`:** `import "lib/adders.qc";` makes the functions of another file available, called with the name of the file in front: `adders::half(a, b);`. `as` gives a module another name. Files are found in the folder of the program and below. A cycle, a missing file, two modules with the same name and a path that leaves the folder are errors with the new tag `error[import]`. See [Modules](docs/language/modules.md).
 - **`pub fn`:** other files can only call functions with `pub` in front. Inside its own file, every function can be called as before.
 - **The library `std`** is part of the program and needs no installation. Its first two functions are `gates::ccz` (`import std::gates;`) and `states::ghz3` (`import std::states;`). It also works in the playground. See [the library](docs/language/standard-library.md).
-- **`qclang.toml`** describes a project, with a `name` and optionally a `version`. Programs in its folder can import every file of the project, also from a folder next to their own: `app/main.qc` can import `../lib/adders.qc`. Without this file, nothing changes. A mistake in it is an `error[project]` for every program of the project. `main` and `[dependencies]` are not supported yet. See [projects](docs/language/modules.md#projects-with-several-folders).
+- **`qclang.toml`** describes a project, with a `name` and optionally a `version`. Programs in its folder can import every file of the project, also from a folder next to their own: `app/main.qc` can import `../lib/adders.qc`. Without this file, nothing changes. A mistake in it is an `error[project]` for every program of the project. See [projects](docs/language/modules.md#projects-with-several-folders).
 - **`&&` and `||`:** the right side is skipped if the left side already decides the result, so `n != 0 && 10 / n > 1` never divides by zero, and `i < 3 && r == 1` tests one measured bit. If the left side depends on a measurement, the right side is calculated in any case, and cannot contain a gate or a measurement. `&` and `|` stay as they are and always calculate both sides. See [`&&` and `||`](docs/language/classical-control-flow.md#-and-).
-- **The gate `U(theta, phi, lambda, q)`** is every gate on one qubit, with the matrix and the global phase of `UGate` in Qiskit. The output has the three gates `p(lambda)`, `ry(theta)` and `p(phi)` for it, and they count as three gates; `-O` does not merge them. A function called `u` or `U` replaces it, so older programs keep their meaning. See [`U`](docs/language/quantum-operations.md#u-every-gate-on-one-qubit).
+- **The gate `U(theta, phi, lambda, q)`** is every gate on one qubit, with the matrix and the global phase of `UGate` in Qiskit. The output has the three gates `p(lambda)`, `ry(theta)` and `p(phi)` for it, and they count as three gates. `-O` has no rules for `P` and `RY` yet, so it does not merge them. A function called `u` or `U` replaces it, so older programs keep their meaning. See [`U`](docs/language/quantum-operations.md#u-every-gate-on-one-qubit).
 - An error in an imported file shows that file, its line, and where it was imported. An error can also show lines of two files.
 - For the WebAssembly build, every place in the result has the field `file`.
 
 ### Changed
-- `qclang check` and `qclang test` accept a file without `main`, so that a module can be checked alone. Before, this was an error. `compile` and `run` still need a `main`.
+- `qclang check` and `qclang test` accept a file without `main`, so that a module can be checked alone. Before, this was an error.
 - The hint for `CCZ` names `gates::ccz` of the library. For `U2` and `U3`, hints lead to `U`.
+- The hint for an `if` that tests several measured bits also says that a variable can depend on a measurement.
 - The output of `qclang check --ast` has new fields: `imports`, and `public` for each function.
 - A loop that a measurement controls can call functions without qubits, as in `while (r == 1) { n = add(n, 1); }`. Before, this was an error that called them quantum operations.
 
@@ -29,7 +37,13 @@ Programs can have several files, and use functions of the library `std` that com
 - **Conditions in a loop that a measurement controls were ignored,** and the circuit could be wrong without an error:
   - `while (measure(q[i]) == 1) { i += 1; }` measured only once in the output. A gate, a measurement or a call with a qubit in the condition of such a loop is an error now, also after `&&` and `||`, and when a measured `break` or `continue` ends the loop.
   - After `while (r == 1) { if (v = true) { } }`, the compiler still used the old value of `v`, so the gates of a later `if (v)` disappeared. The same happened in an `else if`, in the condition or range of an inner loop, and in the condition of the loop itself. `v` now depends on the measurement, as it always did after `while (r == 1) { v = true; }`.
-- A variable that is declared inside such a loop does not change a variable outside with the same name any more.
+- A variable that is declared inside such a loop does not change a variable outside with the same name any more. Using the outer one after the loop could be an error before.
+
+### Not in this version
+- The constant `PI` ([#49](https://github.com/Asmodeus14/qclang/issues/49)) and the remainder `%` ([#53](https://github.com/Asmodeus14/qclang/issues/53)).
+- The gates `CU`, `U1`, `U2` and `U3`. `P(λ, q)` is the same as `U1`, and `U` can replace `U2` and `U3`.
+- `main` and `[dependencies]` in `qclang.toml`. They are an error that says so.
+- Importing a `struct` or a `type` from another file. Only functions can be imported.
 
 ## [0.4.1] - 2026-12-29
 
