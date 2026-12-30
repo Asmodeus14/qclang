@@ -54,6 +54,8 @@ pub enum Gate {
     RX(Box<Expr>),
     RY(Box<Expr>),
     RZ(Box<Expr>),
+    /// Any gate on one qubit: `U(theta, phi, lambda, q)` is `P(lambda, q); RY(theta, q); P(phi, q);`.
+    U(Box<Expr>, Box<Expr>, Box<Expr>),
     // The control comes first.
     CNOT,
     CY,
@@ -204,8 +206,14 @@ pub enum BinaryOp {
     Gt,
     Le,
     Ge,
+    /// `&`: both sides are always evaluated.
     And,
+    /// `|`: both sides are always evaluated.
     Or,
+    /// `&&`: the right side is only evaluated if the left side can be true.
+    AndAnd,
+    /// `||`: the right side is only evaluated if the left side can be false.
+    OrOr,
     Xor,
     Assign,
     AddAssign,
@@ -229,6 +237,8 @@ impl std::fmt::Display for BinaryOp {
             BinaryOp::Ge => ">=",
             BinaryOp::And => "&",
             BinaryOp::Or => "|",
+            BinaryOp::AndAnd => "&&",
+            BinaryOp::OrOr => "||",
             BinaryOp::Xor => "^",
             BinaryOp::Assign => "=",
             BinaryOp::AddAssign => "+=",
@@ -236,6 +246,34 @@ impl std::fmt::Display for BinaryOp {
             BinaryOp::MulAssign => "*=",
             BinaryOp::DivAssign => "/=",
         })
+    }
+}
+
+impl BinaryOp {
+    /// What a compound assignment does before it stores the result: `+` for `+=`.
+    pub fn compound(&self) -> Option<BinaryOp> {
+        match self {
+            BinaryOp::AddAssign => Some(BinaryOp::Add),
+            BinaryOp::SubAssign => Some(BinaryOp::Sub),
+            BinaryOp::MulAssign => Some(BinaryOp::Mul),
+            BinaryOp::DivAssign => Some(BinaryOp::Div),
+            BinaryOp::Assign
+            | BinaryOp::Add
+            | BinaryOp::Sub
+            | BinaryOp::Mul
+            | BinaryOp::Div
+            | BinaryOp::Eq
+            | BinaryOp::Neq
+            | BinaryOp::Lt
+            | BinaryOp::Gt
+            | BinaryOp::Le
+            | BinaryOp::Ge
+            | BinaryOp::And
+            | BinaryOp::Or
+            | BinaryOp::AndAnd
+            | BinaryOp::OrOr
+            | BinaryOp::Xor => None,
+        }
     }
 }
 
@@ -482,7 +520,8 @@ impl Gate {
             | Gate::P(_)
             | Gate::RX(_)
             | Gate::RY(_)
-            | Gate::RZ(_) => 1,
+            | Gate::RZ(_)
+            | Gate::U(..) => 1,
             Gate::CNOT
             | Gate::CY
             | Gate::CZ
@@ -496,9 +535,10 @@ impl Gate {
         }
     }
 
-    /// Like [`Gate::angle`], to change it.
-    pub fn angle_mut(&mut self) -> Option<&mut Expr> {
+    /// Like [`Gate::angles`], to change them.
+    pub fn angles_mut(&mut self) -> Vec<&mut Expr> {
         match self {
+            Gate::U(theta, phi, lambda) => vec![theta, phi, lambda],
             Gate::P(angle)
             | Gate::RX(angle)
             | Gate::RY(angle)
@@ -506,14 +546,30 @@ impl Gate {
             | Gate::CP(angle)
             | Gate::CRX(angle)
             | Gate::CRY(angle)
-            | Gate::CRZ(angle) => Some(angle),
-            _ => None,
+            | Gate::CRZ(angle) => vec![angle],
+            Gate::H
+            | Gate::X
+            | Gate::Y
+            | Gate::Z
+            | Gate::S
+            | Gate::Sdg
+            | Gate::T
+            | Gate::Tdg
+            | Gate::SX
+            | Gate::CNOT
+            | Gate::CY
+            | Gate::CZ
+            | Gate::CH
+            | Gate::SWAP
+            | Gate::CCX
+            | Gate::CSWAP => Vec::new(),
         }
     }
 
-    /// The angle, which comes before the qubits.
-    pub fn angle(&self) -> Option<&Expr> {
+    /// The angles, which come before the qubits.
+    pub fn angles(&self) -> Vec<&Expr> {
         match self {
+            Gate::U(theta, phi, lambda) => vec![theta, phi, lambda],
             Gate::P(angle)
             | Gate::RX(angle)
             | Gate::RY(angle)
@@ -521,8 +577,23 @@ impl Gate {
             | Gate::CP(angle)
             | Gate::CRX(angle)
             | Gate::CRY(angle)
-            | Gate::CRZ(angle) => Some(angle),
-            _ => None,
+            | Gate::CRZ(angle) => vec![angle],
+            Gate::H
+            | Gate::X
+            | Gate::Y
+            | Gate::Z
+            | Gate::S
+            | Gate::Sdg
+            | Gate::T
+            | Gate::Tdg
+            | Gate::SX
+            | Gate::CNOT
+            | Gate::CY
+            | Gate::CZ
+            | Gate::CH
+            | Gate::SWAP
+            | Gate::CCX
+            | Gate::CSWAP => Vec::new(),
         }
     }
 }

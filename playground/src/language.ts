@@ -12,7 +12,7 @@ export const KEYWORDS = new Set(
   ).split(" "),
 );
 export const GATES = new Set(
-  "h x y z s sdg t tdg sx p rx ry rz cnot cy cz ch cp crx cry crz swap ccx cswap".split(" "),
+  "h x y z s sdg t tdg sx p rx ry rz u cnot cy cz ch cp crx cry crz swap ccx cswap".split(" "),
 );
 
 interface State {
@@ -41,6 +41,8 @@ const parser: StreamParser<State> = {
       return "comment";
     }
     if (stream.eatSpace() || stream.match(/^"[^"]*"?/) || stream.match(/^\d+(\.\d*)?/)) return null;
+    // In `a ||0>b`, this is not the state `|0>`.
+    if (stream.match("||")) return null;
     if (stream.match(/^\|[01]+>/)) return "quantum";
     const word = stream.match(/^[A-Za-z_]\w*/) as RegExpMatchArray | null;
     if (!word) {

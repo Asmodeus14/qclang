@@ -22,6 +22,7 @@ All qubits start in |0⟩ in OpenQASM. A `1` in the ket is prepared with an `x` 
 | `SX(q)` | 1 | `sx` | square root of X: `SX(q); SX(q);` is exactly `X(q);` |
 | `P(θ, q)` | 1 | `p(θ)` | diag(1, e^{iθ}) |
 | `RX(θ, q)` `RY(θ, q)` `RZ(θ, q)` | 1 | `rx(θ)` `ry(θ)` `rz(θ)` | rotations; θ in radians, evaluated at compile time |
+| `U(θ, φ, λ, q)` | 1 | `p(λ)`, `ry(θ)`, `p(φ)` | [every gate on one qubit](#u-every-gate-on-one-qubit) |
 | `CNOT(c, t)` | 2 | `cx` | controlled-X |
 | `CY(c, t)` `CZ(c, t)` `CH(c, t)` | 2 | `cy` `cz` `ch` | controlled Y, Z and Hadamard |
 | `CP(θ, c, t)` | 2 | `cp(θ)` | controlled `P`: multiplies \|11⟩ by e^{iθ} |
@@ -30,7 +31,7 @@ All qubits start in |0⟩ in OpenQASM. A `1` in the ket is prepared with an `x` 
 | `CCX(c1, c2, t)` | 3 | `ccx` | Toffoli: `X` on `t` if both controls are 1 |
 | `CSWAP(c, a, b)` | 3 | `cswap` | Fredkin: exchanges `a` and `b` if `c` is 1 |
 
-`Sdg Tdg SX P CY CZ CH CP CRX CRY CRZ CCX CSWAP` need version 0.4.0 or newer.
+`Sdg Tdg SX P CY CZ CH CP CRX CRY CRZ CCX CSWAP` need version 0.4.0 or newer. `U` is not in a release yet: it works on the `master` branch, and comes with the first version after 0.4.1.
 
 * Gate names are case-insensitive.
 * The angle comes first, then the controls, then the qubits that the gate acts on.
@@ -43,13 +44,43 @@ All qubits start in |0⟩ in OpenQASM. A `1` in the ket is prepared with an `x` 
 
 More gates are functions of the [library](standard-library.md#stdgates), such as `gates::ccz(a, b, c);`. It is not in a release yet, only on `master`.
 
-Not available yet: `U(θ, φ, λ)`, gates with more than two controls, user-defined gates. See [NEXT_STEPS](../development/NEXT_STEPS.md).
+Not available yet: the controlled version `CU`, gates with more than two controls, user-defined gates. See [NEXT_STEPS](../development/NEXT_STEPS.md).
+
+### `U`: every gate on one qubit
+
+> **Not in a release yet.** `U` works on the `master` branch, and comes with the first version after 0.4.1.
+
+`U(θ, φ, λ, q)` takes three angles in radians and one qubit, or a whole `qreg`. It is short for three gates, and the output contains exactly these:
+
+```rust
+U(1.1, 0.4, -2.3, q);     // P(-2.3, q); RY(1.1, q); P(0.4, q);
+```
+
+```text
+U(θ, φ, λ) = P(φ) · RY(θ) · P(λ), which is this matrix:
+
+    cos(θ/2)           -e^{iλ} sin(θ/2)
+    e^{iφ} sin(θ/2)    e^{i(φ+λ)} cos(θ/2)
+```
+
+| QCLang | Same as |
+|---|---|
+| `U(θ, 0, 0, q)` | `RY(θ, q)` |
+| `U(θ, -1.5707963267948966, 1.5707963267948966, q)` | `RX(θ, q)` |
+| `U(0, 0, λ, q)` | `P(λ, q)` |
+| `U(1.5707963267948966, φ, λ, q)` | `U2Gate(φ, λ)` in Qiskit |
+| `U(θ, φ, λ, q); U(-θ, -λ, -φ, q);` | nothing: the second one is the inverse |
+
+* **The matrix is the one of `UGate` in Qiskit**, with the same global phase. A promise with `exactly` can rely on it.
+* **Two gates of OpenQASM have the same angles and another global phase:** the built-in `U` of OpenQASM 3 is e^{iθ/2} times this matrix, and `u3` of `stdgates.inc` is e^{-i(φ+λ)/2} times it. No measurement can show the difference. The output uses neither of the two names, so it means the same for every reader.
+* **`U` counts as three gates:** in `-f qir`, in `-f json`, and in the number of gates and the depth. On a `qreg`, these are three for each qubit.
+* **`-O` does not make them fewer.** It has no rule for `p` and `ry`, so it does not merge angles, does not remove a `p(0)`, and does not remove a `U` next to its inverse. If the qubit is never measured, it [removes all three](../compiler/optimization.md#dead-qubit-elimination) like any other gate.
 
 ### Functions with the name of a gate
 
 The names of the gates that version 0.3.0 had are reserved in upper and lower case, and so is `measure`. Your own function cannot have one of these names.
 
-The newer gates are different, because older programs define functions such as `ccx` themselves. If a program has a function with the name of a newer gate, that function **replaces** the gate in the whole program:
+The newer gates, including `U`, are different, because older programs define functions such as `ccx` themselves. If a program has a function with the name of a newer gate, that function **replaces** the gate in the whole program:
 
 ```rust
 fn ccx(a: qubit, b: qubit, c: qubit) -> (qubit, qubit, qubit) { ... }

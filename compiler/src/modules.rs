@@ -952,9 +952,8 @@ fn in_expr(expr: &mut Expr, visit: Visit) {
             fields.for_each(|(_, value)| in_expr(value, visit));
         }
         Expr::GateApply(gate, args, _) => {
-            if let Some(angle) = gate.angle_mut() {
-                in_expr(angle, visit);
-            }
+            let angles = gate.angles_mut().into_iter();
+            angles.for_each(|angle| in_expr(angle, visit));
             args.iter_mut().for_each(|arg| in_expr(arg, visit));
         }
         Expr::Tuple(values, _) => values.iter_mut().for_each(|value| in_expr(value, visit)),

@@ -10,6 +10,7 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 |---|---|---|---|---|
 | Lexer with accurate positions and error reporting | Implemented | `lexer.rs` | `tests/lexer.rs` | ASCII identifiers only; no string escapes; `t.0.1` lexes `0.1` as a float |
 | Parser with recovery | Implemented | `parser.rs` | `tests/parser.rs` | indexing only on names; no postfix after a struct literal |
+| `&&`, `\|\|` | Implemented after 0.4.1, not in a release yet | `parser.rs`, `analyzer.rs`, ownership checker, `qir/builder.rs` | `tests/logic.rs`, `tests/golden/logic.qc` | two measured bits need two `if`s; no `&&=`; not in the values of a promise |
 | `^`, `++`, `--` operators | Not implemented | `lexer.rs` | — | lexed, rejected by the parser |
 | Limits on nesting and expression length | Implemented | `parser.rs`, `MAX_CALL_NESTING` in the builder | `tests/parser.rs`, `tests/lowering.rs`, `wasm/tests/api.rs` | 200 levels, 1,000 operators |
 | Tuple destructuring | Not implemented | `parser.rs` | `tests/parser.rs` | reported as unsupported |
@@ -67,7 +68,8 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | A register for each variable (ST-1) | Implemented | `codegen/registers.rs`, `qir/builder.rs` | `tests/registers.rs`, `tests/golden.rs` | a declaration in a loop makes a register in each round |
 | Gates `h x y z s t rx ry rz cx swap` | Implemented | all layers | `tests/gates.rs`, `tests/golden.rs`, `tests/execution.rs` | |
 | Gates `sdg tdg sx p cy cz ch cp crx cry crz ccx cswap` | Implemented | all layers | the same | a function of the same name replaces them |
-| `U(θ, φ, λ)`, `PI` | Planned (ST-4) | — | — | `u3` is supported by the emitter but not producible from source |
+| `U(θ, φ, λ, q)` | Implemented after 0.4.1, not in a release yet | all layers up to `qir/operations.rs` | `tests/gates.rs`, `tests/golden/u_gate.qc`, Qiskit script | written as `p ry p`; no `CU`; a function of the same name replaces it |
+| `PI` | Planned (ST-4) | — | — | |
 | Statistics and depth | Implemented | codegen | `tests/lowering.rs`, `tests/cli.rs` | |
 | Comparison with Qiskit | Implemented | `tests/stage1/` | itself | runs in CI, together with `script/validate_qasm.py` |
 | OpenQASM 3 `if`, loops, `def`, `barrier`, `reset`, custom `gate` | Not implemented | — | — | |

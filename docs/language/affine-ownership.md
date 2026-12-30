@@ -67,7 +67,7 @@ if (flag) { let r: cbit = measure(q); }
 X(q);                  // error: qubit 'q' may have been measured
 ```
 
-The checker does not evaluate conditions. This holds even when `flag` is a compile-time constant. The same rule applies to an `if` on a measurement result, where the circuit really can take either path.
+The checker does not evaluate conditions. This holds even when `flag` is a compile-time constant. The same rule applies to an `if` on a measurement result, where the circuit really can take either path, and to the right side of [`&&` and `||`](classical-control-flow.md#-and-): after `if (flag && measure(q) == 1) { ... }`, `q` counts as measured.
 
 A branch that returns never reaches the code after it, so what it consumed does not count there:
 

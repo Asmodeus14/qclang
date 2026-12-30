@@ -14,12 +14,14 @@ Programs can have several files, and use functions of the library `std` that com
 - **`pub fn`:** other files can only call functions with `pub` in front. Inside its own file, every function can be called as before.
 - **The library `std`** is part of the program and needs no installation. Its first two functions are `gates::ccz` (`import std::gates;`) and `states::ghz3` (`import std::states;`). It also works in the playground. See [the library](docs/language/standard-library.md).
 - **`qclang.toml`** describes a project, with a `name` and optionally a `version`. Programs in its folder can import every file of the project, also from a folder next to their own: `app/main.qc` can import `../lib/adders.qc`. Without this file, nothing changes. A mistake in it is an `error[project]` for every program of the project. `main` and `[dependencies]` are not supported yet. See [projects](docs/language/modules.md#projects-with-several-folders).
+- **`&&` and `||`:** the right side is skipped if the left side already decides the result, so `n != 0 && 10 / n > 1` never divides by zero, and `i < 3 && r == 1` tests one measured bit. If the left side depends on a measurement, the right side is calculated in any case, and cannot contain a gate or a measurement. `&` and `|` stay as they are and always calculate both sides. See [`&&` and `||`](docs/language/classical-control-flow.md#-and-).
+- **The gate `U(theta, phi, lambda, q)`** is every gate on one qubit, with the matrix and the global phase of `UGate` in Qiskit. The output has the three gates `p(lambda)`, `ry(theta)` and `p(phi)` for it, and they count as three gates; `-O` does not merge them. A function called `u` or `U` replaces it, so older programs keep their meaning. See [`U`](docs/language/quantum-operations.md#u-every-gate-on-one-qubit).
 - An error in an imported file shows that file, its line, and where it was imported. An error can also show lines of two files.
 - For the WebAssembly build, every place in the result has the field `file`.
 
 ### Changed
 - `qclang check` and `qclang test` accept a file without `main`, so that a module can be checked alone. Before, this was an error. `compile` and `run` still need a `main`.
-- The hint for `CCZ` names `gates::ccz` of the library.
+- The hint for `CCZ` names `gates::ccz` of the library. For `U2` and `U3`, hints lead to `U`.
 - The output of `qclang check --ast` has new fields: `imports`, and `public` for each function.
 
 ## [0.4.1] - 2026-12-29

@@ -25,6 +25,7 @@ use crate::ast::{BinaryOp, Expr, Function, Gate as AstGate, Program, Span, Stmt,
 use crate::diagnostic::{line_of, plural, Diagnostic, Phase};
 use crate::semantics::analyzer::bounds_hint;
 use crate::semantics::symbols::TypeRegistry;
+use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -93,9 +94,21 @@ struct Arm {
 /// A place that some measurement results do not get past.
 #[derive(Debug, Clone, Copy)]
 struct Divergence {
-    /// "`if`" or "loop"
-    what: &'static str,
+    what: Decider,
     at: SourceLoc,
+}
+
+/// What looks at the measurement result.
+#[derive(Debug, Clone, Copy)]
+enum Decider {
+    /// An `if` with a `return` in one branch.
+    If,
+    /// A loop with a `return`.
+    Loop,
+    /// The left side of `&&`.
+    And,
+    /// The left side of `||`.
+    Or,
 }
 
 /// Error marker; the message has already been pushed to `errors`.
@@ -523,9 +536,32 @@ impl QirBuilder {
     /// Guard every quantum operation against run-time-dependent control flow.
     fn check_unconditional(&mut self, at: SourceLoc) -> Lower<()> {
         if let Some(Divergence { what, at: cause }) = self.divergence {
-            let hint = match what {
-                "loop" => "Do the quantum operations before the loop",
-                _ => "Put the operation in an `else` instead",
+            let elsewhere = "Do it in a statement of its own before this one, or inside an `if`";
+            let (what, effect, label, hint) = match what {
+                Decider::If => (
+                    "`if`",
+                    "may return",
+                    "this may return first",
+                    "Put the operation in an `else` instead",
+                ),
+                Decider::Loop => (
+                    "loop",
+                    "may return",
+                    "this may return first",
+                    "Do the quantum operations before the loop",
+                ),
+                Decider::And => (
+                    "`&&`",
+                    "can skip it",
+                    "the right side only runs if this is true",
+                    elsewhere,
+                ),
+                Decider::Or => (
+                    "`||`",
+                    "can skip it",
+                    "the right side only runs if this is false",
+                    elsewhere,
+                ),
             };
             let error = Diagnostic::error(
                 Phase::Lowering,
@@ -533,8 +569,8 @@ impl QirBuilder {
                 "This quantum operation would run only for some measurement results",
                 hint,
             );
-            let detail = format!(", because the {} at line {} may return", what, cause.line);
-            return self.report(error.relate(&cause.into(), "this may return first", detail));
+            let detail = format!(", because the {} at line {} {}", what, cause.line, effect);
+            return self.report(error.relate(&cause.into(), label, detail));
         }
         Ok(())
     }
@@ -810,7 +846,7 @@ impl QirBuilder {
         if (then_flow == Flow::Return) != (else_flow == Flow::Return) {
             // Only the other branch reaches the code after the `if`.
             self.divergence.get_or_insert(Divergence {
-                what: "`if`",
+                what: Decider::If,
                 at: loc,
             });
             let (scopes, flow) = if then_flow == Flow::Return {
@@ -913,8 +949,10 @@ impl QirBuilder {
         }
         if returns {
             self.returned = Some(Val::Runtime);
-            self.divergence
-                .get_or_insert(Divergence { what: "loop", at });
+            self.divergence.get_or_insert(Divergence {
+                what: Decider::Loop,
+                at,
+            });
         }
         self.warn_classical_only(at, &capitalize(what));
         Ok(())
@@ -1069,17 +1107,12 @@ impl QirBuilder {
         }
 
         let new_value = self.eval(rhs, func)?;
-        let new_value = if *op == BinaryOp::Assign {
-            new_value
-        } else {
-            let current = place.slot(self).cloned().unwrap_or(Val::Runtime);
-            let arith = match op {
-                BinaryOp::AddAssign => BinaryOp::Add,
-                BinaryOp::SubAssign => BinaryOp::Sub,
-                BinaryOp::MulAssign => BinaryOp::Mul,
-                _ => BinaryOp::Div,
-            };
-            self.fold_binary(&arith, current, new_value, at)?
+        let new_value = match op.compound() {
+            None => new_value,
+            Some(arith) => {
+                let current = place.slot(self).cloned().unwrap_or(Val::Runtime);
+                self.fold_binary(&arith, current, new_value, at)?
+            }
         };
 
         if let Val::Test(cbit, _) = new_value {
@@ -1274,7 +1307,35 @@ impl QirBuilder {
                 | BinaryOp::SubAssign
                 | BinaryOp::MulAssign
                 | BinaryOp::DivAssign => self.lower_assign(lhs, op, rhs, at, func),
-                _ => {
+                BinaryOp::AndAnd => match self.eval(lhs, func)? {
+                    Val::Bool(false) => Ok(Val::Bool(false)),
+                    Val::Bool(true) => self.eval(rhs, func),
+                    measured => {
+                        let r = self.eval_skippable(rhs, Decider::And, lhs.span().into(), func)?;
+                        self.fold_binary(op, measured, r, at)
+                    }
+                },
+                BinaryOp::OrOr => match self.eval(lhs, func)? {
+                    Val::Bool(true) => Ok(Val::Bool(true)),
+                    Val::Bool(false) => self.eval(rhs, func),
+                    measured => {
+                        let r = self.eval_skippable(rhs, Decider::Or, lhs.span().into(), func)?;
+                        self.fold_binary(op, measured, r, at)
+                    }
+                },
+                BinaryOp::Add
+                | BinaryOp::Sub
+                | BinaryOp::Mul
+                | BinaryOp::Div
+                | BinaryOp::Eq
+                | BinaryOp::Neq
+                | BinaryOp::Lt
+                | BinaryOp::Gt
+                | BinaryOp::Le
+                | BinaryOp::Ge
+                | BinaryOp::And
+                | BinaryOp::Or
+                | BinaryOp::Xor => {
                     let l = self.eval(lhs, func)?;
                     // The right side may measure into the same bit again.
                     if expr_is_quantum(rhs) {
@@ -1363,6 +1424,26 @@ impl QirBuilder {
         }
     }
 
+    /// The right side of `&&` or `||` when the left side, at `at`, depends on a measurement. It is
+    /// like the body of an `if` that is only decided when the circuit runs: a quantum operation
+    /// would have to be conditional, and what is assigned here may keep its old value.
+    fn eval_skippable(
+        &mut self,
+        expr: &Expr,
+        what: Decider,
+        at: SourceLoc,
+        func: &mut QirFunction,
+    ) -> Lower<Val> {
+        let skipped = self.scopes.clone();
+        let divergence = self.divergence;
+        self.divergence.get_or_insert(Divergence { what, at });
+        let value = self.eval(expr, func)?;
+        self.divergence = divergence;
+        let ran = std::mem::take(&mut self.scopes);
+        self.scopes = self.join_scopes(ran, skipped, at)?;
+        Ok(value)
+    }
+
     fn check_not_moved(&mut self, value: &Val, at: SourceLoc, func: &QirFunction) -> Lower<()> {
         let Some((qubit, moved_at)) = find_moved(value) else {
             return Ok(());
@@ -1391,6 +1472,17 @@ impl QirBuilder {
             Float(f) => Some(*f),
             _ => None,
         };
+        let float = |calculate: fn(f64, f64) -> f64| {
+            let sides = as_f(&l).zip(as_f(&r));
+            sides.map(|(a, b)| Float(calculate(a, b)))
+        };
+        let compare = |holds: fn(Ordering) -> bool| {
+            let order = match (&l, &r) {
+                (Int(a), Int(b)) => Some(a.cmp(b)),
+                _ => as_f(&l).zip(as_f(&r)).and_then(|(a, b)| a.partial_cmp(&b)),
+            };
+            order.map(|order| Bool(holds(order)))
+        };
         let result = match (op, &l, &r) {
             (BinaryOp::Add, Int(a), Int(b)) => a.checked_add(*b).map(Int),
             (BinaryOp::Sub, Int(a), Int(b)) => a.checked_sub(*b).map(Int),
@@ -1403,39 +1495,33 @@ impl QirBuilder {
                 )
             }
             (BinaryOp::Div, Int(a), Int(b)) => a.checked_div(*b).map(Int),
-            (BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div, _, _) => {
-                match (as_f(&l), as_f(&r)) {
-                    (Some(a), Some(b)) => Some(Float(match op {
-                        BinaryOp::Add => a + b,
-                        BinaryOp::Sub => a - b,
-                        BinaryOp::Mul => a * b,
-                        _ => a / b,
-                    })),
-                    _ => None,
-                }
-            }
+            (BinaryOp::Add, _, _) => float(|a, b| a + b),
+            (BinaryOp::Sub, _, _) => float(|a, b| a - b),
+            (BinaryOp::Mul, _, _) => float(|a, b| a * b),
+            (BinaryOp::Div, _, _) => float(|a, b| a / b),
             (BinaryOp::Eq | BinaryOp::Neq, _, _) => Some(match equal(&l, &r) {
                 Some(eq) => Bool(eq == (*op == BinaryOp::Eq)),
                 None => Runtime,
             }),
-            (BinaryOp::Lt | BinaryOp::Gt | BinaryOp::Le | BinaryOp::Ge, _, _) => {
-                let order = match (&l, &r) {
-                    (Int(a), Int(b)) => Some(a.cmp(b)),
-                    _ => as_f(&l).zip(as_f(&r)).and_then(|(a, b)| a.partial_cmp(&b)),
-                };
-                order.map(|order| {
-                    Bool(match op {
-                        BinaryOp::Lt => order.is_lt(),
-                        BinaryOp::Gt => order.is_gt(),
-                        BinaryOp::Le => order.is_le(),
-                        _ => order.is_ge(),
-                    })
-                })
-            }
-            (BinaryOp::And, Bool(a), Bool(b)) => Some(Bool(*a && *b)),
-            (BinaryOp::Or, Bool(a), Bool(b)) => Some(Bool(*a || *b)),
+            (BinaryOp::Lt, _, _) => compare(Ordering::is_lt),
+            (BinaryOp::Gt, _, _) => compare(Ordering::is_gt),
+            (BinaryOp::Le, _, _) => compare(Ordering::is_le),
+            (BinaryOp::Ge, _, _) => compare(Ordering::is_ge),
+            (BinaryOp::And | BinaryOp::AndAnd, Bool(a), Bool(b)) => Some(Bool(*a && *b)),
+            (BinaryOp::Or | BinaryOp::OrOr, Bool(a), Bool(b)) => Some(Bool(*a || *b)),
             (BinaryOp::Xor, Bool(a), Bool(b)) => Some(Bool(*a ^ *b)),
-            _ => None,
+            // The type checker allows only bool here, and assignments go to `lower_assign`.
+            (BinaryOp::And | BinaryOp::Or | BinaryOp::Xor, _, _) => None,
+            (BinaryOp::AndAnd | BinaryOp::OrOr, _, _) => None,
+            (
+                BinaryOp::Assign
+                | BinaryOp::AddAssign
+                | BinaryOp::SubAssign
+                | BinaryOp::MulAssign
+                | BinaryOp::DivAssign,
+                _,
+                _,
+            ) => None,
         };
         match result {
             Some(v) => Ok(v),
@@ -1506,10 +1592,11 @@ impl QirBuilder {
         at: SourceLoc,
         func: &mut QirFunction,
     ) -> Lower<Val> {
-        let angle = match gate.angle() {
-            Some(a) => match self.eval(a, func)? {
-                Val::Int(i) => Some(i as f64),
-                Val::Float(f) if f.is_finite() => Some(f),
+        let mut angles = Vec::new();
+        for a in gate.angles() {
+            angles.push(match self.eval(a, func)? {
+                Val::Int(i) => i as f64,
+                Val::Float(f) if f.is_finite() => f,
                 Val::Float(_) => {
                     return self.fail(
                         a.span().into(),
@@ -1524,11 +1611,10 @@ impl QirBuilder {
                         "It cannot depend on a measurement; use an `if` with a fixed angle in each branch",
                     )
                 }
-            },
-            None => None,
-        };
-        let qir_gate = match QirGate::from_ast_gate(gate, angle) {
-            Some(g) => g,
+            });
+        }
+        let qir_gates = match QirGate::from_ast_gate(gate, &angles) {
+            Some(gates) => gates,
             None => return self.fail(at, "Unsupported gate", "Use one of the built-in gates"),
         };
 
@@ -1561,14 +1647,7 @@ impl QirBuilder {
                 }
                 self.check_unconditional(at)?;
                 for q in &qubits {
-                    self.emit(
-                        func,
-                        QirOp::ApplyGate {
-                            gate: qir_gate.clone(),
-                            args: vec![QirValue::Qubit(*q)],
-                            result: None,
-                        },
-                    );
+                    self.emit_gates(&qir_gates, &[*q], func);
                 }
                 return Ok(operands.remove(0));
             }
@@ -1602,12 +1681,12 @@ impl QirBuilder {
                 }
             }
         }
-        if qubits.len() != qir_gate.arity() {
+        if qubits.len() != gate.arity() {
             return self.fail(
                 at,
                 format!(
                     "Gate expects {}, got {}",
-                    plural(qir_gate.arity(), "qubit"),
+                    plural(gate.arity(), "qubit"),
                     qubits.len()
                 ),
                 "Pass one qubit for each",
@@ -1615,15 +1694,21 @@ impl QirBuilder {
         }
 
         self.check_unconditional(at)?;
-        self.emit(
-            func,
-            QirOp::ApplyGate {
-                gate: qir_gate,
-                args: qubits.iter().map(|q| QirValue::Qubit(*q)).collect(),
-                result: None,
-            },
-        );
+        self.emit_gates(&qir_gates, &qubits, func);
         Ok(Val::Qubit(qubits[0]))
+    }
+
+    fn emit_gates(&self, gates: &[QirGate], qubits: &[QubitId], func: &mut QirFunction) {
+        for gate in gates {
+            self.emit(
+                func,
+                QirOp::ApplyGate {
+                    gate: gate.clone(),
+                    args: qubits.iter().map(|q| QirValue::Qubit(*q)).collect(),
+                    result: None,
+                },
+            );
+        }
     }
 }
 

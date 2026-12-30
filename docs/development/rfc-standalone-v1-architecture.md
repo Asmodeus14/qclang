@@ -309,8 +309,8 @@ codes = { git = "https://example.org/codes.git", rev = "4f1c2ab…" }
 |---|---|---|
 | `PI` | A `float` that is always there. A variable called `PI` in the program wins | Programs that define their own keep their meaning |
 | `%` | For `int`. The sign is that of the left side, so that `a / b * b + a % b` is always `a`. `% 0` is an error | It fits the division that exists. `(i - 1) % n` can be negative, and as an index that is an error and not a wrong qubit |
-| `&&`, `\|\|` | For `bool`. The right side is only evaluated if it matters, so `i < n && r == 1` tests one measured bit. Two measured bits are an error until M4 | Rewriting is always possible with nested `if`s, but `\|\|` then writes a branch twice |
-| `U(θ, φ, λ)` | Means `P(λ, q); RY(θ, q); P(φ, q);` and is written like that | OpenQASM, `u3` and Qiskit's `u` have [three different global phases](rfc-stdlib-and-modules.md#step-1-core-gates-st-4). With this one there is no doubt, and `exactly` works |
+| `&&`, `\|\|` **(done)** | For `bool`. The right side is only evaluated if it matters, so `i < n && r == 1` tests one measured bit. [After a measured left side](../language/classical-control-flow.md#-and-), it is evaluated in any case, and cannot measure or change qubits. Two measured bits are an error until M4 | Rewriting is always possible with nested `if`s, but `\|\|` then writes a branch twice |
+| `U(θ, φ, λ, q)` **(done)** | Means `P(λ, q); RY(θ, q); P(φ, q);` and is written like that | OpenQASM, `u3` and Qiskit's `u` have [three different global phases](rfc-stdlib-and-modules.md#step-1-core-gates-st-4). With this one there is no doubt, and `exactly` works |
 
 **Not in it:** a registry, versions with ranges such as `^1.2`, `struct`s across files, several programs in one manifest, a way to replace the output of `std`.
 
@@ -322,7 +322,7 @@ codes = { git = "https://example.org/codes.git", rev = "4f1c2ab…" }
 - [ ] Changing one byte of a fetched dependency is an error
 - [ ] `import std::...` works in the program, the wheel and the playground, and all promises of `std` are kept, none "not checked"
 - [x] Two inputs never write the same file. A test has the same name in two folders, and one that differs only in upper and lower case
-- [ ] `PI`, `%`, `&&`, `||` and `U` are in the reference, the playground colours them, and Qiskit agrees with every use in a gate
+- [ ] `PI`, `%`, `&&`, `||` and `U` are in the reference, the playground colours them, and Qiskit agrees with every use in a gate (done for `&&`, `||` and `U`)
 - [ ] All programs of 0.4 give the same output as before
 
 ### M3: abstraction (v0.6)

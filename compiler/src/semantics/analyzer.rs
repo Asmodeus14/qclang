@@ -178,7 +178,9 @@ impl SemanticAnalyzer {
             "csdg" => missing(". Write `CP(-1.5707963267948966, a, b);`"),
             "csx" => missing(". Write `H(b); CP(1.5707963267948966, a, b); H(b);`"),
             "ccz" => "It is a function of the library. Add `import std::gates;` at the top, and write `gates::ccz(a, b, c);`".to_string(),
-            "u" | "u2" | "u3" | "cu" | "rxx" | "ryy" | "rzz" | "iswap" => missing(""),
+            "u2" => missing(". Write `U(1.5707963267948966, phi, lambda, q);`"),
+            "u3" => "Did you mean 'U'?".to_string(),
+            "cu" | "rxx" | "ryy" | "rzz" | "iswap" => missing(""),
             _ => match closest(name, GATES.split(", ")) {
                 Some(gate) => format!("Did you mean '{}'?", gate),
                 None => {
@@ -800,8 +802,8 @@ impl SemanticAnalyzer {
         }
 
         let rhs_ty = self.analyze_expression_type(rhs)?;
-        match op {
-            BinaryOp::Assign => {
+        match op.compound() {
+            None => {
                 if !self.are_types_compatible(&target_ty, &rhs_ty) {
                     return Err(problem(
                         rhs.span(),
@@ -813,13 +815,7 @@ impl SemanticAnalyzer {
                     ));
                 }
             }
-            _ => {
-                let arith = match op {
-                    BinaryOp::AddAssign => BinaryOp::Add,
-                    BinaryOp::SubAssign => BinaryOp::Sub,
-                    BinaryOp::MulAssign => BinaryOp::Mul,
-                    _ => BinaryOp::Div,
-                };
+            Some(arith) => {
                 let result = self.check_arithmetic_types(&target_ty, &rhs_ty, arith, rhs.span())?;
                 if !self.are_types_compatible(&target_ty, &result) {
                     return Err(problem(
@@ -890,21 +886,34 @@ impl SemanticAnalyzer {
                 | BinaryOp::SubAssign
                 | BinaryOp::MulAssign
                 | BinaryOp::DivAssign => self.check_assignment(left, op, right),
-                _ => {
-                    let left_ty = self.analyze_expression_type(left)?;
-                    let right_ty = self.analyze_expression_type(right)?;
-                    let span = expr.span();
-                    match op {
-                        BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div => {
-                            self.check_arithmetic_types(&left_ty, &right_ty, op.clone(), span)
+                BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div => {
+                    let (left, right) = self.operand_types(left, right)?;
+                    self.check_arithmetic_types(&left, &right, op.clone(), expr.span())
+                }
+                BinaryOp::Eq | BinaryOp::Neq => {
+                    let (left, right) = self.operand_types(left, right)?;
+                    self.check_equality_types(&left, &right, expr.span())
+                }
+                BinaryOp::Lt | BinaryOp::Gt | BinaryOp::Le | BinaryOp::Ge => {
+                    let (left, right) = self.operand_types(left, right)?;
+                    self.check_relational_types(&left, &right, expr.span())
+                }
+                BinaryOp::And | BinaryOp::Or | BinaryOp::Xor => {
+                    let (left, right) = self.operand_types(left, right)?;
+                    self.check_logical_types(&left, &right, expr.span())
+                }
+                BinaryOp::AndAnd | BinaryOp::OrOr => {
+                    let (left_ty, right_ty) = self.operand_types(left, right)?;
+                    // Both sides are checked, also one that is never evaluated.
+                    let left = check_bool_side(op, "left", left, &left_ty);
+                    let right = check_bool_side(op, "right", right, &right_ty);
+                    match (left, right) {
+                        (Ok(()), Ok(())) => Ok(Type::Bool),
+                        (Err(error), Ok(())) | (Ok(()), Err(error)) => Err(error),
+                        (Err(left), Err(right)) => {
+                            self.errors.push(*left);
+                            Err(right)
                         }
-                        BinaryOp::Eq | BinaryOp::Neq => {
-                            self.check_equality_types(&left_ty, &right_ty, span)
-                        }
-                        BinaryOp::Lt | BinaryOp::Gt | BinaryOp::Le | BinaryOp::Ge => {
-                            self.check_relational_types(&left_ty, &right_ty, span)
-                        }
-                        _ => self.check_logical_types(&left_ty, &right_ty, span),
                     }
                 }
             },
@@ -1038,23 +1047,26 @@ impl SemanticAnalyzer {
                     ));
                 }
 
-                if let Some(angle) = gate.angle() {
+                for (i, angle) in gate.angles().into_iter().enumerate() {
                     let angle_ty = self.analyze_expression_type(angle)?;
-                    if !matches!(angle_ty, Type::Int | Type::Float) {
-                        return Err(problem(
-                            angle.span(),
-                            format!(
-                                "Rotation angle of {} must be a number, found {}",
-                                gate_name(gate),
-                                angle_ty
-                            ),
-                            format!(
-                                "The angle comes first: `{}(0.5, {});`",
-                                gate_name(gate),
-                                if expected_arity == 1 { "q" } else { "a, b" }
-                            ),
-                        ));
+                    if matches!(angle_ty, Type::Int | Type::Float) {
+                        continue;
                     }
+                    let name = gate_name(gate);
+                    let (message, hint) = if let Gate::U(..) = **gate {
+                        let angle = ["theta", "phi", "lambda"][i];
+                        (
+                            format!("The angle {angle} of U must be a number, found {angle_ty}"),
+                            "The angles come first: `U(theta, phi, lambda, q);`".to_string(),
+                        )
+                    } else {
+                        let qubits = if expected_arity == 1 { "q" } else { "a, b" };
+                        (
+                            format!("Rotation angle of {name} must be a number, found {angle_ty}"),
+                            format!("The angle comes first: `{name}(0.5, {qubits});`"),
+                        )
+                    };
+                    return Err(problem(angle.span(), message, hint));
                 }
 
                 let mut first = None;
@@ -1249,6 +1261,11 @@ impl SemanticAnalyzer {
         }
     }
 
+    fn operand_types(&mut self, left: &Expr, right: &Expr) -> Checked<(Type, Type)> {
+        let left = self.analyze_expression_type(left)?;
+        Ok((left, self.analyze_expression_type(right)?))
+    }
+
     fn check_arithmetic_types(
         &self,
         left: &Type,
@@ -1424,11 +1441,44 @@ impl SemanticAnalyzer {
 type Checked<T> = Result<T, Box<Diagnostic>>;
 
 const BUILT_IN: &str = "int, float, bool, string, qubit, cbit, qreg[n]";
-pub(crate) const GATES: &str = "H, X, Y, Z, S, Sdg, T, Tdg, SX, P, RX, RY, RZ, \
+pub(crate) const GATES: &str = "H, X, Y, Z, S, Sdg, T, Tdg, SX, P, RX, RY, RZ, U, \
      CNOT, CY, CZ, CH, CP, CRX, CRY, CRZ, SWAP, CCX, CSWAP, measure";
 
 fn problem(span: &Span, message: impl Into<String>, hint: impl Into<String>) -> Box<Diagnostic> {
     Box::new(Diagnostic::error(Phase::Analyzer, span, message, hint))
+}
+
+/// `&&` and `||` take only bool. `side` is "left" or "right".
+fn check_bool_side(op: &BinaryOp, side: &str, expr: &Expr, ty: &Type) -> Checked<()> {
+    let text = |other: &str| place_text(expr).unwrap_or_else(|| other.to_string());
+    let hint = match ty {
+        Type::Bool => return Ok(()),
+        Type::Cbit => format!("A measured bit is not a bool. Write `{} == 1`", text("c")),
+        Type::Qubit => format!(
+            "Measure the qubit and compare the result, as in `measure({}) == 1`",
+            text("q")
+        ),
+        Type::Int | Type::Float => {
+            format!("Compare the number, as in `{} != 0`", text("x"))
+        }
+        _ => "Use a comparison, or a variable of type bool".to_string(),
+    };
+    let message = format!("The {} side of `{}` must be bool, found {}", side, op, ty);
+    Err(problem(expr.span(), message, hint))
+}
+
+/// How an expression such as `bits[0]` or `measure(q)` is written, for hints.
+fn place_text(expr: &Expr) -> Option<String> {
+    match expr {
+        Expr::Variable(name, _) => Some(name.clone()),
+        Expr::LiteralInt(i, _) => Some(i.to_string()),
+        Expr::Index(base, index, _) => {
+            Some(format!("{}[{}]", place_text(base)?, place_text(index)?))
+        }
+        Expr::MemberAccess(base, field, _) => Some(format!("{}.{}", place_text(base)?, field)),
+        Expr::Measure(qubit, _) => Some(format!("measure({})", place_text(qubit)?)),
+        _ => None,
+    }
 }
 
 /// How to get from a value of type `found` to one of type `wanted`.
@@ -1483,6 +1533,7 @@ pub fn gate_name(gate: &Gate) -> &'static str {
         Gate::RX(_) => "RX",
         Gate::RY(_) => "RY",
         Gate::RZ(_) => "RZ",
+        Gate::U(..) => "U",
         Gate::CNOT => "CNOT",
         Gate::CY => "CY",
         Gate::CZ => "CZ",

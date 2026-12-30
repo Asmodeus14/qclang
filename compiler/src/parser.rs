@@ -1670,7 +1670,9 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             None => return None,
         };
 
-        let lhs = self.parse_or_expr()?;
+        let lhs = self.parse_lazy_expr(&Token::OpOrOr, BinaryOp::OrOr, |p| {
+            p.parse_lazy_expr(&Token::OpAndAnd, BinaryOp::AndAnd, Self::parse_or_expr)
+        })?;
 
         if self.consume_if(&Token::OpAssign) {
             let rhs = self.parse_expr()?;
@@ -1722,6 +1724,41 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         }
     }
 
+    /// A chain of `&&` or of `||`, from left to right. `operand` parses what binds more tightly.
+    fn parse_lazy_expr(
+        &mut self,
+        token: &Token,
+        op: BinaryOp,
+        operand: fn(&mut Self) -> Option<Expr>,
+    ) -> Option<Expr> {
+        let start_pos = self.position;
+        let (start_line, start_col) = match self.peek_token_with_pos() {
+            Some((_, line, col)) => (*line, *col),
+            None => return None,
+        };
+
+        let mut expr = operand(self)?;
+
+        while self.peek_token() == Some(token) {
+            let (_, line, col) = self.next_token()?;
+            if self.peek_token() == Some(&Token::OpAssign) {
+                self.add_error(
+                    format!("QCLang has no `{}=`", op),
+                    line,
+                    col,
+                    format!("Write the variable on both sides, as in `a = a {} b`", op),
+                );
+                return None;
+            }
+            let rhs = operand(self)?;
+            let span = self.span(start_line, start_col, start_pos, self.position);
+            self.count_operator()?;
+            expr = Expr::BinaryOp(Box::new(expr), op.clone(), Box::new(rhs), span);
+        }
+
+        Some(expr)
+    }
+
     fn parse_or_expr(&mut self) -> Option<Expr> {
         let start_pos = self.position;
         let (start_line, start_col) = match self.peek_token_with_pos() {
@@ -1733,16 +1770,6 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
 
         while self.peek_token() == Some(&Token::OpOr) {
             self.next_token();
-            if let Some((Token::OpOr, line, col)) = self.peek_token_with_pos().cloned() {
-                self.next_token();
-                self.add_error(
-                    "Expected expression, found '|'",
-                    line,
-                    col,
-                    "Write `|` for \"or\"",
-                );
-                return None;
-            }
             let rhs = self.parse_and_expr()?;
             let span = self.span(start_line, start_col, start_pos, self.position);
             self.count_operator()?;
@@ -1763,16 +1790,6 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
 
         while self.peek_token() == Some(&Token::OpAnd) {
             self.next_token();
-            if let Some((Token::OpAnd, line, col)) = self.peek_token_with_pos().cloned() {
-                self.next_token();
-                self.add_error(
-                    "Expected expression, found '&'",
-                    line,
-                    col,
-                    "Write `&` for \"and\"",
-                );
-                return None;
-            }
             let rhs = self.parse_equality_expr()?;
             let span = self.span(start_line, start_col, start_pos, self.position);
             self.count_operator()?;
@@ -2184,27 +2201,24 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
     fn parse_gate_application(
         &mut self,
         gate_name: &str,
-        mut args: Vec<Expr>,
+        args: Vec<Expr>,
         span: Span,
     ) -> Option<Expr> {
         let lower = gate_name.to_lowercase();
-        let with_angle: Option<fn(Box<Expr>) -> Gate> = match lower.as_str() {
-            "p" => Some(Gate::P),
-            "rx" => Some(Gate::RX),
-            "ry" => Some(Gate::RY),
-            "rz" => Some(Gate::RZ),
-            "cp" => Some(Gate::CP),
-            "crx" => Some(Gate::CRX),
-            "cry" => Some(Gate::CRY),
-            "crz" => Some(Gate::CRZ),
+        // The analyzer would count the qubits only, but here an angle can be missing too.
+        let with_angles = match lower.as_str() {
+            "p" | "rx" | "ry" | "rz" => Some((2, "angle and qubit", "angle, qubit")),
+            "cp" | "crx" | "cry" | "crz" => {
+                Some((3, "angle, control and target", "angle, control, target"))
+            }
+            "u" => Some((
+                4,
+                "theta, phi, lambda and qubit",
+                "theta, phi, lambda, qubit",
+            )),
             _ => None,
         };
-        if let Some(gate) = with_angle {
-            // The analyzer would count the qubits only, but here the angle can be missing too.
-            let (count, list, usage) = match lower.starts_with('c') {
-                true => (3, "angle, control and target", "angle, control, target"),
-                false => (2, "angle and qubit", "angle, qubit"),
-            };
+        if let Some((count, list, usage)) = with_angles {
             if args.len() != count {
                 let name = gate_name.to_uppercase();
                 self.add_error(
@@ -2221,10 +2235,10 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                 );
                 return None;
             }
-            let angle = Box::new(args.remove(0));
-            return Some(Expr::GateApply(Box::new(gate(angle)), args, span));
         }
 
+        let mut args = args.into_iter();
+        let mut angle = || args.next().map(Box::new);
         let gate = match lower.as_str() {
             "h" => Gate::H,
             "x" => Gate::X,
@@ -2235,10 +2249,19 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             "t" => Gate::T,
             "tdg" => Gate::Tdg,
             "sx" => Gate::SX,
+            "p" => Gate::P(angle()?),
+            "rx" => Gate::RX(angle()?),
+            "ry" => Gate::RY(angle()?),
+            "rz" => Gate::RZ(angle()?),
+            "u" => Gate::U(angle()?, angle()?, angle()?),
             "cnot" => Gate::CNOT,
             "cy" => Gate::CY,
             "cz" => Gate::CZ,
             "ch" => Gate::CH,
+            "cp" => Gate::CP(angle()?),
+            "crx" => Gate::CRX(angle()?),
+            "cry" => Gate::CRY(angle()?),
+            "crz" => Gate::CRZ(angle()?),
             "swap" => Gate::SWAP,
             "ccx" => Gate::CCX,
             "cswap" => Gate::CSWAP,
@@ -2252,7 +2275,8 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                 return None;
             }
         };
-        Some(Expr::GateApply(Box::new(gate), args, span))
+        // The angles come first, and the rest are the qubits.
+        Some(Expr::GateApply(Box::new(gate), args.collect(), span))
     }
 
     fn parse_int_literal(&mut self) -> Option<i64> {
@@ -2605,6 +2629,8 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             Token::OpDiv => "/".to_string(),
             Token::OpAnd => "&".to_string(),
             Token::OpOr => "|".to_string(),
+            Token::OpAndAnd => "&&".to_string(),
+            Token::OpOrOr => "||".to_string(),
             Token::OpXor => "^".to_string(),
             Token::OpNot => "!".to_string(),
             Token::Percent => "%".to_string(),

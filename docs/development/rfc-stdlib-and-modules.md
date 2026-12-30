@@ -25,7 +25,7 @@ Checked on 27 December 2026 against `master` at `268467e`.
 | IM-3 Remove unused IR operations | Open |
 | **ST-1 Named registers in the output** | Open, step 2 here (done since) |
 | ST-2 Function inlining, ST-3 `if` on a measurement | Done |
-| **ST-4 Gates and constants** | Gates in [#34](https://github.com/Asmodeus14/qclang/pull/34), step 1 here. `U` and `PI` are open |
+| **ST-4 Gates and constants** | Gates in [#34](https://github.com/Asmodeus14/qclang/pull/34), step 1 here. `U` is done since. `PI` is open |
 | ST-5 Textual IR | Open |
 | MT-1 Circuit DAG, MT-2 Resource estimation | Open |
 | MT-3 OpenQASM 3, MT-4 Qiskit provider | Done. Real hardware is untested |
@@ -122,7 +122,7 @@ Left for later:
 
 | What | Why it waits |
 |---|---|
-| `U(θ, φ, λ)` | It needs a decision about the global phase. In the specification of OpenQASM 3, `U`, `u3` and Qiskit's `u` have three different phases, but the importer reads all of them as Qiskit's `u`. `p(λ) q; ry(θ) q; p(φ) q;` is exactly Qiskit's `u` everywhere |
+| `U(θ, φ, λ)` (done since, [as described here](../language/quantum-operations.md#u-every-gate-on-one-qubit)) | It needs a decision about the global phase. In the specification of OpenQASM 3, `U`, `u3` and Qiskit's `u` have three different phases, but the importer reads all of them as Qiskit's `u`. `p(λ) q; ry(θ) q; p(φ) q;` is exactly Qiskit's `u` everywhere |
 | `PI` | A constant and not a gate. It needs a rule for programs that have their own `PI` |
 
 ## Step 2: named registers (ST-1)

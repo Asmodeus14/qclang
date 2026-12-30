@@ -23,7 +23,7 @@ After lowering, a module contains exactly **one function (`main`) with one block
 | `If { cbit, value, then_block, else_block }` | `if c0 == true { ... } else { ... }` | run one of two blocks, depending on a measured bit |
 | `Return { .. }` | `ret` | block terminator |
 
-Gates: `H X Y Z S Sdg T Tdg SX P(θ) RX(θ) RY(θ) RZ(θ) CNOT CY CZ CH CP(θ) CRX(θ) CRY(θ) CRZ(θ) SWAP Toffoli Fredkin`. A program calls the last two `CCX` and `CSWAP`. `U3` and `Custom` exist too, but the front end does not produce them. The text form uses the names of OpenQASM, except for `cnot`.
+Gates: `H X Y Z S Sdg T Tdg SX P(θ) RX(θ) RY(θ) RZ(θ) CNOT CY CZ CH CP(θ) CRX(θ) CRY(θ) CRZ(θ) SWAP Toffoli Fredkin`. A program calls the last two `CCX` and `CSWAP`. `U` is not a gate of the IR: it becomes `P(λ)`, `RY(θ)` and `P(φ)`, which are three gates with the location of the call. `U3` and `Custom` exist too, but the front end does not produce them. The text form uses the names of OpenQASM, except for `cnot`.
 
 `QirOp` also defines classical, memory, struct, array and control-flow operations (`BinaryOp`, `Load`, `Phi`, `Branch`, …). **The builder does not produce them**, the verifier rejects them, and the emitter cannot express them. They are left over from an earlier design; see task 2 in [NEXT_STEPS](../development/NEXT_STEPS.md).
 

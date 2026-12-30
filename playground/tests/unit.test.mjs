@@ -118,6 +118,17 @@ test("the highlighter knows the words of the compiler", () => {
   assert.deepEqual([...language.GATES].sort(), [...gates].map((match) => match[1]).sort());
 });
 
+test("`||` is an operator and not the start of a state", () => {
+  const blue = (code) =>
+    language
+      .highlight(code)
+      .flat()
+      .filter(({ colour }) => colour === "quantum")
+      .map(({ text }) => text);
+  assert.deepEqual(blue("fn f() { let v: bool = a ||0>b; U(1, 2, 3, q); let U: int = 1; }"), ["U"]);
+  assert.deepEqual(blue("fn f() { qreg q[2] = |00>; u(1, 2, 3, q); }"), ["|00>", "u"]);
+});
+
 test("inout is a word only in front of a parameter", () => {
   const keywords = (code) =>
     language

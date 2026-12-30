@@ -154,7 +154,7 @@ impl Compiler {
             "- Dead-qubit elimination (preserves measured-bit distribution)",
             "Backend",
             "- OpenQASM 3 (stdgates.inc): gates, measure, if/else",
-            "- Gates: h x y z s sdg t tdg sx p rx ry rz cx cy cz ch cp crx cry crz swap ccx cswap",
+            "- Gates: h x y z s sdg t tdg sx p rx ry rz cx cy cz ch cp crx cry crz swap ccx cswap (`U` becomes p, ry, p)",
             "Execution (`qclang run --provider ...`)",
             "- local: built-in statevector simulator (no dependencies)",
             "- qiskit-sim: ideal Qiskit simulation; ibm-fake: noisy local models of IBM devices",

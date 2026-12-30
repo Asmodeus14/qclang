@@ -1017,6 +1017,45 @@ fn a_function_replaces_a_gate_only_in_its_own_file() {
 }
 
 #[test]
+fn a_function_replaces_u_only_in_its_own_file() {
+    let own = "pub fn U(a: float, b: float, c: float, inout q: qubit) { RX(c, q); }
+pub fn go(inout q: qubit) { U(0.1, 0.2, 0.3, q); }
+";
+    let third = "pub fn turn(inout q: qubit) { U(1, 2, 3, q); }
+";
+    let done = ok(&[
+        (
+            "main.qc",
+            &program(
+                "import \"own.qc\"; import \"third.qc\";",
+                "U(0.5, 0.6, 0.7, r); own::go(r); own::U(0.1, 0.2, 0.4, r); third::turn(r);",
+            ),
+        ),
+        ("own.qc", own),
+        ("third.qc", third),
+    ]);
+    let gates = "\np(0.7) r[0];\nry(0.5) r[0];\np(0.6) r[0];\nrx(0.3) r[0];\nrx(0.4) r[0];\np(3) r[0];\nry(1) r[0];\np(2) r[0];\n";
+    assert!(done.qasm.ends_with(gates), "{}", done.qasm);
+}
+
+/// The names inside an angle belong to the file of the gate, for each of the angles.
+#[test]
+fn the_angles_of_an_imported_u_can_call_functions() {
+    let lib = "fn one() -> float { return 0.1; }
+fn two() -> float { return 0.2; }
+fn three() -> float { return 0.3; }
+pub fn turn(inout q: qubit) { U(one(), two(), three(), q); }
+";
+    let main = "import \"lib.qc\";
+fn one() -> float { return 9.0; }
+fn main() -> int { qubit r = |0>; lib::turn(r); RX(one(), r); return 0; }
+";
+    let done = ok(&[("main.qc", main), ("lib.qc", lib)]);
+    let gates = "\np(0.3) r[0];\nry(0.1) r[0];\np(0.2) r[0];\nrx(9) r[0];\n";
+    assert!(done.qasm.ends_with(gates), "{}", done.qasm);
+}
+
+#[test]
 fn the_words_of_modules_can_still_be_names() {
     let main = "fn import(pub: int) -> int { return pub + 1; }
 fn pub(as: int) -> int { return as * 2; }

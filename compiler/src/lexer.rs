@@ -125,6 +125,10 @@ pub enum Token {
     OpAnd,
     #[token("|")]
     OpOr,
+    #[token("&&")]
+    OpAndAnd,
+    #[token("||")]
+    OpOrOr,
     #[token("^")]
     OpXor,
     #[token("!")]
@@ -293,6 +297,7 @@ pub fn is_gate_name(name: &str) -> bool {
             | "rx"
             | "ry"
             | "rz"
+            | "u"
             | "cnot"
             | "cy"
             | "cz"
