@@ -800,8 +800,8 @@ impl SemanticAnalyzer {
         }
 
         let rhs_ty = self.analyze_expression_type(rhs)?;
-        match op {
-            BinaryOp::Assign => {
+        match op.compound() {
+            None => {
                 if !self.are_types_compatible(&target_ty, &rhs_ty) {
                     return Err(problem(
                         rhs.span(),
@@ -813,13 +813,7 @@ impl SemanticAnalyzer {
                     ));
                 }
             }
-            _ => {
-                let arith = match op {
-                    BinaryOp::AddAssign => BinaryOp::Add,
-                    BinaryOp::SubAssign => BinaryOp::Sub,
-                    BinaryOp::MulAssign => BinaryOp::Mul,
-                    _ => BinaryOp::Div,
-                };
+            Some(arith) => {
                 let result = self.check_arithmetic_types(&target_ty, &rhs_ty, arith, rhs.span())?;
                 if !self.are_types_compatible(&target_ty, &result) {
                     return Err(problem(
@@ -890,22 +884,21 @@ impl SemanticAnalyzer {
                 | BinaryOp::SubAssign
                 | BinaryOp::MulAssign
                 | BinaryOp::DivAssign => self.check_assignment(left, op, right),
-                _ => {
-                    let left_ty = self.analyze_expression_type(left)?;
-                    let right_ty = self.analyze_expression_type(right)?;
-                    let span = expr.span();
-                    match op {
-                        BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div => {
-                            self.check_arithmetic_types(&left_ty, &right_ty, op.clone(), span)
-                        }
-                        BinaryOp::Eq | BinaryOp::Neq => {
-                            self.check_equality_types(&left_ty, &right_ty, span)
-                        }
-                        BinaryOp::Lt | BinaryOp::Gt | BinaryOp::Le | BinaryOp::Ge => {
-                            self.check_relational_types(&left_ty, &right_ty, span)
-                        }
-                        _ => self.check_logical_types(&left_ty, &right_ty, span),
-                    }
+                BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div => {
+                    let (left, right) = self.operand_types(left, right)?;
+                    self.check_arithmetic_types(&left, &right, op.clone(), expr.span())
+                }
+                BinaryOp::Eq | BinaryOp::Neq => {
+                    let (left, right) = self.operand_types(left, right)?;
+                    self.check_equality_types(&left, &right, expr.span())
+                }
+                BinaryOp::Lt | BinaryOp::Gt | BinaryOp::Le | BinaryOp::Ge => {
+                    let (left, right) = self.operand_types(left, right)?;
+                    self.check_relational_types(&left, &right, expr.span())
+                }
+                BinaryOp::And | BinaryOp::Or | BinaryOp::Xor => {
+                    let (left, right) = self.operand_types(left, right)?;
+                    self.check_logical_types(&left, &right, expr.span())
                 }
             },
 
@@ -1038,7 +1031,7 @@ impl SemanticAnalyzer {
                     ));
                 }
 
-                if let Some(angle) = gate.angle() {
+                for angle in gate.angles() {
                     let angle_ty = self.analyze_expression_type(angle)?;
                     if !matches!(angle_ty, Type::Int | Type::Float) {
                         return Err(problem(
@@ -1247,6 +1240,11 @@ impl SemanticAnalyzer {
                 Ok(Type::Named(struct_name.clone()))
             }
         }
+    }
+
+    fn operand_types(&mut self, left: &Expr, right: &Expr) -> Checked<(Type, Type)> {
+        let left = self.analyze_expression_type(left)?;
+        Ok((left, self.analyze_expression_type(right)?))
     }
 
     fn check_arithmetic_types(

@@ -117,10 +117,11 @@ impl QirGate {
         matches!(self, QirGate::U3(_, _, _))
     }
 
-    /// Convert an AST gate. `angle` must be the compile-time value of
-    /// [`AstGate::angle`] and is ignored for gates without one.
-    pub fn from_ast_gate(gate: &AstGate, angle: Option<f64>) -> Option<Self> {
-        match gate {
+    /// The gates that an AST gate stands for, in the order in which they run. `angles` must be
+    /// the compile-time values of [`AstGate::angles`].
+    pub fn from_ast_gate(gate: &AstGate, angles: &[f64]) -> Option<Vec<Self>> {
+        let angle = angles.first().copied();
+        let gate = match gate {
             AstGate::H => Some(QirGate::H),
             AstGate::X => Some(QirGate::X),
             AstGate::Y => Some(QirGate::Y),
@@ -145,7 +146,8 @@ impl QirGate {
             AstGate::SWAP => Some(QirGate::SWAP),
             AstGate::CCX => Some(QirGate::Toffoli),
             AstGate::CSWAP => Some(QirGate::Fredkin),
-        }
+        };
+        gate.map(|gate| vec![gate])
     }
 
     pub fn to_qasm_name(&self) -> String {

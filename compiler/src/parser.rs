@@ -2184,27 +2184,19 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
     fn parse_gate_application(
         &mut self,
         gate_name: &str,
-        mut args: Vec<Expr>,
+        args: Vec<Expr>,
         span: Span,
     ) -> Option<Expr> {
         let lower = gate_name.to_lowercase();
-        let with_angle: Option<fn(Box<Expr>) -> Gate> = match lower.as_str() {
-            "p" => Some(Gate::P),
-            "rx" => Some(Gate::RX),
-            "ry" => Some(Gate::RY),
-            "rz" => Some(Gate::RZ),
-            "cp" => Some(Gate::CP),
-            "crx" => Some(Gate::CRX),
-            "cry" => Some(Gate::CRY),
-            "crz" => Some(Gate::CRZ),
+        // The analyzer would count the qubits only, but here an angle can be missing too.
+        let with_angles = match lower.as_str() {
+            "p" | "rx" | "ry" | "rz" => Some((2, "angle and qubit", "angle, qubit")),
+            "cp" | "crx" | "cry" | "crz" => {
+                Some((3, "angle, control and target", "angle, control, target"))
+            }
             _ => None,
         };
-        if let Some(gate) = with_angle {
-            // The analyzer would count the qubits only, but here the angle can be missing too.
-            let (count, list, usage) = match lower.starts_with('c') {
-                true => (3, "angle, control and target", "angle, control, target"),
-                false => (2, "angle and qubit", "angle, qubit"),
-            };
+        if let Some((count, list, usage)) = with_angles {
             if args.len() != count {
                 let name = gate_name.to_uppercase();
                 self.add_error(
@@ -2221,10 +2213,10 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                 );
                 return None;
             }
-            let angle = Box::new(args.remove(0));
-            return Some(Expr::GateApply(Box::new(gate(angle)), args, span));
         }
 
+        let mut args = args.into_iter();
+        let mut angle = || args.next().map(Box::new);
         let gate = match lower.as_str() {
             "h" => Gate::H,
             "x" => Gate::X,
@@ -2235,10 +2227,18 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             "t" => Gate::T,
             "tdg" => Gate::Tdg,
             "sx" => Gate::SX,
+            "p" => Gate::P(angle()?),
+            "rx" => Gate::RX(angle()?),
+            "ry" => Gate::RY(angle()?),
+            "rz" => Gate::RZ(angle()?),
             "cnot" => Gate::CNOT,
             "cy" => Gate::CY,
             "cz" => Gate::CZ,
             "ch" => Gate::CH,
+            "cp" => Gate::CP(angle()?),
+            "crx" => Gate::CRX(angle()?),
+            "cry" => Gate::CRY(angle()?),
+            "crz" => Gate::CRZ(angle()?),
             "swap" => Gate::SWAP,
             "ccx" => Gate::CCX,
             "cswap" => Gate::CSWAP,
@@ -2252,7 +2252,8 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                 return None;
             }
         };
-        Some(Expr::GateApply(Box::new(gate), args, span))
+        // The angles come first, and the rest are the qubits.
+        Some(Expr::GateApply(Box::new(gate), args.collect(), span))
     }
 
     fn parse_int_literal(&mut self) -> Option<i64> {
