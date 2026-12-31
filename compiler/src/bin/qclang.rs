@@ -1214,11 +1214,14 @@ fn run_on_provider(ui: Ui, path: &Path, res: &CompilationResult, request: &RunRe
 }
 
 fn succeeded(result: &ExecutionResult) -> bool {
-    let ok = !matches!(result.status.as_str(), "ERROR" | "CANCELLED");
-    if !ok {
-        error(format!("the job ended with status {}", result.status));
+    if result.failed() {
+        let status = &result.status;
+        error(match result.error_message() {
+            Some(reason) => format!("the job ended with status {status}: {reason}"),
+            None => format!("the job ended with status {status}"),
+        });
     }
-    ok
+    !result.failed()
 }
 
 /// Print an execution result: provider, job, status and a counts histogram.
@@ -1241,7 +1244,7 @@ fn print_execution(result: &ExecutionResult) {
     show_facts(&facts);
 
     let Some(counts) = &result.counts else {
-        if let Some(id) = &result.job_id {
+        if let (Some(id), false) = (&result.job_id, result.failed()) {
             note!("The result is not ready yet. Get it later with `qclang job {id}`");
         }
         return;

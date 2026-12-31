@@ -3,8 +3,8 @@
 //! The `local` provider is always tested. Qiskit-backed providers
 //! (`qiskit-sim`, `ibm-fake`) are tested only when `QCLANG_PYTHON` points at
 //! an interpreter with the packages installed; otherwise those tests print a
-//! note and pass. The `ibm` provider (real hardware) is never exercised by
-//! the test suite.
+//! note and pass. `ibm.rs` tests the `ibm` provider with a stand-in for IBM's
+//! SDK. No test uses real hardware.
 mod common;
 use common::main_with;
 use qclang_compiler::execution::{self, Provider, RunRequest};

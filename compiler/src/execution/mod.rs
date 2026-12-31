@@ -14,9 +14,10 @@
 //! (`qiskit_bridge.py`, embedded in the binary). The bridge transpiles the
 //! circuit to the target device's native gates and qubit layout, submits it
 //! with the Sampler primitive and returns measurement counts as JSON.
-//! Credentials are never handled by QCLang: they come from a saved Qiskit
-//! account or the `QISKIT_IBM_TOKEN` / `QISKIT_IBM_INSTANCE` environment
-//! variables, read by the Qiskit SDK itself.
+//! Credentials come from a saved Qiskit account or the environment variable
+//! `QISKIT_IBM_TOKEN`; `QISKIT_IBM_INSTANCE` chooses the instance for both. They
+//! are never on a command line. The bridge prints no API key, and hides the CRN
+//! of the instance in the messages of IBM's SDK.
 use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -95,6 +96,18 @@ pub struct ExecutionResult {
     pub counts: Option<BTreeMap<String, usize>>,
     /// Raw JSON from the provider (includes transpiled depth/ops for devices).
     pub raw: serde_json::Value,
+}
+
+impl ExecutionResult {
+    /// The job ended, and there will be no counts.
+    pub fn failed(&self) -> bool {
+        matches!(self.status.as_str(), "ERROR" | "CANCELLED")
+    }
+
+    /// Why the job failed, in the words of the provider.
+    pub fn error_message(&self) -> Option<&str> {
+        self.raw["error_message"].as_str()
+    }
 }
 
 /// Run OpenQASM 3 `qasm` (for `Local`, `module` is executed directly).
