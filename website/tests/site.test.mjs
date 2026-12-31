@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createHighlighter } from "shiki";
 import themes from "../src/code-themes.mjs";
+import results from "../src/search-results.mjs";
 import { convert, resolve, slug } from "../scripts/sync-docs.mjs";
 
 const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
@@ -24,7 +25,8 @@ test("a page gets a title, a description and its own address on GitHub", () => {
   assert.equal(
     convert(source, "docs/page.md"),
     '---\ntitle: "The qc page"\ndescription: "See syntax. It is a."\n' +
-      'editUrl: "https://github.com/Asmodeus14/qclang/edit/master/docs/page.md"\n---\n\n' +
+      'editUrl: "https://github.com/Asmodeus14/qclang/edit/master/docs/page.md"\n' +
+      'head: [{"tag":"title","content":"QCLang — The qc page"}]\n---\n\n' +
       "See [syntax](/qclang/docs/language/syntax/). It is `[a](b.md)`.\n\n```qc\n[a](b.md)\n```\n",
   );
   const description = (text) => convert(`# T\n\n${text}\n`, "docs/page.md").match(/^description: "(.*)"$/m)[1];
@@ -33,6 +35,18 @@ test("a page gets a title, a description and its own address on GitHub", () => {
   const own = convert("---\ntitle: Mine\n---\n# Other\n\nText.\n", "docs/page.md");
   assert.match(own, /^---\ntitle: Mine\ndescription: "Text\."\neditUrl: /);
   assert.throws(() => convert("Text\n", "docs/page.md"), /no "# Title"/);
+});
+
+test("search engines get a title and a description that fit", () => {
+  const page = convert("# Promises\n\nText.\n", "docs/language/promises.md");
+  const [title, description] = results["language/promises"];
+  assert.ok(page.startsWith(`---\ntitle: "Promises"\ndescription: ${JSON.stringify(description)}\n`));
+  assert.ok(page.includes(`\nhead: ${JSON.stringify([{ tag: "title", content: title }])}\n---\n`));
+  for (const [slug, [title, description]] of Object.entries(results)) {
+    assert.match(title, /^QCLang .{1,53}$/, slug);
+    assert.ok(description.length >= 140 && description.length <= 155, `${slug}: ${description.length} characters`);
+  }
+  for (const i of [0, 1]) assert.equal(new Set(Object.values(results).map((result) => result[i])).size, Object.keys(results).length);
 });
 
 test("the grammar has every word and gate of the compiler", () => {

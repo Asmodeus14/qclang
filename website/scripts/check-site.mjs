@@ -19,14 +19,45 @@ const external = new Map();
 const decode = (text) =>
   text.replaceAll("&amp;", "&").replaceAll("&quot;", '"').replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)));
 
+/** The addresses that a sitemap, or the list of sitemaps, has in <loc>. */
+function addresses(name) {
+  const path = join(folder, name);
+  if (existsSync(path)) return [...readFileSync(path, "utf8").matchAll(/<loc>(.*?)<\/loc>/gs)].map((match) => decode(match[1]));
+  problems.push(`${name}: missing`);
+  return [];
+}
+
+/** What is wrong with the description of the project for search engines in a page, if it has one. */
+function structured(name, html) {
+  const blocks = [...html.matchAll(/<script\s+type="application\/ld\+json">(.*?)<\/script>/gs)];
+  if (name === "index.html" && !blocks.length) problems.push(`${name}: no JSON-LD`);
+  for (const [, block] of blocks) {
+    try {
+      JSON.parse(block);
+    } catch (error) {
+      problems.push(`${name}: JSON-LD: ${error.message}`);
+    }
+  }
+}
+
+const canonical = new Set();
 const files = readdirSync(resolve(folder), { recursive: true }).map((name) => name.replaceAll("\\", "/"));
 const pages = new Map(
   files
     .filter((name) => name.endsWith(".html"))
     .map((name) => {
-      let html = readFileSync(join(folder, name), "utf8").replace(/(<script\b[^>]*>).*?<\/script>/gs, "$1");
-      // It names itself as docs/404/, which is not an address that anyone opens.
-      if (name.endsWith("404.html")) html = html.replace(/<link rel="canonical"[^>]*>/, "");
+      let html = readFileSync(join(folder, name), "utf8");
+      structured(name, html);
+      html = html.replace(/(<script\b[^>]*>).*?<\/script>/gs, "$1");
+      if (name.endsWith("404.html")) {
+        // It names itself as docs/404/, which is not an address that anyone opens.
+        html = html.replace(/<link rel="canonical"[^>]*>/, "");
+      } else {
+        const own = SITE + name.replace(/index\.html$/, "");
+        const named = [...html.matchAll(/<link\s+rel="canonical"\s+href="([^"]*)"/g)].map((match) => decode(match[1]));
+        if (named.length !== 1 || named[0] !== own) problems.push(`${name}: canonical is ${named.join(", ") || "missing"}, not ${own}`);
+        canonical.add(own);
+      }
       const ids = [...html.matchAll(/\sid="([^"]*)"/g)].map((match) => decode(match[1]));
       // No browser loads the picture of a page, so nobody would see that it is missing.
       const pictures = [...html.matchAll(/<meta\s+property="og:image"\s+content="([^"]*)"/g)];
@@ -74,12 +105,26 @@ for (const page of documentation) {
   const address = `/qclang/${page.replace(/index\.html$/, "")}`;
   if (!menu.includes(address)) problems.push(`${page}: not in the menu`);
 }
+
+// The sitemap has every page once, at the address that the page itself names.
+const listed = addresses("sitemap-index.xml").flatMap((address) => {
+  if (/^sitemap-\d+\.xml$/.test(address.replace(SITE, "")) && address.startsWith(SITE)) return addresses(address.slice(SITE.length));
+  problems.push(`sitemap-index.xml: ${address}: not a sitemap of ${SITE}`);
+  return [];
+});
+if (!existsSync(join(folder, "sitemap-0.xml"))) problems.push("sitemap-0.xml: missing");
+for (const address of new Set(listed)) if (!canonical.has(address)) problems.push(`sitemap: ${address}: no page has this address`);
+for (const address of canonical) {
+  const times = listed.filter((other) => other === address).length;
+  if (times !== 1) problems.push(`sitemap: ${address}: listed ${times} times`);
+}
+
 const search = join(folder, "docs/pagefind/pagefind-entry.json");
 const found = existsSync(search) ? Object.values(JSON.parse(readFileSync(search, "utf8")).languages) : [];
 const indexed = found.reduce((sum, language) => sum + language.page_count, 0);
 if (indexed !== documentation.length) problems.push(`the search index has ${indexed} of ${documentation.length} pages`);
 
-console.log(`${pages.size} pages, ${count} links, ${indexed} pages in the search index`);
+console.log(`${pages.size} pages, ${count} links, ${indexed} pages in the search index, ${listed.length} in the sitemap`);
 
 if (options.includes("--external")) {
   const ask = async ([address, page]) => {

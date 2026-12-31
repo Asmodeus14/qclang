@@ -1,5 +1,6 @@
 // @ts-check
 import { readFileSync } from "node:fs";
+import sitemap from "@astrojs/sitemap";
 import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
 import codeThemes from "./src/code-themes.mjs";
@@ -23,6 +24,9 @@ export default defineConfig({
   // GitHub Pages serves folders, and redirects an address without the slash.
   trailingSlash: "always",
   integrations: [
+    // The home page and the playground are not made by Astro. scripts/build-site.mjs moves the
+    // sitemap to /qclang/, because it may only list addresses below its own folder.
+    sitemap({ customPages: ["https://asmodeus14.github.io/qclang/", "https://asmodeus14.github.io/qclang/playground/"] }),
     starlight({
       title: "QCLang",
       logo: {
@@ -31,7 +35,10 @@ export default defineConfig({
         alt: "",
       },
       favicon: "/favicon.svg",
-      head: Object.entries(PREVIEW).map(([property, content]) => ({ tag: "meta", attrs: { property, content } })),
+      head: [
+        { tag: "link", attrs: { rel: "sitemap", href: "/qclang/sitemap-index.xml" } },
+        ...Object.entries(PREVIEW).map(([property, content]) => ({ tag: "meta", attrs: { property, content } })),
+      ],
       routeMiddleware: "./src/route-data.mjs",
       customCss: [
         "@fontsource-variable/atkinson-hyperlegible-next/wght.css",

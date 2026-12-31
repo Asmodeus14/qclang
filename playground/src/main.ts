@@ -21,6 +21,8 @@ const shareButton = find<HTMLButtonElement>("share");
 const notice = find("notice");
 
 const EXAMPLE = clean(example);
+/** The title from index.html, for when no lesson is open. */
+const TITLE = document.title;
 const apple = /Mac|iPhone|iPad/.test(navigator.platform);
 const compiler = new Compiler();
 
@@ -193,7 +195,7 @@ function drawPlaces(): void {
 }
 
 function drawLesson(): void {
-  document.title = lesson ? `${lesson.title} - QCLang playground` : "QCLang playground";
+  document.title = lesson ? `${lesson.title} - QCLang playground` : TITLE;
   showLesson(find("lesson"), lesson, { shown: solutionShown, toggle: () => showOrHideSolution(!solutionShown) });
 }
 
