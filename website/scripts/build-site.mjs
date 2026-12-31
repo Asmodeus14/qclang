@@ -6,6 +6,7 @@ import { createHighlighter } from "shiki";
 import themes from "../src/code-themes.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+const ADDRESS = "https://asmodeus14.github.io/qclang/";
 const SITE = `${ROOT}_site/`;
 const DOCS = `${ROOT}website/dist/`;
 const PLAYGROUND = `${ROOT}playground/dist/`;
@@ -43,6 +44,7 @@ function font(name) {
 }
 
 const parts = {
+  version: read("compiler/Cargo.toml").match(/^version = "(.+)"$/m)[1],
   font: font("atkinson-hyperlegible-next"),
   mono: font("atkinson-hyperlegible-mono"),
   mark: read("docs/assets/qclang-mark-light.svg")
@@ -64,6 +66,12 @@ cpSync(DOCS, `${SITE}docs`, { recursive: true });
 cpSync(PLAYGROUND, `${SITE}playground`, { recursive: true });
 // All pages share it, so it is not at an address of the documentation. See PREVIEW in astro.config.mjs.
 renameSync(`${SITE}docs/og-image.png`, `${SITE}og-image.png`);
+// The sitemap also lists the home page and the playground, so it belongs above all three.
+for (const name of readdirSync(DOCS).filter((name) => /^sitemap-.*\.xml$/.test(name))) {
+  const sitemap = readFileSync(DOCS + name, "utf8").replaceAll(`${ADDRESS}docs/sitemap-`, `${ADDRESS}sitemap-`);
+  writeFileSync(SITE + name, sitemap);
+  rmSync(`${SITE}docs/${name}`);
+}
 // GitHub Pages shows this for every address that does not exist.
 cpSync(`${DOCS}404.html`, `${SITE}404.html`);
 console.log(`Home page (${Math.round(home.length / 1024)} KB), documentation and playground are in _site/`);

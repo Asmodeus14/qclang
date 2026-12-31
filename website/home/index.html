@@ -26,12 +26,13 @@
       })();
     </script>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>QCLang: a quantum programming language that checks what your code promises</title>
+    <title>QCLang — Quantum Programming Language with Compile-Time Checks (Rust)</title>
     <meta
       name="description"
-      content="Write what a quantum function should do right next to it. The QCLang compiler simulates it exactly on every build, and stops if it does something else. Compiles to OpenQASM 3."
+      content="QCLang is a quantum programming language with affine types. Its Rust compiler checks your functions by exact simulation and writes OpenQASM 3 for Qiskit."
     />
     <link rel="canonical" href="https://asmodeus14.github.io/qclang/" />
+    <link rel="sitemap" href="/qclang/sitemap-index.xml" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="QCLang" />
     <meta property="og:title" content="A quantum programming language that checks what your code promises" />
@@ -45,6 +46,21 @@
     <meta property="og:image:height" content="640" />
     <meta property="og:image:alt" content="QCLang: a quantum programming language with compile-time promise checks. Below, the compiler reports that a function does not do what it promises." />
     <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareSourceCode",
+        "name": "QCLang",
+        "url": "https://asmodeus14.github.io/qclang/",
+        "description": "QCLang is a quantum programming language with affine types, whose compiler checks function promises by exact simulation and writes OpenQASM 3.",
+        "codeRepository": "https://github.com/Asmodeus14/qclang",
+        "programmingLanguage": ["Rust"],
+        "license": "https://opensource.org/licenses/Apache-2.0",
+        "version": "{{version}}",
+        "softwareVersion": "{{version}}",
+        "sameAs": ["https://github.com/Asmodeus14/qclang", "https://pypi.org/project/qclang/"]
+      }
+    </script>
     <link rel="icon" href="docs/favicon.svg" type="image/svg+xml" />
     <link rel="preload" href="{{font}}" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="{{mono}}" as="font" type="font/woff2" crossorigin />

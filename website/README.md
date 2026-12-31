@@ -18,7 +18,7 @@ npm run build      # into website/dist/
 
 `npm run dev` copies the pages once, when it starts. `npm run sync` in a second terminal copies them again.
 
-* **A new page** also needs a line in the menu, in `astro.config.mjs`.
+* **A new page** also needs a line in the menu, in `astro.config.mjs`. What search engines show for it is in `src/search-results.mjs`; without a line there, it is the heading and the first sentences.
 * **Code blocks** that start with ` ```rust ` are QCLang: GitHub does not know the language, and Rust colours look nearly right there. Write real Rust as ` ```rs `.
 * **A new keyword or gate** also belongs in `src/grammars/qc.json`. `npm test` compares the list with the compiler.
 
@@ -44,4 +44,6 @@ node scripts/check-site.mjs ../_site
 cd ../playground && npm run test:site
 ```
 
-`check-site.mjs` follows every link, and checks that each page of the documentation is in the menu and in the search index. With `--external` it also asks the other sites. The last command opens the site in Chrome. CI and the deployment do the same.
+`npm run site` also moves the sitemap from `docs/` to https://asmodeus14.github.io/qclang/sitemap-index.xml, because a sitemap may only list addresses below its own folder.
+
+`check-site.mjs` follows every link, and checks that each page of the documentation is in the menu and in the search index. Every page has to name its own address as canonical, and the sitemap has to list exactly these addresses. With `--external` it also asks the other sites. The last command opens the site in Chrome. CI and the deployment do the same.
