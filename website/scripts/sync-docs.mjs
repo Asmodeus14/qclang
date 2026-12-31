@@ -5,6 +5,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, posix } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import results from "../src/search-results.mjs";
 
 export const BASE = "/qclang/docs/";
 const GITHUB = "https://github.com/Asmodeus14/qclang";
@@ -79,7 +80,14 @@ export function convert(source, from) {
   });
   if (fence !== null) throw new Error(`${from}: a code block is not closed`);
 
-  const fields = { title: plain(heading[1]), description: describe(body), editUrl: `${GITHUB}/edit/master/${from}` };
+  const title = plain(heading[1]);
+  const [result, description] = results[slug(from)] ?? [`QCLang — ${title}`, describe(body)];
+  const fields = {
+    title,
+    description,
+    editUrl: `${GITHUB}/edit/master/${from}`,
+    head: [{ tag: "title", content: result }],
+  };
   const added = Object.entries(fields)
     .filter(([key, value]) => value && !new RegExp(`^${key}:`, "m").test(own))
     .map(([key, value]) => `${key}: ${JSON.stringify(value)}\n`);
@@ -90,6 +98,9 @@ function sync() {
   const files = readdirSync(`${ROOT}docs`, { recursive: true })
     .map((name) => `docs/${name.replaceAll("\\", "/")}`)
     .filter((name) => name.endsWith(".md"));
+  const pages = new Set(files.map(slug));
+  const old = Object.keys(results).filter((page) => !pages.has(page));
+  if (old.length) throw new Error(`src/search-results.mjs: no such page: ${old.join(", ")}`);
   rmSync(OUT, { recursive: true, force: true });
   // Astro keeps finished pages here, also after a change to the colours of code. They would then ask
   // for a stylesheet that no longer exists.
