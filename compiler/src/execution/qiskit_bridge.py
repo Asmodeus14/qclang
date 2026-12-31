@@ -11,6 +11,7 @@ Commands
   doctor                         report which packages and credentials are available
   backends  --target T           list backends for target T
   submit    --target T [--backend NAME] --shots N [--optimization-level L] [--no-wait]
+            [--timeout SECONDS] [--max-execution-time SECONDS, only for `ibm`]
   job       --job-id ID          status (and counts, if finished) of an IBM job
 
 Targets (all read the circuit with `qiskit.qasm3`, which needs `qiskit` and
@@ -283,7 +284,10 @@ def cmd_submit(args):
     isa = pass_manager.run(circuit)
     transpiled = {"depth": isa.depth(), "ops": {k: int(v) for k, v in isa.count_ops().items()}}
 
-    job = SamplerV2(mode=backend).run([isa], shots=args.shots)
+    sampler = SamplerV2(mode=backend)
+    if args.max_execution_time is not None:
+        sampler.options.max_execution_time = args.max_execution_time
+    job = sampler.run([isa], shots=args.shots)
     job_id = job.job_id()
     log(f"[provider] submitted job {job_id} to {backend.name} ({args.shots} shots)")
     base = {"provider": args.target, "backend": backend.name, "job_id": job_id,
@@ -333,6 +337,7 @@ def main():
     p.add_argument("--optimization-level", type=int, default=1, choices=[0, 1, 2, 3])
     p.add_argument("--no-wait", action="store_true")
     p.add_argument("--timeout", type=float, default=0)
+    p.add_argument("--max-execution-time", type=int)
     p = sub.add_parser("job")
     p.add_argument("--job-id", required=True)
     args = parser.parse_args()

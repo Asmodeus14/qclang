@@ -4,7 +4,8 @@
 //! packages of `QCLANG_PYTHON`, and are skipped without it.
 mod common;
 use common::main_with;
-use qclang_compiler::execution;
+use qclang_compiler::execution::{self, Provider, RunRequest};
+use qclang_compiler::Compiler;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -318,6 +319,45 @@ fn a_lost_connection_does_not_lose_the_job() {
              This does not cancel the job. Get the result later with `qclang job mock-job-1`\n"
         );
         assert!(err(&o).ends_with(&expected), "{}", err(&o));
+    }
+}
+
+#[test]
+fn the_limit_for_the_qpu_time_reaches_the_sampler() {
+    let Some(ibm) = Ibm::new("ibm_max_execution_time", Mock::RuntimeAndQiskit) else {
+        return;
+    };
+    for (args, limit) in [
+        (&["--max-execution-time", "90"][..], Some(90)),
+        (
+            &["--no-wait", "--shots=5", "--max-execution-time=1"],
+            Some(1),
+        ),
+        (&["--timeout", "90"], None),
+        (&[], None),
+    ] {
+        let o = ibm.run(args);
+        assert!(o.status.success(), "{}", err(&o));
+        assert_eq!(ibm.call("run")["max_execution_time"].as_u64(), limit);
+    }
+}
+
+/// The command line rejects this earlier. For other callers of the library, it is no silent no-op.
+#[test]
+fn a_limit_for_the_qpu_time_needs_hardware() {
+    let program = Compiler::compile_with_stats(&bell(), false).unwrap();
+    for provider in [Provider::Local, Provider::QiskitSim, Provider::IbmFake] {
+        let request = RunRequest {
+            provider,
+            backend: None,
+            shots: 10,
+            optimization_level: 1,
+            wait: true,
+            timeout_secs: 0,
+            max_execution_secs: Some(60),
+        };
+        let error = execution::execute(&program.qasm, &program.ir, &request).unwrap_err();
+        assert_eq!(error, "only hardware has a maximum execution time");
     }
 }
 

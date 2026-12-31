@@ -389,12 +389,13 @@ fn run_rejects_options_without_effect() {
     let dir = scratch("cli_run_options");
     let input = write(&dir, "bell.qc", BELL);
     let run = |args: &[&str]| qclang(&[&["run", input.to_str().unwrap()], args].concat());
-    let options: [(&str, &[&str]); 5] = [
+    let options: [(&str, &[&str]); 6] = [
         ("--shots", &["--shots", "10"]),
         ("--backend", &["--backend", "FakeBrisbane"]),
         ("--optimization-level", &["--optimization-level", "1"]),
         ("--no-wait", &["--no-wait"]),
         ("--timeout", &["--timeout", "0"]),
+        ("--max-execution-time", &["--max-execution-time", "60"]),
     ];
     for provider in [None, Some("local"), Some("qiskit-sim")] {
         for (name, option) in options {
@@ -426,6 +427,31 @@ fn run_rejects_options_without_effect() {
     ]);
     let expected = "error: `--backend`, `--timeout` have no effect with `--provider local`\n";
     assert!(stderr(&o).starts_with(expected), "{}", stderr(&o));
+
+    // The device models have all options except this one.
+    let o = run(&[
+        "--provider=ibm-fake",
+        "--shots=5",
+        "--max-execution-time=60",
+    ]);
+    assert_eq!(o.status.code(), Some(2));
+    let expected = "error: `--max-execution-time` has no effect with `--provider ibm-fake`\n";
+    assert!(stderr(&o).starts_with(expected), "{}", stderr(&o));
+
+    for (seconds, reason) in [
+        ("0", "it must be at least 1"),
+        ("-5", "invalid digit"),
+        ("1.5", "invalid digit"),
+        ("soon", "invalid digit"),
+        ("", "empty string"),
+    ] {
+        let option = format!("--max-execution-time={seconds}");
+        let o = run(&["--provider=ibm", &option]);
+        assert_eq!(o.status.code(), Some(2), "{seconds}");
+        let expected = format!("invalid value '{seconds}' for '--max-execution-time <SECONDS>'");
+        assert!(stderr(&o).contains(&expected), "{}", stderr(&o));
+        assert!(stderr(&o).contains(reason), "{}", stderr(&o));
+    }
 
     // There is nothing to wait for.
     let o = run(&["--provider", "ibm", "--no-wait", "--timeout", "5"]);

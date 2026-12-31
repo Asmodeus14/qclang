@@ -22,6 +22,7 @@ fn request(provider: Provider, shots: usize) -> RunRequest {
         optimization_level: 1,
         wait: true,
         timeout_secs: 0,
+        max_execution_secs: None,
     }
 }
 
