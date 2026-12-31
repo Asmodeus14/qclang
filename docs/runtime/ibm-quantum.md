@@ -49,7 +49,7 @@ Real devices only accept circuits written in their native gate set (e.g. `ecr`, 
    $QCLANG_PYTHON -c "from qiskit_ibm_runtime import QiskitRuntimeService as S; S.save_account(channel='ibm_quantum_platform', token='YOUR_API_KEY', instance='YOUR_CRN', set_as_default=True)"
    ```
 
-   Alternatively, set `QISKIT_IBM_TOKEN` (and `QISKIT_IBM_INSTANCE`) in the environment for a single session.
+   Alternatively, set `QISKIT_IBM_TOKEN` (and `QISKIT_IBM_INSTANCE`) in the environment for a single session. `QISKIT_IBM_INSTANCE` also works with a saved account, and replaces its instance.
 
 4. **Check:**
 
@@ -72,6 +72,7 @@ qclang run prog.qc --provider ibm                    # least busy device, 1024 s
 qclang run prog.qc --provider ibm --backend <backend_name> --shots 4000
 qclang run prog.qc --provider ibm --no-wait          # print the job id and return immediately
 qclang run prog.qc --provider ibm --timeout 600      # stop waiting after 10 min; the job keeps running
+qclang run prog.qc --provider ibm --max-execution-time 60   # IBM cancels the job after 60 s of QPU time
 qclang job <JOB_ID>                                  # status, and counts once the job is done
 ```
 
@@ -89,7 +90,9 @@ qclang run prog.qc --provider ibm-fake --backend FakeSherbrooke
 qclang backends --provider ibm-fake
 ```
 
-`ibm-fake` runs the **same code path** as `ibm` (transpilation to a real device's gates and layout, then the Sampler primitive), but on your machine. It uses a noise model built from that device's published calibration data. It needs no account and costs nothing. It is the right way to check a program, and to see roughly how noise will affect it, before submitting to hardware.
+`ibm-fake` runs the **same code path** as `ibm` (transpilation to a real device's gates and layout, then the Sampler primitive), but on your machine. It uses a noise model built from that device's published calibration data. It needs no account and costs nothing. Use it to check a program, and to see roughly how noise will affect it, before submitting to hardware.
+
+**It does not catch what IBM's devices do not support inside an `if`.** They reject [an `if` inside another `if`, and a measurement or a reset inside an `if`](https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/execute-dynamic-circuits), but `ibm-fake` runs all of these. An `else if` on a measurement counts as an `if` inside another. `--provider ibm` looks for them itself, and stops with an error before it submits anything. Version 0.5.0 submits such a circuit.
 
 `qiskit-sim` is an ideal (noise-free) Qiskit simulation, and `local` is QCLang's built-in simulator. Both are useful for checking that results match what you expect from the program.
 
@@ -112,6 +115,7 @@ bits    count    prob
 ## Costs, queues and limits
 
 * Every `--provider ibm` run consumes QPU time from your IBM Quantum plan. QCLang prints a notice before submitting.
+* `--max-execution-time <SECONDS>` limits the QPU time of a job. It counts seconds on the quantum computer, not the time in the queue. [IBM cancels the job](https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/max-execution-time) at the limit or a little later, and there are no counts then. Without this option, only IBM's own limit of three hours applies. The option is not in a release yet. `--timeout` is something else: it only ends the waiting.
 * Jobs wait in a queue that can take minutes to hours. Use `--no-wait` and `qclang job <id>` to avoid holding a terminal open. Pressing Ctrl-C while waiting does **not** cancel the job.
 * Programs must contain at least one measurement.
 * Circuits are limited by the device's qubit count and by noise: deep circuits produce mostly noise on current hardware.
@@ -119,7 +123,8 @@ bits    count    prob
 ## Verification status
 
 * `ibm-fake` and `qiskit-sim` are covered by `compiler/tests/execution.rs`, run with Qiskit 2.6.3, qiskit-qasm3-import 0.6.0, qiskit-ibm-runtime 0.53.0 and qiskit-aer 0.18.4. These tests run when `QCLANG_PYTHON` is set and are skipped otherwise, including in CI.
-* The real-hardware path (`--provider ibm`) shares all of its code with `ibm-fake`, except for account lookup, device selection and job polling. It has **never** been run against IBM's service, because that requires an account. The error path for missing credentials is tested.
+* The real-hardware path (`--provider ibm`) shares all of its code with `ibm-fake`, except for the account, the choice of the device, the check for `if`s that the devices reject, the limit for the QPU time, and `qclang job`. It has **never** been run against IBM's service, because that requires an account.
+* `compiler/tests/ibm.rs` tests those parts with a stand-in for IBM's SDK, also in CI: missing credentials, the instance, hidden keys and CRNs, jobs that fail or still run, a lost connection, the rejected `if`s, and the limit for the QPU time. This shows what QCLang does with the answers of the SDK. It does not show that IBM's service accepts a job.
 
 ## Troubleshooting
 
@@ -129,6 +134,8 @@ bits    count    prob
 | `Python package 'qiskit' is not installed` | `pip install "qclang[qiskit]"`. If you have done that, QCLang uses [another Python](../cli/configuration.md#which-python): activate the virtual environment, or set `QCLANG_PYTHON` |
 | `Python package 'qiskit_qasm3_import' is not installed` | `pip install qiskit-qasm3-import` in the interpreter `QCLANG_PYTHON` points to; every Qiskit provider needs it |
 | `Python package 'qiskit_ibm_runtime' is not installed` | `pip install qiskit-ibm-runtime` in the interpreter `QCLANG_PYTHON` points to |
-| `Could not connect to IBM Quantum: Unable to find account` | Do setup step 3, or set `QISKIT_IBM_TOKEN` |
+| `Unable to find account` | Do setup step 3, or set `QISKIT_IBM_TOKEN` |
+| `does not have access to the instance crn:***` | The API key and the instance belong to different accounts. Check `QISKIT_IBM_INSTANCE`, or save the account again |
+| `Job <JOB_ID> was submitted, but its result could not be fetched` | The connection failed, not the job. Run `qclang job <JOB_ID>` later |
 | `The program has no measurements` | Add `measure(...)` for the qubits you want to read |
 | `The circuit needs N qubits but <device> has M` | Choose a larger device with `--backend` |

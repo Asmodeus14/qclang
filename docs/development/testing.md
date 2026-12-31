@@ -36,6 +36,7 @@ cargo test
 | `cli.rs` | the real `qclang` binary: exit codes, formats, most commands, options without effect, promises, colours, `--quiet`; every invalid program shows its place, line, caret and hint; where `compile` writes | 48 (one only on Windows) |
 | `diagnostics.rs` | the complete text of typical errors, and of the example in both READMEs for users | 18 |
 | `execution.rs` | execution providers, and the state after every gate compared with Qiskit; the Qiskit ones only if `QCLANG_PYTHON` is set; the files of the Python bridge | 17 |
+| `ibm.rs` | `--provider ibm` with a stand-in for IBM's SDK, so without an account and without contact to IBM: credentials, hidden keys and CRNs, failed jobs, a lost connection, what the devices reject, the limit for the QPU time. Needs Python; some tests also run with the real packages if `QCLANG_PYTHON` is set | 11 |
 | `src/diagnostic.rs` | layout, tabs and wide letters, control characters, suggestions for misspelled names | 11 |
 | `src/statevector.rs` | exact simulation: `tests/teleport.qc` in all four branches, broken versions of it, measured `if`, rotations, limits | 25 |
 | `src/disk.rs` | the forms in which Windows writes a path | 2 (only on Windows) |

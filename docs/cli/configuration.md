@@ -20,7 +20,8 @@ Without any of these (`--color=auto`), stdout and stderr are looked at **separat
 | Variable | Effect |
 |---|---|
 | `QCLANG_PYTHON` | Python interpreter used for the `qiskit-sim`, `ibm-fake` and `ibm` providers. Without it, see [Which Python](#which-python) |
-| `QISKIT_IBM_TOKEN`, `QISKIT_IBM_INSTANCE` | IBM Quantum credentials, read by the Qiskit SDK. Alternatively, save an account once; see [IBM Quantum](../runtime/ibm-quantum.md) |
+| `QISKIT_IBM_TOKEN` | API key for IBM Quantum. Alternatively, save an account once; see [IBM Quantum](../runtime/ibm-quantum.md) |
+| `QISKIT_IBM_INSTANCE` | CRN or name of the instance to use, and so also the plan that pays for the QPU time. It works with `QISKIT_IBM_TOKEN` and with a saved account, where it replaces the saved instance. Without any instance, IBM's SDK chooses one. Up to version 0.5.0, it has no effect with a saved account |
 
 ### Which Python
 
