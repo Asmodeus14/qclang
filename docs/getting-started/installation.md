@@ -6,7 +6,7 @@ To try QCLang without installing anything, use the [playground](https://asmodeus
 
 ```bash
 pip install qclang
-qclang --version          # qclang 0.5.0
+qclang --version          # qclang 0.5.1
 ```
 
 [The package](https://pypi.org/project/qclang/) contains the `qclang` program and no Python code. It needs Python 3.8 or newer and works on Windows and Linux with x86-64. On other systems, build from source.

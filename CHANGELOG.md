@@ -7,19 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-`--provider ibm` reports errors better, and does not submit circuits that IBM's devices reject. It is still untested on IBM's live service.
+## [0.5.1] - 2026-12-31
+
+`--provider ibm` reports errors better, and does not submit circuits that IBM's devices reject. The language and the output of the compiler are the same as in 0.5.0.
+
+**`--provider ibm` is still untested on real IBM Quantum hardware.** The changes to it are tested with a stand-in for IBM's SDK. The simulators `qiskit-sim` and `ibm-fake` are tested with `qiskit-ibm-runtime` 0.45.1, 0.50.0 and 0.53.0.
+
+### Coming from 0.5.0
+Programs do not have to change. If you use `--provider ibm` with a saved account, check `QISKIT_IBM_INSTANCE`: it had no effect before, and now it decides which instance runs the job and pays for it.
 
 ### Added
 - **`qclang run --max-execution-time <SECONDS>`** lets IBM cancel a job after this many seconds of QPU time. The time in the queue does not count. Only for `--provider ibm`.
+- Links to the website, the documentation and the playground show a preview image in chats and on social networks.
 
 ### Changed
 - `--provider ibm` stops with an error before it submits a circuit with an `if` inside another `if`, or with a measurement or a reset inside an `if`. IBM's devices do not support these. `local` and `ibm-fake` still run them.
+- The link "Documentation" on [PyPI](https://pypi.org/project/qclang/) leads to the [documentation site](https://asmodeus14.github.io/qclang/docs/). Before, it led to the files on GitHub.
 
 ### Fixed
 - `QISKIT_IBM_INSTANCE` had no effect with a saved account. Now it replaces the instance of that account.
 - The CRN of an instance, which contains the ID of the account, could appear in errors and log messages of IBM's SDK. It is shown as `crn:***` now.
 - For a job that failed, `run` and `job` said that the result is not ready yet. Now they show the reason that IBM gives.
 - If the connection fails while `run` waits for a job, the error says how to get the result later.
+- The documentation listed `if` in the OpenQASM 3 output as missing, although it is implemented. The diagram of the pipeline did not show modules.
 
 ## [0.5.0] - 2026-12-30
 

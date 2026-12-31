@@ -115,7 +115,7 @@ bits    count    prob
 ## Costs, queues and limits
 
 * Every `--provider ibm` run consumes QPU time from your IBM Quantum plan. QCLang prints a notice before submitting.
-* `--max-execution-time <SECONDS>` limits the QPU time of a job. It counts seconds on the quantum computer, not the time in the queue. [IBM cancels the job](https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/max-execution-time) at the limit or a little later, and there are no counts then. Without this option, only IBM's own limit of three hours applies. The option is not in a release yet. `--timeout` is something else: it only ends the waiting.
+* `--max-execution-time <SECONDS>` limits the QPU time of a job. It counts seconds on the quantum computer, not the time in the queue. [IBM cancels the job](https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/max-execution-time) at the limit or a little later, and there are no counts then. Without this option, only IBM's own limit of three hours applies. The option needs version 0.5.1 or newer. `--timeout` is something else: it only ends the waiting.
 * Jobs wait in a queue that can take minutes to hours. Use `--no-wait` and `qclang job <id>` to avoid holding a terminal open. Pressing Ctrl-C while waiting does **not** cancel the job.
 * Programs must contain at least one measurement.
 * Circuits are limited by the device's qubit count and by noise: deep circuits produce mostly noise on current hardware.
