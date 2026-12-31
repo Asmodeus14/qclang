@@ -11,6 +11,7 @@ Commands
   doctor                         report which packages and credentials are available
   backends  --target T           list backends for target T
   submit    --target T [--backend NAME] --shots N [--optimization-level L] [--no-wait]
+            [--timeout SECONDS] [--max-execution-time SECONDS, only for `ibm`]
   job       --job-id ID          status (and counts, if finished) of an IBM job
 
 Targets (all read the circuit with `qiskit.qasm3`, which needs `qiskit` and
@@ -21,11 +22,14 @@ Targets (all read the circuit with `qiskit.qasm3`, which needs `qiskit` and
 
 Credentials are never passed on the command line. For `ibm` they come from a
 saved Qiskit account (QiskitRuntimeService.save_account) or from the
-environment variables QISKIT_IBM_TOKEN and QISKIT_IBM_INSTANCE.
+environment variable QISKIT_IBM_TOKEN. QISKIT_IBM_INSTANCE chooses the instance
+for both. This script prints no API key. In case the SDK does, WithoutSecrets
+hides QISKIT_IBM_TOKEN, the keys in request headers, and CRNs.
 """
 import argparse
 import json
 import os
+import re
 import sys
 import time
 import warnings
@@ -35,8 +39,35 @@ import warnings
 warnings.simplefilter("ignore")
 
 
+# The CRN of an instance contains the ID of the account, and IBM's SDK writes it into errors and
+# log messages. In a URL, its colons are encoded.
+CRN = re.compile(r"\bcrn(?::|%3A)[^\s\"'`\\<>(){}\[\],;]*[^\s\"'`\\<>(){}\[\],;.]", re.IGNORECASE)
+# The values of `Authorization` in a request.
+AUTHORIZATION = re.compile(r"\b(bearer|apikey)\s+[\w.~+/=-]{20,}", re.IGNORECASE)
+
+
 class BridgeError(Exception):
     pass
+
+
+def hide_secrets(text):
+    token = os.environ.get("QISKIT_IBM_TOKEN", "").strip()
+    if len(token) >= 8:  # a shorter one is no API key, and could be part of any word
+        text = text.replace(token, "***")
+    return AUTHORIZATION.sub(r"\1 ***", CRN.sub("crn:***", text))
+
+
+class WithoutSecrets:
+    """An output stream that applies hide_secrets, also to what the SDK logs."""
+
+    def __init__(self, stream):
+        self._stream = stream
+
+    def write(self, text):
+        return self._stream.write(hide_secrets(text))
+
+    def __getattr__(self, name):
+        return getattr(self._stream, name)
 
 
 def log(message):
@@ -57,11 +88,12 @@ def require(module, hint):
 def runtime_service():
     rt = require("qiskit_ibm_runtime", "pip install qiskit-ibm-runtime")
     token = os.environ.get("QISKIT_IBM_TOKEN")
-    instance = os.environ.get("QISKIT_IBM_INSTANCE")
+    instance = os.environ.get("QISKIT_IBM_INSTANCE") or None
     try:
         if token:
             return rt.QiskitRuntimeService(channel="ibm_quantum_platform", token=token, instance=instance)
-        return rt.QiskitRuntimeService()
+        # Without an instance, the SDK uses the one of the saved account.
+        return rt.QiskitRuntimeService(instance=instance)
     except Exception as exc:  # noqa: BLE001 - surface the SDK's own message
         raise BridgeError(
             "Could not connect to IBM Quantum: "
@@ -96,6 +128,37 @@ def load_circuit(qasm_text):
     if circuit.num_clbits == 0:
         raise BridgeError("The program has no measurements, so there is nothing to sample")
     return qiskit, circuit
+
+
+def check_ibm_limits(circuit):
+    """Stop before submission if IBM's devices cannot run an `if` of the circuit.
+
+    https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/execute-dynamic-circuits
+    """
+    problems = {
+        "if_else": "an `if` inside another `if`",
+        "measure": "a measurement inside an `if`",
+        "reset": "a reset inside an `if`",
+    }
+    found = set()
+
+    def visit(block, inside_if):
+        for instruction in block.data:
+            operation = instruction.operation
+            if inside_if and operation.name in problems:
+                found.add(operation.name)
+            if operation.name == "if_else":
+                for branch in operation.blocks:
+                    visit(branch, True)
+
+    visit(circuit, False)
+    if found:
+        listed = " and ".join(text for name, text in problems.items() if name in found)
+        note = " (an `else if` on a measurement counts as one)" if "if_else" in found else ""
+        raise BridgeError(
+            f"The circuit has {listed}{note}, which IBM's devices do not support. Nothing was submitted. "
+            "`--provider local` and `--provider ibm-fake` can run it"
+        )
 
 
 def counts_of(pub_result):
@@ -168,9 +231,24 @@ def wait_for(job, timeout):
         time.sleep(5)
 
 
+def failure_of(job, status):
+    """What the provider says about a job that ended without a result, if anything."""
+    if status not in ("ERROR", "CANCELLED"):
+        return {}
+    try:
+        reason = job.error_message()
+    except Exception as exc:  # noqa: BLE001 - the status is still worth reporting
+        reason = f"the reason could not be fetched ({type(exc).__name__}: {exc})"
+    if not reason and status == "ERROR":
+        reason = "no reason was given"
+    return {"error_message": str(reason).strip()} if reason else {}
+
+
 def cmd_submit(args):
     qasm_text = sys.stdin.read()
     qiskit, circuit = load_circuit(qasm_text)
+    if args.target == "ibm":
+        check_ibm_limits(circuit)
 
     if args.target == "qiskit-sim":
         from qiskit.primitives import StatevectorSampler
@@ -206,7 +284,10 @@ def cmd_submit(args):
     isa = pass_manager.run(circuit)
     transpiled = {"depth": isa.depth(), "ops": {k: int(v) for k, v in isa.count_ops().items()}}
 
-    job = SamplerV2(mode=backend).run([isa], shots=args.shots)
+    sampler = SamplerV2(mode=backend)
+    if args.max_execution_time is not None:
+        sampler.options.max_execution_time = args.max_execution_time
+    job = sampler.run([isa], shots=args.shots)
     job_id = job.job_id()
     log(f"[provider] submitted job {job_id} to {backend.name} ({args.shots} shots)")
     base = {"provider": args.target, "backend": backend.name, "job_id": job_id,
@@ -214,11 +295,17 @@ def cmd_submit(args):
     if args.no_wait:
         emit(dict(base, status="SUBMITTED"))
         return
-    status = wait_for(job, args.timeout)
-    if status != "DONE":
-        emit(dict(base, status=status))
-        return
-    emit(dict(base, status="DONE", counts=counts_of(job.result()[0])))
+    try:
+        status = wait_for(job, args.timeout)
+        result = {"counts": counts_of(job.result()[0])} if status == "DONE" else failure_of(job, status)
+    except Exception as exc:  # noqa: BLE001 - the job exists, so its id must not get lost
+        if args.target != "ibm":
+            raise
+        raise BridgeError(
+            f"Job {job_id} was submitted, but its result could not be fetched: {type(exc).__name__}: {exc}. "
+            f"This does not cancel the job. Get the result later with `qclang job {job_id}`"
+        ) from exc
+    emit(dict(base, status=status, **result))
 
 
 def cmd_job(args):
@@ -232,10 +319,12 @@ def cmd_job(args):
         pass
     if status == "DONE":
         out["counts"] = counts_of(job.result()[0])
-    emit(out)
+    emit(dict(out, **failure_of(job, status)))
 
 
 def main():
+    # Before anything is imported from the SDK: its log messages go to the stream that is there then.
+    sys.stdout, sys.stderr = WithoutSecrets(sys.stdout), WithoutSecrets(sys.stderr)
     parser = argparse.ArgumentParser(prog="qclang-qiskit-bridge")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("doctor")
@@ -248,6 +337,7 @@ def main():
     p.add_argument("--optimization-level", type=int, default=1, choices=[0, 1, 2, 3])
     p.add_argument("--no-wait", action="store_true")
     p.add_argument("--timeout", type=float, default=0)
+    p.add_argument("--max-execution-time", type=int)
     p = sub.add_parser("job")
     p.add_argument("--job-id", required=True)
     args = parser.parse_args()

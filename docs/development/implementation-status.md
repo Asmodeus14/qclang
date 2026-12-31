@@ -83,7 +83,7 @@ Legend: **Implemented** · **Partially implemented** · **Experimental** · **Pl
 | Exact simulation of every measurement result | Implemented | `statevector.rs` | `src/statevector.rs` | used by promises; 2^20 amplitudes over all branches, 2^30 changes in total |
 | Qiskit ideal simulation (`--provider qiskit-sim`) | Implemented | `execution/`, `qiskit_bridge.py` | `tests/execution.rs` (when `QCLANG_PYTHON` set) | needs Python + qiskit + qiskit-qasm3-import |
 | Noisy IBM device models (`--provider ibm-fake`) | Implemented | `execution/`, `qiskit_bridge.py` | `tests/execution.rs` (when `QCLANG_PYTHON` set) | also needs qiskit-ibm-runtime + qiskit-aer |
-| IBM Quantum hardware (`--provider ibm`, `job`, `backends`) | Experimental: never run against the live service | `execution/`, `qiskit_bridge.py` | missing-credentials path only | needs an IBM Quantum account; shares the transpile/submit code with `ibm-fake` |
+| IBM Quantum hardware (`--provider ibm`, `job`, `backends`) | Experimental: never run against the live service | `execution/`, `qiskit_bridge.py` | `tests/ibm.rs`, with a stand-in for IBM's SDK | needs an IBM Quantum account; shares the transpile/submit code with `ibm-fake` |
 | Other hardware vendors (IonQ, Braket, Azure) | Planned | — | — | |
 | `runtime` crate | Not implemented | `runtime/` | builds in CI | placeholder; execution lives in `compiler/src/execution/` |
 | CLI: compile, check, run, test, info, capabilities, version, benchmark, repl | Implemented | `bin/qclang.rs` | `tests/cli.rs` | `repl` is single-line |

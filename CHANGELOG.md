@@ -5,6 +5,22 @@ All notable changes to the **QCLang** project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+`--provider ibm` reports errors better, and does not submit circuits that IBM's devices reject. It is still untested on IBM's live service.
+
+### Added
+- **`qclang run --max-execution-time <SECONDS>`** lets IBM cancel a job after this many seconds of QPU time. The time in the queue does not count. Only for `--provider ibm`.
+
+### Changed
+- `--provider ibm` stops with an error before it submits a circuit with an `if` inside another `if`, or with a measurement or a reset inside an `if`. IBM's devices do not support these. `local` and `ibm-fake` still run them.
+
+### Fixed
+- `QISKIT_IBM_INSTANCE` had no effect with a saved account. Now it replaces the instance of that account.
+- The CRN of an instance, which contains the ID of the account, could appear in errors and log messages of IBM's SDK. It is shown as `crn:***` now.
+- For a job that failed, `run` and `job` said that the result is not ready yet. Now they show the reason that IBM gives.
+- If the connection fails while `run` waits for a job, the error says how to get the result later.
+
 ## [0.5.0] - 2026-12-30
 
 Programs can have several files, and use functions of the library `std` that comes with the compiler. `&&`, `||` and the gate `U` are new. Some loops that depend on a measurement compiled to a wrong circuit, and are errors now.

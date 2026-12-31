@@ -164,6 +164,10 @@ enum Commands {
         #[arg(long, value_name = "SECONDS", conflicts_with = "no_wait")]
         timeout: Option<u64>,
 
+        /// Let IBM cancel the job after this many seconds of QPU time; the queue does not count
+        #[arg(long, value_name = "SECONDS", value_parser = at_least_one)]
+        max_execution_time: Option<usize>,
+
         /// Print each measurement of one simulated run
         #[arg(long)]
         simulate: bool,
@@ -540,6 +544,7 @@ fn run_cli() -> ExitCode {
             optimization_level,
             no_wait,
             timeout,
+            max_execution_time,
         } => {
             check_run_options(
                 provider,
@@ -549,6 +554,7 @@ fn run_cli() -> ExitCode {
                     ("--optimization-level", optimization_level.is_some()),
                     ("--no-wait", no_wait),
                     ("--timeout", timeout.is_some()),
+                    (MAX_EXECUTION_TIME, max_execution_time.is_some()),
                 ],
             );
             let request = provider.map(|provider| RunRequest {
@@ -558,6 +564,7 @@ fn run_cli() -> ExitCode {
                 optimization_level: optimization_level.unwrap_or(1),
                 wait: !no_wait,
                 timeout_secs: timeout.unwrap_or(0),
+                max_execution_secs: max_execution_time,
             });
             run_file(ui, &input, simulate, !no_opt, request.as_ref())
         }
@@ -620,17 +627,21 @@ fn at_least_one(text: &str) -> Result<usize, String> {
     }
 }
 
+const MAX_EXECUTION_TIME: &str = "--max-execution-time";
+
 /// Stop if `run` got options, given as name and "is it there", that would do nothing.
 fn check_run_options(provider: Option<Provider>, options: &[(&str, bool)]) {
-    let used: &[&str] = match provider {
-        None => &[],
+    let is_used = |name: &str| match provider {
+        None => false,
         // The simulators have no devices and no jobs.
-        Some(Provider::Local | Provider::QiskitSim) => &["--shots"],
-        Some(Provider::IbmFake | Provider::Ibm) => return,
+        Some(Provider::Local | Provider::QiskitSim) => name == "--shots",
+        // Only the service measures and limits the time on the device.
+        Some(Provider::IbmFake) => name != MAX_EXECUTION_TIME,
+        Some(Provider::Ibm) => true,
     };
     let ignored: Vec<String> = options
         .iter()
-        .filter(|(name, given)| *given && !used.contains(name))
+        .filter(|(name, given)| *given && !is_used(name))
         .map(|(name, _)| format!("`{name}`"))
         .collect();
     if ignored.is_empty() {
@@ -1214,11 +1225,14 @@ fn run_on_provider(ui: Ui, path: &Path, res: &CompilationResult, request: &RunRe
 }
 
 fn succeeded(result: &ExecutionResult) -> bool {
-    let ok = !matches!(result.status.as_str(), "ERROR" | "CANCELLED");
-    if !ok {
-        error(format!("the job ended with status {}", result.status));
+    if result.failed() {
+        let status = &result.status;
+        error(match result.error_message() {
+            Some(reason) => format!("the job ended with status {status}: {reason}"),
+            None => format!("the job ended with status {status}"),
+        });
     }
-    ok
+    !result.failed()
 }
 
 /// Print an execution result: provider, job, status and a counts histogram.
@@ -1241,7 +1255,7 @@ fn print_execution(result: &ExecutionResult) {
     show_facts(&facts);
 
     let Some(counts) = &result.counts else {
-        if let Some(id) = &result.job_id {
+        if let (Some(id), false) = (&result.job_id, result.failed()) {
             note!("The result is not ready yet. Get it later with `qclang job {id}`");
         }
         return;

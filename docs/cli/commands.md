@@ -118,6 +118,7 @@ Compiles one file (optimizations **on** unless `--no-opt`), writes `<INPUT>.qasm
 | `--optimization-level <0-3>` | Qiskit transpiler level (default 1). Only for `ibm` and `ibm-fake` |
 | `--no-wait` | Submit and return with the job id; fetch the result later with `qclang job`. Meant for `ibm` |
 | `--timeout <SECS>` | Stop waiting after SECS seconds; the job keeps running. Meant for `ibm`, and not together with `--no-wait` |
+| `--max-execution-time <SECONDS>` | IBM cancels the job after this many seconds of QPU time. The time in the queue does not count. Only for `ibm`. Not in a release yet |
 | `--simulate` | Print a one-shot measurement log from the built-in simulator |
 | `--no-opt` | Disable QCLang's optimizer |
 
@@ -131,7 +132,7 @@ Results are saved to `<INPUT>.counts.json`. In the bit strings, the first classi
 qclang job <JOB_ID>
 ```
 
-Shows the status of an IBM Quantum job, and its counts once it has finished.
+Shows the status of an IBM Quantum job, and its counts once it has finished. For a job that failed, it shows the reason that IBM gives, and exits with status `1`.
 
 ## `backends`
 

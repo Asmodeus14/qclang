@@ -37,7 +37,7 @@ All providers report results the same way: `counts` maps bit strings of all clas
 * Embedded with `include_str!`, so there is nothing extra to install or locate. Each run writes it to a private temporary folder and removes it at the end.
 * Run with `$QCLANG_PYTHON`, or else with the Python that [the configuration page](../cli/configuration.md#which-python) describes.
 * Protocol: command-line arguments select the command; OpenQASM is sent on stdin; progress messages go to stderr (shown to the user); the last stdout line is a JSON object, `{"error": ...}` on failure.
-* Credentials are read by the Qiskit SDK itself, from a saved account or `QISKIT_IBM_TOKEN`/`QISKIT_IBM_INSTANCE`. QCLang never sees them on its command line or in its output.
+* The API key comes from a saved account or from `QISKIT_IBM_TOKEN`, and is never on a command line. API keys are not printed. The CRN of an instance contains the ID of your account, and IBM's SDK writes it into some errors and log messages; the bridge shows it as `crn:***`. Up to version 0.5.0, these messages showed the CRN.
 
 Why Python rather than calling IBM's REST API from Rust: hardware jobs must be transpiled to the device's native gates and qubit connectivity, and Qiskit's transpiler is the maintained, device-aware implementation. Re-implementing it in Rust would be large and error-prone. See design decision D8 in [design-decisions.md](../research/design-decisions.md).
 

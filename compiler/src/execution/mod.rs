@@ -14,9 +14,10 @@
 //! (`qiskit_bridge.py`, embedded in the binary). The bridge transpiles the
 //! circuit to the target device's native gates and qubit layout, submits it
 //! with the Sampler primitive and returns measurement counts as JSON.
-//! Credentials are never handled by QCLang: they come from a saved Qiskit
-//! account or the `QISKIT_IBM_TOKEN` / `QISKIT_IBM_INSTANCE` environment
-//! variables, read by the Qiskit SDK itself.
+//! Credentials come from a saved Qiskit account or the environment variable
+//! `QISKIT_IBM_TOKEN`; `QISKIT_IBM_INSTANCE` chooses the instance for both. They
+//! are never on a command line. The bridge prints no API key, and hides the CRN
+//! of the instance in the messages of IBM's SDK.
 use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -80,6 +81,8 @@ pub struct RunRequest {
     pub wait: bool,
     /// Stop waiting after this many seconds (0 = no limit). The job keeps running.
     pub timeout_secs: u64,
+    /// The service cancels the job after this many seconds on the quantum computer (`ibm`).
+    pub max_execution_secs: Option<usize>,
 }
 
 /// Outcome of an execution request.
@@ -97,6 +100,18 @@ pub struct ExecutionResult {
     pub raw: serde_json::Value,
 }
 
+impl ExecutionResult {
+    /// The job ended, and there will be no counts.
+    pub fn failed(&self) -> bool {
+        matches!(self.status.as_str(), "ERROR" | "CANCELLED")
+    }
+
+    /// Why the job failed, in the words of the provider.
+    pub fn error_message(&self) -> Option<&str> {
+        self.raw["error_message"].as_str()
+    }
+}
+
 /// Run OpenQASM 3 `qasm` (for `Local`, `module` is executed directly).
 pub fn execute(
     qasm: &str,
@@ -105,6 +120,9 @@ pub fn execute(
 ) -> Result<ExecutionResult, String> {
     if request.shots == 0 {
         return Err("shots must be at least 1".to_string());
+    }
+    if request.max_execution_secs.is_some() && !request.provider.is_hardware() {
+        return Err("only hardware has a maximum execution time".to_string());
     }
     if request.provider == Provider::Local {
         let counts = crate::simulator::sample(module, request.shots)?;
@@ -138,6 +156,10 @@ pub fn execute(
     if request.timeout_secs > 0 {
         args.push("--timeout".into());
         args.push(request.timeout_secs.to_string());
+    }
+    if let Some(seconds) = request.max_execution_secs {
+        args.push("--max-execution-time".into());
+        args.push(seconds.to_string());
     }
     parse_result(run_bridge(&args, Some(qasm))?)
 }
