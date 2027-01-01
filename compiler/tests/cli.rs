@@ -1,4 +1,6 @@
 //! CLI integration tests: run the real `qclang` binary.
+mod common;
+use common::{file_link, folder_link};
 use qclang_compiler::modules::{NoFiles, Start};
 use qclang_compiler::Compiler;
 use std::fs;
@@ -1320,20 +1322,6 @@ fn a_directory_that_cannot_be_created_fails_only_its_own_program() {
     assert!(!out.join("c").exists());
 }
 
-/// A link to a file. `false` if this computer does not let programs make one, as Windows without its
-/// developer mode. In CI it always works.
-fn file_link(target: &Path, link: &Path) -> bool {
-    #[cfg(windows)]
-    let made = std::os::windows::fs::symlink_file(target, link);
-    #[cfg(unix)]
-    let made = std::os::unix::fs::symlink(target, link);
-    if let Err(e) = &made {
-        assert!(std::env::var_os("CI").is_none(), "cannot make a link: {e}");
-        eprintln!("not tested, because this computer does not let programs make links: {e}");
-    }
-    made.is_ok()
-}
-
 /// The name of an output comes from the program. If there is a link with this name, nobody asked to
 /// write to the file at its other end.
 #[test]
@@ -1401,6 +1389,45 @@ fn an_output_that_is_a_link_fails_only_its_own_program() {
     assert!(text.ends_with("error: 1 of 2 files failed\n"), "{text}");
     assert!(dir.join("b.qasm").exists());
     assert_eq!(fs::read_to_string(mine).unwrap(), "mine");
+}
+
+#[test]
+fn an_output_directory_that_is_a_link_is_an_error() {
+    let dir = scratch("cli_linked_directory");
+    let real = scratch("cli_linked_directory_real");
+    write(&dir, "x.qc", &one_gate("X"));
+    folder_link(&real, &dir.join("out"));
+    // With a `/` at the end, as the shell completes it, it is the same link.
+    for out in ["out", "./out", "out/", "out/."] {
+        let o = qclang_in(&dir, &["compile", "x.qc", "-o", out]);
+        assert_eq!(o.status.code(), Some(1), "{out}");
+        let shown = out.trim_end_matches(['.', '/']);
+        let shown = shown.replace('/', std::path::MAIN_SEPARATOR_STR);
+        let expected =
+            format!("error: `{shown}` is a link\n  = hint: name the folder that it leads to\n");
+        assert_eq!(stderr(&o), expected, "{out}");
+        assert!(files_below(&real).is_empty(), "{out}");
+    }
+    // A normal folder works, also if it is reached through a link.
+    fs::create_dir(dir.join("normal")).unwrap();
+    for out in [
+        "normal",
+        "normal/",
+        "new",
+        "out/below",
+        real.to_str().unwrap(),
+    ] {
+        let o = qclang_in(&dir, &["compile", "x.qc", "-o", out]);
+        assert!(o.status.success(), "{out}: {}", stderr(&o));
+        assert!(dir.join(out).join("x.qasm").is_file(), "{out}");
+    }
+    write(&real, "y.qc", &one_gate("X"));
+    let o = qclang_in(&dir.join("out"), &["compile", "y.qc", "-o", "."]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(
+        files_below(&real),
+        ["below/x.qasm", "x.qasm", "y.qasm", "y.qc"]
+    );
 }
 
 #[cfg(windows)]

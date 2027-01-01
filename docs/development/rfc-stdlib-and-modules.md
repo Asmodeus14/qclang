@@ -266,7 +266,7 @@ All of them use the tag `error[import]`, show the place, and end with exit statu
 | Import below a function | imports have to stand at the top of the file | move this line above the first `fn`, `struct` or `type` |
 | `main` in an imported file | `adders.qc` has a `main` function | only the program itself has a `main`. Move it into a file of its own |
 | Absolute path | cannot import an absolute path | use a path relative to this file, so that the program works on other computers |
-| Outside the folder | `../secret.qc` is outside the folder of the program | move the file into the folder of `main.qc`, or compile a program in a folder above both |
+| Outside the folder | `../secret.qc` is outside the folder of the program | move the file into the folder of `main.qc`, compile a program in a folder above both, or write a `qclang.toml` in that folder |
 | Outside the project, if there is a `qclang.toml` | `../../secret.qc` is outside the folder of the project | move the file into the folder of `/work/repetition/qclang.toml` |
 | `\` in a path | write `/` between folders, not `\` | `import "lib/adders.qc";` works on every system |
 | Upper and lower case | `Lib/adders.qc` is spelled `lib/adders.qc` on disk | write it in the same way: on some systems, upper and lower case are different files |

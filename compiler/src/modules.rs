@@ -384,7 +384,7 @@ impl Loader<'_> {
             ),
             None => (
                 format!("`{path}` {how} the folder of the program"),
-                format!("Move the file into the folder of `{main}`, or compile a program in a folder above both"),
+                format!("Move the file into the folder of `{main}`, compile a program in a folder above both, or write a `qclang.toml` in that folder"),
             ),
         }
     }

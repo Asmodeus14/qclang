@@ -660,7 +660,7 @@ fn paths_start_at_the_file_with_the_import() {
         "{shown}"
     );
     let hint =
-        "move the file into the folder of `main.qc`, or compile a program in a folder above both";
+        "move the file into the folder of `main.qc`, compile a program in a folder above both, or write a `qclang.toml` in that folder";
     assert!(shown.contains(hint), "{shown}");
 }
 
@@ -816,7 +816,7 @@ fn links_do_not_lead_out_of_the_folder() {
             error_for(&app, path),
             format!(
                 "error[import]: `{path}` is a link that leads out of the folder of the program\n\
-                 = hint: move the file into the folder of `main.qc`, or compile a program in a folder above both"
+                 = hint: move the file into the folder of `main.qc`, compile a program in a folder above both, or write a `qclang.toml` in that folder"
             )
         );
     }

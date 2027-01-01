@@ -4,6 +4,7 @@
 pub mod statevector;
 
 use qclang_compiler::Compiler;
+use std::path::Path;
 
 /// Compile without optimization.
 pub fn compile(src: &str) -> Result<String, Vec<String>> {
@@ -135,4 +136,33 @@ pub fn shows(source: &str, expected: &str) {
     let text: Vec<String> = errors.iter().map(|e| e.render(source, "x.qc")).collect();
     let text = anstream::adapter::strip_str(&text.join("\n")).to_string();
     assert_eq!(text, expected, "\n{}", text);
+}
+
+/// A link to a file. `false` if this computer does not let programs make one, as Windows without its
+/// developer mode. In CI it always works.
+pub fn file_link(target: &Path, link: &Path) -> bool {
+    #[cfg(windows)]
+    let made = std::os::windows::fs::symlink_file(target, link);
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(target, link);
+    if let Err(e) = &made {
+        assert!(std::env::var_os("CI").is_none(), "cannot make a link: {e}");
+        eprintln!("not tested, because this computer does not let programs make links: {e}");
+    }
+    made.is_ok()
+}
+
+/// A link to a folder. On Windows it is a junction, which every user can make.
+pub fn folder_link(target: &Path, link: &Path) {
+    #[cfg(windows)]
+    {
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .args([link, target])
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).unwrap();
 }
