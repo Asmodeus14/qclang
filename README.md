@@ -14,6 +14,7 @@
 [![Latest release](https://img.shields.io/github/v/release/Asmodeus14/qclang?label=latest%20release)](https://github.com/Asmodeus14/qclang/releases)
 ![Output: OpenQASM 3](https://img.shields.io/badge/output-OpenQASM%203-6b4fd8.svg)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+[![Qiskit Ecosystem](https://qisk.it/e-cd0ec95d)](https://qisk.it/e)
 
 This function should make a Bell pair, but the two qubits of its `CNOT` are swapped:
 
