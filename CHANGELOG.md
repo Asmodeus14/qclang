@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - If there was a link with the name of an output, `compile`, `run` and `test --report` replaced the file that it leads to. Now this is an error, and nothing is written.
+- Promises with 20 digits that start with 1, such as `expect 11111111111111111111: 100%`, were an error, and only worked as `|11111111111111111111>`.
 
 ## [0.5.1] - 2026-12-31
 

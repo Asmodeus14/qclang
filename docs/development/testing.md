@@ -11,13 +11,13 @@ cargo test
 
 | File | What it covers | Tests |
 |---|---|---|
-| `lexer.rs` | tokens, positions (incl. CRLF, non-ASCII columns), lexical errors | 15 |
+| `lexer.rs` | tokens, positions (incl. CRLF, non-ASCII columns), lexical errors | 16 |
 | `parser.rs` | precedence, associativity, declarations, control flow, recovery, EOF, limits | 19 |
 | `semantics.rs` | types, scopes, mutability, calls, recursion, returns, gates, measure | 34 |
 | `affine.rs` | every ownership rule, valid and invalid; IR-verifier cases | 31 |
 | `inout.rs` | `inout` parameters: qubits that do not survive, qubits passed twice, the digits of promises, random nested calls against the same gates without calls (150 programs) | 25 |
 | `lowering.rs` | compile-time evaluation, unrolling, function calls, `if` on measurements, conditions of loops that a measurement controls, rejection of unsupported constructs, IR shape, stats/depth | 64 |
-| `expect.rs` | promises: every form, broken functions, exact phase, sizes that are too large, malformed promises, the status of each promise | 37 |
+| `expect.rs` | promises: every form, broken functions, exact phase, 20 qubits with and without a ket, sizes that are too large, malformed promises, the status of each promise | 40 |
 | `logic.rs` | `&&` and `\|\|`: truth tables, the order of the operators, types, what a known and a measured left side do with a division by zero, a measurement, a gate and a moved qubit on the right side, long chains | 19 |
 | `gates.rs` | every gate against its matrix in all three simulators, known decompositions as promises, operands, angles, functions with the name of a gate; `U` with three different angles, its global phase and its three gates | 14 |
 | `registers.rs` | the registers of the output: names, order, reserved names, random programs | 7 |

@@ -2,7 +2,7 @@
 use crate::ast::*;
 use crate::diagnostic::SourceMap;
 use crate::lexer::Token;
-use crate::lexer::{is_gate_name, is_replaceable_gate};
+use crate::lexer::{is_gate_name, is_replaceable_gate, out_of_range};
 use std::fmt;
 use std::iter::Peekable;
 
@@ -335,7 +335,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
     /// The input itself. `None` inside if there is only a `name = value`.
     fn parse_given(&mut self, values: &mut Vec<(String, Expr, Span)>) -> Option<Option<Given>> {
         match self.peek_token().cloned() {
-            Some(Token::IntLiteral(_) | Token::QubitLiteral(_)) => {
+            Some(Token::IntLiteral(_) | Token::LongBits(_) | Token::QubitLiteral(_)) => {
                 Some(Some(Given::Digits(self.parse_digits()?)))
             }
             Some(Token::Ident(name)) if name != "expect" => {
@@ -404,9 +404,9 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                     span: self.span(line, column, self.position, self.position),
                 }])
             }
-            Some(Token::IntLiteral(_)) => {
+            Some(token @ (Token::IntLiteral(_) | Token::LongBits(_))) => {
                 let text = self.number_text(line, column);
-                let number = self.parse_number()?;
+                self.next_token();
                 if self.peek_token() == Some(&Token::Colon) {
                     let digits = self.read_digits(&text, line, column)?;
                     return self.parse_percentages(digits, line, column);
@@ -421,6 +421,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                         &format!("For a certain result write `{}: 100%`", text),
                     );
                 }
+                let number = self.read_number(&token, line, column)?;
                 let term = self.finish_term(1.0, Some(number), line, column)?;
                 self.parse_state(vec![term])
             }
@@ -446,7 +447,9 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         loop {
             self.expect(&Token::Colon, "after the result")?;
             let percent = match self.peek_token() {
-                Some(Token::IntLiteral(_) | Token::FloatLiteral(_)) => self.parse_number()?,
+                Some(Token::IntLiteral(_) | Token::LongBits(_) | Token::FloatLiteral(_)) => {
+                    self.parse_number()?
+                }
                 _ => {
                     return self
                         .promise_error("Expected a percentage after ':'", "Example: 00: 50%")
@@ -552,7 +555,9 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                 places: 0,
             },
             None => match self.peek_token() {
-                Some(Token::IntLiteral(_) | Token::FloatLiteral(_)) => self.parse_number()?,
+                Some(Token::IntLiteral(_) | Token::LongBits(_) | Token::FloatLiteral(_)) => {
+                    self.parse_number()?
+                }
                 _ => {
                     return self.promise_error(
                         "Expected an amplitude or a basis state",
@@ -570,23 +575,34 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
     /// A number together with how precisely it was written.
     fn parse_number(&mut self) -> Option<Decimal> {
         let (token, line, column) = self.next_token()?;
+        self.read_number(&token, line, column)
+    }
+
+    fn read_number(&mut self, token: &Token, line: usize, column: usize) -> Option<Decimal> {
         let text = self.number_text(line, column);
         match token {
             Token::IntLiteral(_) | Token::FloatLiteral(_) => Some(Decimal {
                 value: text.parse().ok()?,
                 places: text.split_once('.').map_or(0, |(_, places)| places.len()),
             }),
+            Token::LongBits(_) => self.out_of_range(line, column),
             _ => None,
         }
+    }
+
+    fn out_of_range<T>(&mut self, line: usize, column: usize) -> Option<T> {
+        let (message, hint) = out_of_range(&self.number_text(line, column));
+        self.add_error(message, line, column, hint);
+        None
     }
 
     /// Digits for qubits and bits: `010` or `|010>`.
     fn parse_digits(&mut self) -> Option<Vec<u8>> {
         let (line, column) = self.here();
         match self.peek_token().cloned() {
-            Some(Token::QubitLiteral(ket)) => {
+            Some(Token::QubitLiteral(digits) | Token::LongBits(digits)) => {
                 self.next_token();
-                Some(ket.bits)
+                Some(digits.bits)
             }
             Some(Token::IntLiteral(_)) => {
                 self.next_token();
@@ -1977,6 +1993,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
                 let span = self.span(line, col, self.position, self.position);
                 Some(Expr::LiteralInt(n, span))
             }
+            Token::LongBits(_) => self.out_of_range(line, col),
             Token::FloatLiteral(f) => {
                 let span = self.span(line, col, self.position, self.position);
                 Some(Expr::LiteralFloat(f, span))
@@ -2283,6 +2300,7 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
         let (token, line, col) = self.next_token()?;
         match token {
             Token::IntLiteral(n) => Some(n),
+            Token::LongBits(_) => self.out_of_range(line, col),
             _ => {
                 self.add_error(
                     format!(
@@ -2605,6 +2623,10 @@ impl<I: Iterator<Item = (Token, usize, usize)> + Clone> Parser<I> {
             Token::KwTrue => "true".to_string(),
             Token::KwFalse => "false".to_string(),
             Token::IntLiteral(n) => format!("integer {}", n),
+            Token::LongBits(digits) => {
+                let digits: String = digits.bits.iter().map(u8::to_string).collect();
+                format!("integer {digits}")
+            }
             Token::FloatLiteral(f) => format!("float {}", f),
             Token::StringLiteral(s) => format!("string \"{}\"", s),
             Token::QubitLiteral(bits) => {

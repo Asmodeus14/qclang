@@ -94,6 +94,10 @@ pub enum Token {
     })]
     QubitLiteral(BitString),
 
+    /// Digits 0 and 1 that are too long for an integer: `10000000000000000000`. Promises use them
+    /// for 20 qubits. Everywhere else they are an integer that is out of range.
+    LongBits(BitString),
+
     // Identifiers
     #[regex(r"[a-zA-Z_][a-zA-Z0-9_]*", |lex| lex.slice().to_string())]
     Ident(String),
@@ -218,14 +222,15 @@ pub fn lex(source: &str) -> (Vec<(Token, usize, usize)>, Vec<LexError>) {
 
         match result {
             Ok(token) => tokens.push((token, line, column)),
+            Err(_) if lexer.slice().bytes().all(|b| matches!(b, b'0' | b'1')) => {
+                let bits = lexer.slice().bytes().map(|b| b - b'0').collect();
+                let bits = BitString::new(bits, Span::default());
+                tokens.push((Token::LongBits(bits), line, column));
+            }
             Err(_) => {
                 let slice = lexer.slice();
                 let (message, hint) = if slice.chars().all(|c| c.is_ascii_digit()) {
-                    let message = format!(
-                        "integer literal '{}' is out of range for a 64-bit integer",
-                        slice
-                    );
-                    (message, "Write it as a float, with a decimal point")
+                    out_of_range(slice)
                 } else if slice.starts_with('"') {
                     let message = "unterminated string literal".to_string();
                     (message, "Close it with `\"` on the same line")
@@ -250,6 +255,12 @@ pub fn lex(source: &str) -> (Vec<(Token, usize, usize)>, Vec<LexError>) {
     }
 
     (tokens, errors)
+}
+
+/// The message and the hint for an integer that does not fit into 64 bits.
+pub(crate) fn out_of_range(digits: &str) -> (String, &'static str) {
+    let message = format!("integer literal '{digits}' is out of range for a 64-bit integer");
+    (message, "Write it as a float, with a decimal point")
 }
 
 /// Tokenize `source`, discarding lexical errors.
