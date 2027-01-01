@@ -30,6 +30,8 @@ pub mod program;
 pub mod project;
 pub mod promise;
 pub mod qir;
+#[cfg(feature = "cli")]
+pub mod scaffold;
 pub mod semantics;
 #[cfg(feature = "cli")]
 pub mod simulator;

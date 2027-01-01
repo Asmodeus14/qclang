@@ -74,6 +74,19 @@ impl Folder {
         Ok(folder)
     }
 
+    /// The folder of a project, for finding its files without a program.
+    pub(crate) fn of_project(project: &Project) -> Self {
+        Self {
+            root: Ok(project.folder.clone()),
+            project: Some(project.clone()),
+            shown: String::new(),
+            backslash: false,
+            path: String::new(),
+            real_path: String::new(),
+            lists: RefCell::default(),
+        }
+    }
+
     /// The program, for [`crate::Compiler::build_files`]. `shown` is its path in messages.
     pub fn start<'a>(&'a self, shown: &'a str, text: &'a str) -> Start<'a> {
         Start {
@@ -175,6 +188,16 @@ impl Files for Folder {
         let project = self.project.as_ref();
         project.map(|project| project.file.as_str())
     }
+}
+
+/// How a command that runs in the folder `here` writes the path of a file in the project around it,
+/// such as `../src/main.qc`. `here` comes from [`fs::canonicalize`].
+pub fn from_here(here: &Path, project: &Project, path: &str) -> PathBuf {
+    let (here, root) = (plain(here), &project.folder);
+    let inside = here.strip_prefix(plain(root)).unwrap_or(Path::new(""));
+    let inside: Vec<_> = inside.iter().map(|part| part.to_string_lossy()).collect();
+    let start = shown(Path::new(""), &inside, root, cfg!(windows));
+    PathBuf::from(start + &path.replace('/', std::path::MAIN_SEPARATOR_STR))
 }
 
 /// What messages show in front of a path from `root`, in the style of the folder `typed` in which

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`qclang new <PATH>`** makes a project with `qclang.toml`, a first program with a promise, and a `.gitignore`. The folder has to be new or empty.
+- **`qclang build`** compiles the program of the project around the current folder, checks all its promises, and writes `target/<name>.qasm`. If the build fails, the output of an earlier one is removed, so that it does not look like the new one. Nothing outside the project is written, also if the project has links in it.
+- **`main`** in `qclang.toml` names that program. In 0.5.1, this key was an error.
+
 ## [0.5.1] - 2026-12-31
 
 `--provider ibm` reports errors better, and does not submit circuits that IBM's devices reject. The language and the output of the compiler are the same as in 0.5.0.

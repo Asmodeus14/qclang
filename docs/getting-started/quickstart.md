@@ -75,4 +75,16 @@ error: could not compile `hello.qc` due to 1 error
 
 The exit status is `1`, so scripts and CI can detect the failure.
 
+## 5. Make a project
+
+For a program with several files, or one that you keep, a project is easier:
+
+```bash
+qclang new bell        # bell/qclang.toml, bell/src/main.qc and bell/.gitignore
+cd bell
+qclang build           # checks the promises, and writes target/bell.qasm
+```
+
+The program in it makes a Bell pair, with a [promise](../language/promises.md) about it. Swap the two qubits of its `CNOT`, and `qclang build` says what is wrong. Both commands are on `master`, and not in version 0.5.1 yet. See [`new`](../cli/commands.md#new) and [`build`](../cli/commands.md#build).
+
 Next: [Your first quantum program](first-quantum-program.md) · [Language syntax](../language/syntax.md) · [CLI reference](../cli/commands.md)

@@ -4,6 +4,7 @@
 //! [project]
 //! name = "repetition"
 //! version = "0.1.0"
+//! main = "src/main.qc"
 //! ```
 //!
 //! A program belongs to the nearest `qclang.toml` in its own folder or in one above it. The folder
@@ -11,13 +12,16 @@
 //!
 //! The file only describes. It has no commands and no options, so a project from somebody else
 //! runs nothing and changes no setting. A key that nothing would use is an error.
+//!
+//! `qclang build` compiles `main` into an [`Output`]. No other command looks at that file.
 
 use crate::ast::Span;
 use crate::diagnostic::{closest, Diagnostic, Phase, SourceFile, Sources};
-use crate::disk::{below, plain};
+use crate::disk::{below, plain, Folder};
+use crate::modules::{Files, Missing};
 use crate::Build;
 use std::fs::{self, File};
-use std::io::{ErrorKind, Read};
+use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use toml_span::value::{Table, Value, ValueInner};
 
@@ -27,10 +31,23 @@ pub const FILE: &str = "qclang.toml";
 const MAX_BYTES: u64 = 1024 * 1024;
 
 /// The keys of `[project]`, each with an example for messages.
-const KEYS: [(&str, &str); 2] = [("name", "repetition"), ("version", "0.1.0")];
+const KEYS: [(&str, &str); 3] = [
+    ("name", "repetition"),
+    ("version", "0.1.0"),
+    ("main", "src/main.qc"),
+];
+
+pub(crate) const NAME_RULE: &str =
+    "Use letters from a to z, digits, `-` and `_`, and start with a letter";
 
 fn example(key: &str) -> Option<&'static str> {
     KEYS.iter().find(|(name, _)| *name == key).map(|(_, e)| *e)
+}
+
+/// Whether the letters of a name are right. `std` is taken all the same.
+pub(crate) fn is_name(name: &str) -> bool {
+    let right = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+    name.starts_with(|c: char| c.is_ascii_alphabetic()) && name.chars().all(right)
 }
 
 /// What `qclang.toml` says.
@@ -42,6 +59,20 @@ pub struct Project {
     pub file: String,
     pub name: String,
     pub version: Option<String>,
+    /// See [`Project::main`].
+    main: Option<(String, Span)>,
+    /// The place of `[project]`.
+    header: Span,
+    /// The text of the file.
+    text: String,
+}
+
+/// The keys of the file, with the places that errors can point at.
+struct Content {
+    header: Span,
+    name: String,
+    version: Option<String>,
+    main: Option<(String, Span)>,
 }
 
 /// Why `qclang.toml` cannot be used.
@@ -103,15 +134,192 @@ impl Project {
         let text = text(folder)?;
         let file = path_of(folder, FILE);
         match parse(&text) {
-            Ok((name, version)) => Ok(Self {
+            Ok(content) => Ok(Self {
                 folder: folder.to_path_buf(),
                 file,
-                name,
-                version,
+                name: content.name,
+                version: content.version,
+                main: content.main,
+                header: content.header,
+                text,
             }),
             Err(errors) => Err(Problem { file, text, errors }),
         }
     }
+
+    /// The program that `qclang build` compiles: its path from the folder of the project, with `/`
+    /// between the parts. An error if it is not there, or belongs to another project.
+    pub fn main(&self) -> Result<&str, Problem> {
+        let Some((main, place)) = &self.main else {
+            let hint = "Write `main = \"src/main.qc\"` below `[project]`";
+            return Err(self.problem(&self.header, "The project has no `main`", hint));
+        };
+        if let Err(missing) = Folder::of_project(self).find(main) {
+            let (message, hint) = self.explain(main, missing);
+            return Err(self.problem(place, message, hint));
+        }
+        // All other commands look for the nearest file. One program never has two projects.
+        let program = self.folder.join(main);
+        let folder = fs::canonicalize(program.parent().unwrap_or(&self.folder));
+        let nearest = folder.ok().and_then(|folder| match Self::around(&folder) {
+            Ok(project) => project.map(|project| project.file),
+            Err(problem) => Some(problem.file),
+        });
+        if let Some(nearest) = nearest.filter(|file| *file != self.file) {
+            let message = format!("`{main}` belongs to another project: `{nearest}`");
+            let hint = "Remove that file, or run `qclang build` in its folder";
+            return Err(self.problem(place, message, hint));
+        }
+        Ok(main)
+    }
+
+    /// The message and the hint for a `main` that cannot be used.
+    fn explain(&self, main: &str, missing: Missing) -> (String, String) {
+        let reason = match missing {
+            Missing::NotFound { similar } => {
+                let hint = match similar {
+                    Some(similar) => format!("Did you mean `{similar}`?"),
+                    None => "Check the spelling and the folder".to_string(),
+                };
+                return (
+                    format!("Cannot find `{main}`"),
+                    format!("The path starts in the folder of `{FILE}`. {hint}"),
+                );
+            }
+            Missing::Spelled(right) => {
+                return (
+                    format!("`{main}` is spelled `{right}` on disk"),
+                    "Write it in the same way: on some systems, upper and lower case are different files"
+                        .to_string(),
+                )
+            }
+            Missing::Outside => {
+                return (
+                    format!("`{main}` is a link that leads out of the folder of the project"),
+                    format!("Move the file into the folder of `{}`", self.file),
+                )
+            }
+            Missing::Folder => {
+                return (
+                    format!("`{main}` is a folder, not a file"),
+                    "Name one of the files in it".to_string(),
+                )
+            }
+            Missing::Unreadable(reason) => reason,
+            Missing::NotText => "it is not UTF-8 text".to_string(),
+            Missing::NoFiles(place) => format!("{place} has only one file"),
+        };
+        (
+            format!("Cannot read `{main}`: {reason}"),
+            CHECK_ACCESS.to_string(),
+        )
+    }
+
+    /// A problem at a place in the file.
+    fn problem(
+        &self,
+        place: &Span,
+        message: impl Into<String>,
+        hint: impl Into<String>,
+    ) -> Problem {
+        Problem {
+            file: self.file.clone(),
+            text: self.text.clone(),
+            errors: vec![Diagnostic::error(Phase::Project, place, message, hint)],
+        }
+    }
+}
+
+// --------------------------------------------------------- the output of `qclang build`
+
+/// The file that `qclang build` writes: `target/<name>.qasm` in the folder of the project.
+///
+/// The user does not choose this path, and the project can come from somebody else. So nothing
+/// here follows a link, which could lead to any other file of the user.
+pub struct Output {
+    /// From [`fs::canonicalize`], with `target`.
+    folder: PathBuf,
+    file: PathBuf,
+}
+
+/// Why the output cannot be written: the message and the hint.
+pub type Refused = (String, Option<&'static str>);
+
+impl Output {
+    pub const FOLDER: &'static str = "target";
+
+    /// Remove the output of an earlier build. If this one fails, no old file looks like its result.
+    pub fn clear(project: &Project) -> Result<Self, Refused> {
+        let folder = project.folder.join(Self::FOLDER);
+        let output = Self {
+            file: folder.join(format!("{}.qasm", project.name)),
+            folder,
+        };
+        if !output.has_folder()? {
+            return Ok(output);
+        }
+        let shown = plain(&output.file);
+        let shown = shown.display();
+        let removed = match fs::symlink_metadata(&output.file) {
+            Ok(kind) if kind.is_symlink() => return Err(is_link(&output.file)),
+            Ok(kind) if !kind.is_file() => {
+                let message = format!("`{shown}` is in the way: it is not a file");
+                return Err((message, Some("remove or rename it")));
+            }
+            Ok(_) => fs::remove_file(&output.file),
+            Err(error) => Err(error),
+        };
+        match removed {
+            Err(error) if error.kind() != ErrorKind::NotFound => {
+                Err((format!("cannot replace `{shown}`: {error}"), None))
+            }
+            _ => Ok(output),
+        }
+    }
+
+    /// Write the file. After an error, no part of it is there.
+    pub fn write(&self, text: &str) -> Result<(), Refused> {
+        let cannot = |path: &Path, error: io::Error| {
+            let path = plain(path);
+            (format!("cannot write `{}`: {error}", path.display()), None)
+        };
+        if !self.has_folder()? {
+            fs::create_dir(&self.folder).map_err(|error| cannot(&self.folder, error))?;
+        }
+        // Fails if there is something again, also a link.
+        let file = File::options()
+            .write(true)
+            .create_new(true)
+            .open(&self.file);
+        let mut file = file.map_err(|error| cannot(&self.file, error))?;
+        file.write_all(text.as_bytes()).map_err(|error| {
+            let _ = fs::remove_file(&self.file);
+            cannot(&self.file, error)
+        })
+    }
+
+    /// Whether `target` is there. An error if it is something else than a folder.
+    fn has_folder(&self) -> Result<bool, Refused> {
+        let shown = plain(&self.folder);
+        let shown = shown.display();
+        match fs::symlink_metadata(&self.folder) {
+            // On Windows, this includes junctions.
+            Ok(kind) if kind.is_symlink() => Err(is_link(&self.folder)),
+            Ok(kind) if kind.is_dir() => Ok(true),
+            Ok(_) => Err((
+                format!("`{shown}` is in the way: it is not a folder"),
+                Some("remove or rename it"),
+            )),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+            Err(error) => Err((format!("cannot open `{shown}`: {error}"), None)),
+        }
+    }
+}
+
+fn is_link(path: &Path) -> Refused {
+    let message = format!("`{}` is a link", plain(path).display());
+    let hint = "remove it. `qclang build` only writes into the folder of the project";
+    (message, Some(hint))
 }
 
 // ------------------------------------------------------------------- the file on the disk
@@ -195,7 +403,7 @@ fn text(folder: &Path) -> Result<String, Problem> {
     if bytes.len() as u64 > MAX_BYTES {
         return wrong(
             "it is larger than 1 MiB",
-            "It only has the name and the version of the project",
+            "It only describes the project, in a few lines",
         );
     }
     match String::from_utf8(bytes) {
@@ -207,8 +415,7 @@ fn text(folder: &Path) -> Result<String, Problem> {
 
 // ---------------------------------------------------------------------------- its content
 
-/// The name and the version of the project.
-fn parse(text: &str) -> Result<(String, Option<String>), Vec<Diagnostic>> {
+fn parse(text: &str) -> Result<Content, Vec<Diagnostic>> {
     let file = toml_span::parse(text).map_err(|error| vec![broken(text, &error)])?;
     let mut check = Check {
         text,
@@ -249,6 +456,11 @@ fn broken(text: &str, error: &toml_span::Error) -> Diagnostic {
             let start = error.span.start;
             let one = toml_span::Span::new(start, start.saturating_add(1));
             problem(text, one, sentence(error), hint)
+        }
+        // As in `main = "src\main.qc"`.
+        InvalidEscape(_) | InvalidHexEscape(_) | InvalidEscapeValue(_) => {
+            let hint = "Between quotes, `\\` starts a special character. In a path, write `/`";
+            problem(text, error.span, sentence(error), hint)
         }
         _ => problem(text, error.span, sentence(error), hint),
     }
@@ -321,7 +533,7 @@ impl Check<'_> {
         self.errors.push(problem(self.text, span, message, hint));
     }
 
-    fn file(&mut self, file: &Value) -> Option<(String, Option<String>)> {
+    fn file(&mut self, file: &Value) -> Option<Content> {
         let tables = file.as_table()?;
         for key in tables.keys() {
             let name = key.name.as_ref();
@@ -359,11 +571,7 @@ impl Check<'_> {
         self.project(key.span, table)
     }
 
-    fn project(
-        &mut self,
-        header: toml_span::Span,
-        table: &Table,
-    ) -> Option<(String, Option<String>)> {
+    fn project(&mut self, header: toml_span::Span, table: &Table) -> Option<Content> {
         let before = self.errors.len();
         for key in table.keys() {
             let name = key.name.as_ref();
@@ -379,23 +587,25 @@ impl Check<'_> {
         }
         let name = self.name(table);
         let version = self.version(table);
+        let main = self.main(table);
         if name.is_none() && self.errors.len() == before {
             let hint = "Write `name = \"repetition\"` below `[project]`";
             self.add(header, "The project has no `name`", hint);
         }
-        Some((name?, version))
+        Some(Content {
+            header: place(self.text, header),
+            name: name?,
+            version,
+            main,
+        })
     }
 
     /// Whether a later version will use this key. It would do nothing today.
     fn is_planned(&mut self, key: &str, span: toml_span::Span) -> bool {
         let (what, hint) = match key {
-            "main" => (
-                "`main`",
-                "Remove it, and name the program: `qclang compile src/main.qc`. It will come with `qclang build`",
-            ),
             "dependencies" => (
                 "`[dependencies]`",
-                "Remove it. Programs can import `std` and the files of their own project. It will come with `qclang build` and `qclang fetch`",
+                "Remove it. Programs can import `std` and the files of their own project. It will come with `qclang fetch`",
             ),
             _ => return false,
         };
@@ -419,12 +629,10 @@ impl Check<'_> {
 
     fn name(&mut self, table: &Table) -> Option<String> {
         let (name, span) = self.string(table, "name")?;
-        let hint = "Use letters from a to z, digits, `-` and `_`, and start with a letter";
-        let right = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
         if name.is_empty() {
-            self.add(span, "The name of the project is empty", hint);
-        } else if !name.starts_with(|c: char| c.is_ascii_alphabetic()) || !name.chars().all(right) {
-            self.add(span, "This cannot be the name of a project", hint);
+            self.add(span, "The name of the project is empty", NAME_RULE);
+        } else if !is_name(name) {
+            self.add(span, "This cannot be the name of a project", NAME_RULE);
         } else if name == "std" {
             self.add(
                 span,
@@ -450,6 +658,70 @@ impl Check<'_> {
             );
         }
         Some(version.to_string())
+    }
+
+    /// The rules are those for imports, but there is no reason for `.` or `..`: the path starts in
+    /// the highest folder that it may use.
+    fn main(&mut self, table: &Table) -> Option<(String, Span)> {
+        let (path, span) = self.string(table, "main")?;
+        if let Some((message, hint)) = wrong_path(path) {
+            self.add(span, message, hint);
+        }
+        Some((path.to_string(), place(self.text, span)))
+    }
+}
+
+/// Why `main` cannot be this path: the message and the hint. Whether there is such a file only
+/// matters for `qclang build`.
+fn wrong_path(path: &str) -> Option<(String, String)> {
+    const EXAMPLE: &str = "Write the path from the folder of `qclang.toml`, as in `src/main.qc`";
+    let wrong = |message: String, hint: &str| Some((message, hint.to_string()));
+    if path.is_empty() {
+        return wrong("The path is empty".into(), EXAMPLE);
+    }
+    let mut start = path.chars();
+    let drive = start.next().is_some_and(|c| c.is_ascii_alphabetic()) && start.next() == Some(':');
+    if path.starts_with(['/', '\\']) || drive || path.contains("://") {
+        return wrong("`main` cannot be an absolute path".into(), EXAMPLE);
+    }
+    // `"src\test.qc"` has a tab in it, and no `\`.
+    if path.contains(char::is_control) {
+        return wrong(
+            "There is an invisible character in this path".into(),
+            "Between quotes, `\\` starts a special character. In a path, write `/`",
+        );
+    }
+    if path.contains('\\') {
+        return Some((
+            "Write `/` between folders, not `\\`".into(),
+            format!(
+                "`main = \"{}\"` works on every system",
+                path.replace('\\', "/")
+            ),
+        ));
+    }
+    if let Some(c) = path.chars().find(|c| ":<>|?*\"".contains(*c)) {
+        return wrong(
+            format!("`{c}` cannot be part of a file name on every system"),
+            "Rename the file. Letters, digits, `_` and `-` work everywhere",
+        );
+    }
+    let mut parts = path.split('/');
+    if let Some(part) = parts.clone().find(|part| matches!(*part, "." | "..")) {
+        return wrong(format!("`main` cannot contain `{part}`"), EXAMPLE);
+    }
+    if parts.any(str::is_empty) {
+        return wrong(format!("`{path}` has an empty part"), EXAMPLE);
+    }
+    match path.strip_suffix(".qc") {
+        None => wrong(
+            format!("`{path}` does not end in `.qc`"),
+            "`main` is the QCLang file with the function `main`",
+        ),
+        Some(stem) if stem.is_empty() || stem.ends_with('/') => {
+            wrong(format!("`{path}` has no name in front of `.qc`"), EXAMPLE)
+        }
+        Some(_) => None,
     }
 }
 

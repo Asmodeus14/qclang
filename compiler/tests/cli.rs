@@ -60,8 +60,18 @@ fn version_flag() {
 fn help_lists_commands() {
     let o = qclang(&["--help"]);
     assert!(o.status.success());
-    for cmd in ["compile", "run", "check", "test", "capabilities", "update"] {
-        assert!(stdout(&o).contains(cmd), "missing {}", cmd);
+    for cmd in [
+        "compile",
+        "run",
+        "check",
+        "test",
+        "new",
+        "build",
+        "capabilities",
+        "update",
+    ] {
+        let line = format!("\n  {cmd} ");
+        assert!(stdout(&o).contains(&line), "missing {}", cmd);
     }
 }
 

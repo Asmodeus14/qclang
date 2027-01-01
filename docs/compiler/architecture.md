@@ -10,7 +10,8 @@ compiler/                     crate `qclang_compiler` (library + `qclang` binary
   src/lib.rs                  Compiler::compile_with_stats: the pipeline driver
   src/modules.rs              reads the imports of all files, checks and links them
   src/disk.rs                 finds imported files, and keeps them in the folder of the program or project
-  src/project.rs              finds, reads and checks `qclang.toml`
+  src/project.rs              finds, reads and checks `qclang.toml`; the output of `qclang build`
+  src/scaffold.rs             the files that `qclang new` writes
   src/diagnostic.rs           errors and warnings, shown with their source lines
   src/lexer.rs                logos tokenizer, `lex()` returns tokens + errors
   src/parser.rs               recursive-descent parser with error recovery

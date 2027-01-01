@@ -104,20 +104,25 @@ The folder with `qclang.toml` is the folder of the project. Every program in it 
 [project]
 name = "repetition"
 version = "0.1.0"
+main = "app/main.qc"
 ```
 
 | Key | Needed | Rule |
 |---|---|---|
 | `name` | yes | letters from a to z, digits, `-` and `_`, starting with a letter. Capital letters are fine. `std` is taken |
 | `version` | no | three numbers without zeros in front of them, such as `0.1.0` or `1.12.3` |
+| `main` | for `qclang build` | the program of the project, as a path from the folder of `qclang.toml`. It has `/` between folders, no `.` or `..`, and ends in `.qc` |
+
+There are two commands for projects: [`qclang new`](../cli/commands.md#new) makes one, and [`qclang build`](../cli/commands.md#build) compiles its `main`. These commands and the key `main` are on `master`, and not in version 0.5.1 yet, where `main` is an error. A project without `main` is fine for all other commands.
 
 You do not need this file for a single program, for `std`, or for imports from the folder of the program and below.
 
-**There is nothing else in it.** An unknown key is an error, so that a typing mistake is noticed. So are `main` and `[dependencies]`: they are [planned](../development/rfc-standalone-v1-architecture.md#m2-projects-and-modules-v05) together with `qclang build` and `qclang fetch`, and would do nothing today. The file cannot run commands, and it has no options such as a provider or a number of shots. Those only come from the command line, so a project from somebody else cannot choose them for you.
+**There is nothing else in it.** An unknown key is an error, so that a typing mistake is noticed. So is `[dependencies]`: it is [planned](../development/rfc-standalone-v1-architecture.md#m2-projects-and-modules-v05) together with `qclang fetch`, and would do nothing today. The file cannot run commands, and it has no options such as a provider or a number of shots. Those only come from the command line, so a project from somebody else cannot choose them for you.
 
 **Which file counts**
 
-* The search starts in the folder of the program and goes up to the top of the drive. The nearest `qclang.toml` counts. The folder in which you run `qclang` does not matter. A folder that you are not allowed to look into ends the search.
+* The search starts in the folder of the program and goes up to the top of the drive. The nearest `qclang.toml` counts. For a program that you name, the folder in which you run `qclang` does not matter. A folder that you are not allowed to look into ends the search.
+* Only `qclang build` starts in the folder in which you run it, because it names no program.
 * Each program has its own project, also if one command names several programs. `qclang test DIR` still tests only the files directly in `DIR`.
 * An imported file belongs to the project of the program that imports it. If there is another `qclang.toml` next to that file, it is not read.
 * The name is written in lower case. Windows would also find `QCLang.toml`, but Linux would not, so it is an error.
