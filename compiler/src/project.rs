@@ -258,10 +258,10 @@ impl Output {
         if !output.has_folder()? {
             return Ok(output);
         }
+        refuse_link(&output.file, ONLY_HERE)?;
         let shown = plain(&output.file);
         let shown = shown.display();
         let removed = match fs::symlink_metadata(&output.file) {
-            Ok(kind) if kind.is_symlink() => return Err(is_link(&output.file)),
             Ok(kind) if !kind.is_file() => {
                 let message = format!("`{shown}` is in the way: it is not a file");
                 return Err((message, Some("remove or rename it")));
@@ -300,11 +300,10 @@ impl Output {
 
     /// Whether `target` is there. An error if it is something else than a folder.
     fn has_folder(&self) -> Result<bool, Refused> {
+        refuse_link(&self.folder, ONLY_HERE)?;
         let shown = plain(&self.folder);
         let shown = shown.display();
         match fs::symlink_metadata(&self.folder) {
-            // On Windows, this includes junctions.
-            Ok(kind) if kind.is_symlink() => Err(is_link(&self.folder)),
             Ok(kind) if kind.is_dir() => Ok(true),
             Ok(_) => Err((
                 format!("`{shown}` is in the way: it is not a folder"),
@@ -316,10 +315,19 @@ impl Output {
     }
 }
 
-fn is_link(path: &Path) -> Refused {
-    let message = format!("`{}` is a link", plain(path).display());
-    let hint = "remove it. `qclang build` only writes into the folder of the project";
-    (message, Some(hint))
+const ONLY_HERE: &str = "remove it. `qclang build` only writes into the folder of the project";
+
+/// An error if there is a link at this path, also if it leads to nothing. An output that is
+/// written to a link goes to another place.
+pub fn refuse_link(path: &Path, hint: &'static str) -> Result<(), Refused> {
+    match fs::symlink_metadata(path) {
+        // On Windows, this includes junctions.
+        Ok(kind) if kind.is_symlink() => {
+            let message = format!("`{}` is a link", plain(path).display());
+            Err((message, Some(hint)))
+        }
+        _ => Ok(()),
+    }
 }
 
 // ------------------------------------------------------------------- the file on the disk

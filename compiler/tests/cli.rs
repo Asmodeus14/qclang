@@ -1320,6 +1320,89 @@ fn a_directory_that_cannot_be_created_fails_only_its_own_program() {
     assert!(!out.join("c").exists());
 }
 
+/// A link to a file. `false` if this computer does not let programs make one, as Windows without its
+/// developer mode. In CI it always works.
+fn file_link(target: &Path, link: &Path) -> bool {
+    #[cfg(windows)]
+    let made = std::os::windows::fs::symlink_file(target, link);
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(target, link);
+    if let Err(e) = &made {
+        assert!(std::env::var_os("CI").is_none(), "cannot make a link: {e}");
+        eprintln!("not tested, because this computer does not let programs make links: {e}");
+    }
+    made.is_ok()
+}
+
+/// The name of an output comes from the program. If there is a link with this name, nobody asked to
+/// write to the file at its other end.
+#[test]
+fn no_command_writes_its_output_through_a_link() {
+    let outside = scratch("cli_output_link_outside");
+    write(&outside, "mine.txt", "mine");
+    let commands: [(&str, &[&str]); 8] = [
+        ("x.qasm", &["compile", "x.qc"]),
+        ("x.qasm", &["compile", "-f", "both", "x.qc"]),
+        ("x.json", &["compile", "-f", "json", "x.qc"]),
+        ("x.qir.txt", &["compile", "-f", "qir", "x.qc"]),
+        ("out/x.qasm", &["compile", "x.qc", "-o", "out"]),
+        ("x.qasm", &["run", "x.qc"]),
+        ("x.counts.json", &["run", "x.qc", "--provider", "local"]),
+        ("test_report.json", &["test", ".", "--report"]),
+    ];
+    for (output, args) in commands {
+        let dir = scratch("cli_output_link");
+        write(&dir, "x.qc", &one_gate("X"));
+        fs::create_dir(dir.join("out")).unwrap();
+        // A link can also lead to a file that is not there yet.
+        for to in ["mine.txt", "missing.txt"] {
+            let link = dir.join(output);
+            if !file_link(&outside.join(to), &link) {
+                return;
+            }
+            let o = qclang_in(&dir, args);
+            assert_eq!(o.status.code(), Some(1), "{args:?}");
+            let message = format!(
+                "error: `{output}` is a link\n  \
+                 = hint: remove it. The output would go to the file that it leads to\n"
+            );
+            let text = stderr(&o).replace('\\', "/");
+            assert!(text.contains(&message), "{args:?}: {text}");
+            assert!(!stdout(&o).contains("Compiled"), "{}", stdout(&o));
+            assert_eq!(files_below(&outside), ["mine.txt"], "{args:?}");
+            let mine = fs::read_to_string(outside.join("mine.txt")).unwrap();
+            assert_eq!(mine, "mine", "{args:?}");
+            let kind = fs::symlink_metadata(&link).unwrap();
+            assert!(kind.is_symlink(), "the link is still there");
+            fs::remove_file(&link).unwrap();
+        }
+        // Without the link, the same command works, also if there is an older output.
+        for _ in 0..2 {
+            let o = qclang_in(&dir, args);
+            assert!(o.status.success(), "{args:?}: {}", stderr(&o));
+            assert!(dir.join(output).is_file(), "{args:?}");
+        }
+    }
+}
+
+#[test]
+fn an_output_that_is_a_link_fails_only_its_own_program() {
+    let dir = scratch("cli_output_link_of_two");
+    write(&dir, "a.qc", &one_gate("X"));
+    write(&dir, "b.qc", &one_gate("H"));
+    let mine = write(&dir, "mine.txt", "mine");
+    if !file_link(&mine, &dir.join("a.qasm")) {
+        return;
+    }
+    let o = qclang_in(&dir, &["compile", "a.qc", "b.qc"]);
+    assert_eq!(o.status.code(), Some(1));
+    let text = stderr(&o);
+    assert!(text.starts_with("error: `a.qasm` is a link\n"), "{text}");
+    assert!(text.ends_with("error: 1 of 2 files failed\n"), "{text}");
+    assert!(dir.join("b.qasm").exists());
+    assert_eq!(fs::read_to_string(mine).unwrap(), "mine");
+}
+
 #[cfg(windows)]
 #[test]
 fn files_on_different_drives_are_an_error_with_an_output_directory() {

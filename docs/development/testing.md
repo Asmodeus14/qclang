@@ -34,7 +34,7 @@ cargo test
 | `src/bin/qclang.rs` | which release `qclang update` chooses: versions compared as numbers, never an older one; which answers mean yes | 4 |
 | `src/update.rs` | which program belongs to pip; releases, checksums, redirects, new attempts and errors, with a local server instead of GitHub; what leaves the archive | 18 (one only on Linux and macOS) |
 | `update.rs` | `qclang update` with the real binary: from pip, from an archive, wrong options. Never uses the network | 4 |
-| `cli.rs` | the real `qclang` binary: exit codes, formats, most commands, options without effect, promises, colours, `--quiet`; every invalid program shows its place, line, caret and hint; where `compile` writes | 48 (one only on Windows) |
+| `cli.rs` | the real `qclang` binary: exit codes, formats, most commands, options without effect, promises, colours, `--quiet`; every invalid program shows its place, line, caret and hint; where `compile` writes, and that no command writes an output through a link | 50 (one only on Windows) |
 | `diagnostics.rs` | the complete text of typical errors, and of the example in both READMEs for users | 18 |
 | `execution.rs` | execution providers, and the state after every gate compared with Qiskit; the Qiskit ones only if `QCLANG_PYTHON` is set; the files of the Python bridge | 17 |
 | `ibm.rs` | `--provider ibm` with a stand-in for IBM's SDK, so without an account and without contact to IBM: credentials, hidden keys and CRNs, failed jobs, a lost connection, what the devices reject, the limit for the QPU time. Needs Python; some tests also run with the real packages if `QCLANG_PYTHON` is set | 11 |
