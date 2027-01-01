@@ -557,7 +557,7 @@ It would use the label `enhancement`, and a new label `std`.
 | **`controlled` and `adjoint`** (LT-2) | `std` has three pairs such as `qft3` and `inverse_qft3` that are kept in step by hand |
 | **Register slices** `q[a..b]` | sizes as parameters exist. Without them, a slice saves little. The form is decided: `q[b]` is [not part of it](rfc-standalone-v1-architecture.md#slices) |
 | **Own `gate` definitions in the output** | the importer with the fix for issue 70 is on PyPI, and the output of a real program is too long to read |
-| **A manifest `qclang.toml`** | modules and `std` work without it, which they do now. [The first part](rfc-standalone-v1-architecture.md#what-the-manifest-does-today) is in version 0.5.0: a name, a version, and the folder of the project as the limit for imports. Dependencies wait. This is decided: it is the last part of [the same milestone](rfc-standalone-v1-architecture.md#m2-projects-and-modules-v05). A single file, relative paths and `std` never need one |
+| **A manifest `qclang.toml`** | modules and `std` work without it, which they do now. [The first part](rfc-standalone-v1-architecture.md#what-the-manifest-does-today) is in version 0.5.0: a name, a version, and the folder of the project as the limit for imports. `main` came later, with `qclang build`. Dependencies wait. This is decided: it is the last part of [the same milestone](rfc-standalone-v1-architecture.md#m2-projects-and-modules-v05). A single file, relative paths and `std` never need one |
 | **A registry** | see [Why one repository](#why-one-repository) |
 
 ## Open questions

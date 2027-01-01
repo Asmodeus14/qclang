@@ -51,7 +51,7 @@ There, activate the environment first, or set `QCLANG_PYTHON=/path/to/venv/bin/p
 
 | Code | Meaning |
 |---|---|
-| 0 | Success. Warnings do not affect the status, with one exception: `check` and `test` have the flag [`--fail-on-unchecked`](commands.md#check) |
+| 0 | Success. Warnings do not affect the status, with one exception: `check`, `test` and `build` have the flag [`--fail-on-unchecked`](commands.md#check) |
 | 1 | At least one input failed to read, compile, check, write, run or test, a promise was broken, a promise was not checked and `--fail-on-unchecked` is set, or another operation failed. The reason is on stderr |
 | 2 | Wrong usage, such as an unknown flag or subcommand, or an option that has no effect |
 | 101 | The compiler crashed. Please report it |
@@ -61,6 +61,8 @@ There, activate the environment first, or set `QCLANG_PYTHON=/path/to/venv/bin/p
 | Command | Files |
 |---|---|
 | `compile` | `<name>.qasm` / `<name>.json` / `<name>.qir.txt` depending on `-f`, next to the input or [in `-o DIR`](commands.md#several-files-in-one-directory) |
+| [`new`](commands.md#new) | `qclang.toml`, `src/main.qc` and `.gitignore` in a new or empty folder |
+| [`build`](commands.md#build) | `target/<name>.qasm` in the folder of the project. If the build fails, the one of an earlier build is removed |
 | `run` | `<input>.qasm` next to the input; with `--provider`, also `<input>.counts.json` |
 | `run` with a Qiskit provider, `providers`, `backends`, `job` | a helper script for Python, in a private temporary folder that is removed at the end |
 | `test --report` | `test_report.json` in the current directory |

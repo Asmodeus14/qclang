@@ -24,7 +24,8 @@ cargo test
 | `optimizer.rs` | pass behaviour + randomized statevector equivalence (2 × 400 circuits) | 17 |
 | `modules.rs` | `import` and `pub fn`: the complete text of every error, paths and links, files that several others import, the same circuit as in one file, ownership and promises across files | 41 (the tests with links need rights that Windows does not give to everyone, and say so) |
 | `cli_modules.rs` | programs with several files with the real binary: every command, JSON, `-o`, files without `main` | 9 (one more only on Linux and macOS) |
-| `project.rs` | `qclang.toml`: which file counts, imports in the project and out of it, links, the complete text of every error, places with every line ending, files that cannot be read, every command | 22 (one more only on Linux and macOS; the tests with links as in `modules.rs`) |
+| `project.rs` | `qclang.toml`: which file counts, imports in the project and out of it, links, the complete text of every error, places with every line ending, the path of `main`, files that cannot be read, every command | 23 (one more only on Linux and macOS; the tests with links as in `modules.rs`) |
+| `new_build.rs` | `qclang new` and `qclang build` with the real binary: every file of a new project, which builds as it is; names and folders that are refused; the same output as `compile`; a failed build leaves no old output; a wrong `main`; no link leads out of the project | 18 (one more only on Linux and macOS; one test with a link to a file as in `modules.rs`) |
 | `std_library.rs` | the [rules](rfc-stdlib-and-modules.md#rules-for-every-function) for `std/`: every promise is kept, every public function has a comment and promises with `exactly` (without it only if the function measures), and every gate matters | 5 |
 | `stage2.rs` | the [Stage 2 pass mark](#stage-2-tests): textbook programs, and broken versions of them | 3 |
 | `lessons.rs` | the [lessons](../../playground/README.md#lessons) of the playground: starts, steps on the way, and solutions | 5 |
@@ -40,6 +41,7 @@ cargo test
 | `src/diagnostic.rs` | layout, tabs and wide letters, control characters, suggestions for misspelled names | 11 |
 | `src/statevector.rs` | exact simulation: `tests/teleport.qc` in all four branches, broken versions of it, measured `if`, rotations, limits | 25 |
 | `src/disk.rs` | the forms in which Windows writes a path | 2 (only on Windows) |
+| `src/scaffold.rs` | names that Windows uses for devices | 1 |
 | `src/execution/`, `src/highlight.rs`, `src/program.rs` | unit tests | 23 |
 
 Helpers are in `tests/common/`. `statevector.rs` is an **independent** simulator that parses emitted OpenQASM text. It deliberately shares no code with the compiler.

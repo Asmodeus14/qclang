@@ -9,6 +9,8 @@ qclang compile <files...> [-o DIR] [-f qasm|json|both|qir] [--show] [-O]
 qclang check   <files...> [--ast]
 qclang run     <file> [--provider local|qiskit-sim|ibm-fake|ibm] [--shots N] [--simulate] [--no-opt]
 qclang test    [DIR] [-p PATTERN] [--report]
+qclang new     <path> [--name NAME]                                 # a new project
+qclang build   [-O] [--fail-on-unchecked]                           # the project of the current folder
 qclang providers | backends [--provider P] | job <id>
 qclang capabilities | info | version | benchmark [-i N] | repl
 qclang update  [--latest | --tag TAG] [--yes] [--force]

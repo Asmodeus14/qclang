@@ -102,6 +102,94 @@ A broken promise is an error too, with the expected and the actual result:
 
 ![check with a broken promise](../assets/cli-promise-error.svg)
 
+## `new`
+
+```bash
+qclang new <PATH> [--name <NAME>]
+```
+
+Makes a [project](../language/modules.md#projects-with-several-folders) that works as it is. This command is on `master`, and not in version 0.5.1 yet. `qclang new bell` writes three files:
+
+* `bell/qclang.toml` describes the project:
+
+  ```toml
+  [project]
+  name = "bell"
+  version = "0.1.0"
+  main = "src/main.qc"
+  ```
+
+* `bell/src/main.qc` is a first program with a [promise](../language/promises.md):
+
+  ```rust
+  // Two qubits that always give the same result when they are measured.
+
+  // The line with `given` is a promise. `qclang build` checks it, and fails if the
+  // gates below do something else.
+  fn bell(inout a: qubit, inout b: qubit)
+      given 00 expect |00> + |11>
+  {
+      H(a);
+      CNOT(a, b);
+  }
+
+  fn main() -> int {
+      qubit a = |0>;
+      qubit b = |0>;
+      bell(a, b);
+
+      cbit first = measure(a);
+      cbit second = measure(b);
+      return 0;
+  }
+  ```
+
+* `bell/.gitignore` has the line `/target/`, where [`qclang build`](#build) writes its output. Nothing else is made: no Git repository, and no network is used.
+
+**The folder** has to be new or empty, and `qclang new .` uses the current one. If there is anything in it, also a hidden file, that is an error, and nothing changes. To turn a folder with programs into a project, write its `qclang.toml` yourself.
+
+**The name** is that of the folder, or `--name`. [The rules](../language/modules.md#projects-with-several-folders) are those of `qclang.toml`. Names that Windows uses for devices, such as `nul` and `con`, are an error on every system.
+
+## `build`
+
+```bash
+qclang build [-O] [--fail-on-unchecked]
+```
+
+Compiles the program that `main` in [`qclang.toml`](../language/modules.md#projects-with-several-folders) names, and checks its promises. This command is on `master`, and not in version 0.5.1 yet.
+
+```text
+    Compiled src/main.qc -> target/bell.qasm
+    Finished 1 file in 0.01s, 1 promise kept
+```
+
+| Option | Description |
+|---|---|
+| `-O, --optimize` | Enable [optimizations](../compiler/optimization.md) |
+| `--fail-on-unchecked` | Fail if a promise was not checked, as for [`check`](#check). Then there is no output |
+
+* **The project** is the nearest `qclang.toml`, from the current folder up to the top of the drive. So the command works in every folder of a project.
+* **The output** is `target/<name>.qasm` in the folder of the project, with the name from `qclang.toml`. It is the same OpenQASM 3 as from `qclang compile`. You can delete `target/` at any time.
+* **Everything is compiled and checked on every build:** the program and all files that it imports. Files that it does not import are not looked at. Use [`check`](#check) or [`test`](#test) for these.
+* **If a build fails, there is no output.** The one of an earlier build is removed, so that it does not look like the new one. It only stays if `qclang.toml` itself has a mistake.
+* **Nothing outside the project is written.** If `target` or the output file is a link, that is an error.
+
+A wrong `main` is shown in `qclang.toml`:
+
+```text
+error[project]: cannot find `src/mian.qc`
+ --> /work/bell/qclang.toml:4:9
+  |
+4 | main = "src/mian.qc"
+  |         ^^^^^^^^^^^
+  |
+  = hint: the path starts in the folder of `qclang.toml`. Did you mean `src/main.qc`?
+
+error: could not build the project due to 1 error in `/work/bell/qclang.toml`
+```
+
+Without a `qclang.toml`, use [`compile`](#compile). `check`, `test` and `run` still need the name of a file or a folder, also in a project.
+
 ## `run`
 
 ```bash

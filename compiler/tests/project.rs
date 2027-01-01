@@ -419,7 +419,7 @@ fn an_error_shows_the_line() {
 3 | authors = [\"me\"]
   | ^^^^^^^
   |
-  = hint: `[project]` has: name, version
+  = hint: `[project]` has: name, version, main
 
 error: could not compile `app/main.qc` due to 1 error in `FILE`
 "
@@ -443,13 +443,9 @@ error: could not compile `app/main.qc` due to 1 error in `FILE`
 
 #[test]
 fn keys_that_do_not_exist_or_do_nothing_yet() {
-    let main = (
-        "`main` is not supported yet",
-        "remove it, and name the program: `qclang compile src/main.qc`. It will come with `qclang build`",
-    );
     let dependencies = (
         "`[dependencies]` is not supported yet",
-        "remove it. Programs can import `std` and the files of their own project. It will come with `qclang build` and `qclang fetch`",
+        "remove it. Programs can import `std` and the files of their own project. It will come with `qclang fetch`",
     );
     // The example in the plan for 1.0.
     let rfc = include_str!("../../docs/development/rfc-standalone-v1-architecture.md");
@@ -458,10 +454,7 @@ fn keys_that_do_not_exist_or_do_nothing_yet() {
     shows(
         "keys",
         example.trim_start(),
-        &[
-            (main.0, "4:1", main.1),
-            (dependencies.0, "6:2", dependencies.1),
-        ],
+        &[(dependencies.0, "6:2", dependencies.1)],
     );
     shows(
         "keys",
@@ -472,7 +465,7 @@ fn keys_that_do_not_exist_or_do_nothing_yet() {
             (
                 "unknown key `license`",
                 "4:1",
-                "`[project]` has: name, version",
+                "`[project]` has: name, version, main",
             ),
         ],
     );
@@ -492,7 +485,11 @@ fn keys_that_do_not_exist_or_do_nothing_yet() {
         "keys",
         "main = \"main.qc\"\nname = \"a\"\n",
         &[
-            (main.0, "1:1", main.1),
+            (
+                "`main` has to stand below `[project]`",
+                "1:1",
+                "write `[project]` in the line above it",
+            ),
             (
                 "`name` has to stand below `[project]`",
                 "2:1",
@@ -642,6 +639,106 @@ fn values_have_to_be_right() {
     }
 }
 
+/// These do not depend on the files, so every command finds them.
+#[test]
+fn the_path_of_main_has_to_be_right() {
+    let example = "write the path from the folder of `qclang.toml`, as in `src/main.qc`";
+    let special = "between quotes, `\\` starts a special character. In a path, write `/`";
+    let quotes = "write `main = \"src/main.qc\"`";
+    let rename = "rename the file. Letters, digits, `_` and `-` work everywhere";
+    let absolute = "`main` cannot be an absolute path";
+    for (main, message, column, hint) in [
+        ("\"\"", "the path is empty", 8, example),
+        ("\"/src/main.qc\"", absolute, 9, example),
+        ("\"C:/src/main.qc\"", absolute, 9, example),
+        ("\"c:main.qc\"", absolute, 9, example),
+        ("'\\\\server\\x\\main.qc'", absolute, 9, example),
+        ("\"https://example.org/main.qc\"", absolute, 9, example),
+        ("\"../main.qc\"", "`main` cannot contain `..`", 9, example),
+        (
+            "\"src/../../main.qc\"",
+            "`main` cannot contain `..`",
+            9,
+            example,
+        ),
+        ("\"./src/main.qc\"", "`main` cannot contain `.`", 9, example),
+        (
+            "\"src//main.qc\"",
+            "`src//main.qc` has an empty part",
+            9,
+            example,
+        ),
+        ("\"src/\"", "`src/` has an empty part", 9, example),
+        (
+            "\"src/.qc\"",
+            "`src/.qc` has no name in front of `.qc`",
+            9,
+            example,
+        ),
+        (
+            "\"src/main\"",
+            "`src/main` does not end in `.qc`",
+            9,
+            "`main` is the QCLang file with the function `main`",
+        ),
+        (
+            "\"src/main.QC\"",
+            "`src/main.QC` does not end in `.qc`",
+            9,
+            "`main` is the QCLang file with the function `main`",
+        ),
+        (
+            "'src\\main.qc'",
+            "write `/` between folders, not `\\`",
+            9,
+            "`main = \"src/main.qc\"` works on every system",
+        ),
+        // What people on Windows write. The second one is a tab.
+        (
+            "\"src\\main.qc\"",
+            "invalid escape character in string: `m`",
+            13,
+            special,
+        ),
+        (
+            "\"src\\test.qc\"",
+            "there is an invisible character in this path",
+            9,
+            special,
+        ),
+        (
+            "\"src/a?.qc\"",
+            "`?` cannot be part of a file name on every system",
+            9,
+            rename,
+        ),
+        (
+            "'src/\".qc'",
+            "`\"` cannot be part of a file name on every system",
+            9,
+            rename,
+        ),
+        ("src/main.qc", "`main` has to be text in quotes", 8, quotes),
+        (
+            "[\"a.qc\"]",
+            "`main` has to be text in quotes, not a list",
+            8,
+            quotes,
+        ),
+    ] {
+        let text = format!("[project]\nname = \"a\"\nmain = {main}\n");
+        shows("main", &text, &[(message, &format!("3:{column}"), hint)]);
+    }
+
+    // Whether there is such a file only matters for `qclang build`.
+    let dir = folder("right_main", &[("main.qc", ALONE)]);
+    for main in ["src/main.qc", "main.qc", "a b/é.qc", "..x/a..qc"] {
+        let text = format!("[project]\nname = \"a\"\nmain = \"{main}\"\n");
+        write(&dir, "qclang.toml", text);
+        works(&dir, &["check", "main.qc"]);
+    }
+}
+
 #[test]
 fn text_that_is_not_toml() {
     // The most likely mistake. The parser alone would say "expected newline, found a period".
@@ -729,7 +826,7 @@ fn messages_have_no_control_characters() {
 fn places_are_right_with_every_line_ending() {
     let text = "# é\n[project]\nname = \"a\"\nversion = \"1.2\"\nnmae = 3\nmain = \"x\"\n";
     let unix = errors_of("endings", text);
-    for place in ["4:12", "5:1", "6:1"] {
+    for place in ["4:12", "5:1", "6:9"] {
         assert!(unix.contains(&format!(" --> FILE:{place}\n")), "{unix}");
     }
     let windows = text.replace('\n', "\r\n");
@@ -788,7 +885,7 @@ error: could not compile `app/main.qc` due to 1 error in `{file}`
     fs::write(&file, comment(limit)).unwrap();
     shows(
         "it is larger than 1 MiB",
-        "it only has the name and the version of the project",
+        "it only describes the project, in a few lines",
     );
     fs::write(&file, comment(limit - PROJECT.len() - 1)).unwrap();
     works(&dir, &["check", "app/main.qc"]);

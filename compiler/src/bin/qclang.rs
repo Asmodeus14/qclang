@@ -11,11 +11,12 @@ use clap::error::ErrorKind as UsageError;
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use qclang_compiler::ast::Span;
 use qclang_compiler::diagnostic::{plural, Diagnostic, Phase, Sources, BOLD, ERROR, GOOD, WARNING};
-use qclang_compiler::disk::Folder;
+use qclang_compiler::disk::{from_here, Folder};
 use qclang_compiler::execution::{self, ExecutionResult, Provider, RunRequest};
+use qclang_compiler::project::{self, Output, Problem, Project};
 use qclang_compiler::promise::{PromiseCounts, PromiseStatus};
 use qclang_compiler::update::{self, Failure, GitHub};
-use qclang_compiler::{Build, CompilationResult, CompileStats, Compiler};
+use qclang_compiler::{scaffold, Build, CompilationResult, CompileStats, Compiler};
 use self_update::version::bump_is_greater;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
@@ -190,6 +191,29 @@ enum Commands {
         /// Write the results to test_report.json
         #[arg(long)]
         report: bool,
+
+        /// Fail if a promise was not checked, for example because it is too large
+        #[arg(long)]
+        fail_on_unchecked: bool,
+    },
+
+    /// Make a new project: a folder with `qclang.toml` and a first program
+    #[command(arg_required_else_help = true)]
+    New {
+        /// Its folder, which has to be new or empty
+        #[arg(value_name = "PATH")]
+        path: PathBuf,
+
+        /// The name of the project [default: the name of the folder]
+        #[arg(long, value_name = "NAME")]
+        name: Option<String>,
+    },
+
+    /// Compile the project around the current folder, and check its promises
+    Build {
+        /// Cancel gates and remove qubits that do not affect the result
+        #[arg(short = 'O', long)]
+        optimize: bool,
 
         /// Fail if a promise was not checked, for example because it is too large
         #[arg(long)]
@@ -574,6 +598,11 @@ fn run_cli() -> ExitCode {
             report,
             fail_on_unchecked,
         } => run_tests(ui, &dir, pattern.as_deref(), report, fail_on_unchecked),
+        Commands::New { path, name } => new_project(ui, &path, name),
+        Commands::Build {
+            optimize,
+            fail_on_unchecked,
+        } => build_project(ui, optimize, fail_on_unchecked).is_some(),
         Commands::Repl => start_repl(),
         Commands::Providers => show_providers(),
         Commands::Backends { provider } => show_backends(provider),
@@ -1143,6 +1172,105 @@ fn stats_line(stats: &CompileStats) -> String {
 /// Exactly the generated code, so that it can be piped into a file.
 fn show_code(code: &str) {
     out!("{}", code.trim_end());
+}
+
+// ----------------------------------------------------------------- projects
+
+fn new_project(ui: Ui, path: &Path, name: Option<String>) -> bool {
+    // `.` and `..` have a name only in the full path.
+    let full = full_path(path);
+    let folder = path.file_name().or(full.file_name());
+    let Some(name) = name.or(folder.map(|name| name.to_string_lossy().into_owned())) else {
+        error(format!("`{}` has no name for the project", path.display()));
+        hint("choose one with `--name <NAME>`");
+        return false;
+    };
+    if let Err((reason, why)) = scaffold::create(path, &name) {
+        error(reason);
+        hint(why);
+        return false;
+    }
+    ui.status(
+        "Created",
+        format!("project `{name}`. Run `qclang build` in its folder"),
+    );
+    true
+}
+
+/// Compile the `main` of the project around the current folder. `None`, after an error, if
+/// there is no new output. There is no old one then either, unless `qclang.toml` has a mistake or
+/// something else is in its place.
+fn build_project(ui: Ui, optimize: bool, fail_on_unchecked: bool) -> Option<()> {
+    let here = match fs::canonicalize(".") {
+        Ok(here) => here,
+        Err(e) => {
+            error(format!("cannot open the current folder: {e}"));
+            return None;
+        }
+    };
+    let project = match Project::around(&here) {
+        Ok(Some(project)) => project,
+        Ok(None) => {
+            let (file, here) = (project::FILE, full_path(Path::new(".")));
+            error(format!(
+                "cannot find a `{file}` in `{}` or in a folder above it",
+                here.display()
+            ));
+            hint("`qclang new <PATH>` makes a project. For a single file, use `qclang compile`");
+            return None;
+        }
+        Err(problem) => return wrong_project(problem),
+    };
+    let refused = |(reason, why): project::Refused| {
+        error(reason);
+        why.iter().for_each(hint);
+    };
+    let output = Output::clear(&project).map_err(refused).ok()?;
+    let main = match project.main() {
+        Ok(main) => main,
+        Err(problem) => return wrong_project(problem),
+    };
+
+    let mut summary = Summary {
+        fail_on_unchecked,
+        ..Summary::new(1)
+    };
+    let path = from_here(&here, &project, main);
+    let source = read_source(&path)?;
+    let build = build(&path, &source, optimize, true, &mut summary.seen)?;
+    summary.add(&build);
+    let res = build.result.ok()??;
+    if !accept_unchecked(summary.promises, fail_on_unchecked) {
+        return None;
+    }
+    output.write(&res.qasm).map_err(refused).ok()?;
+
+    let written = format!("{}/{}.qasm", Output::FOLDER, project.name);
+    let written = from_here(&here, &project, &written);
+    ui.status(
+        "Compiled",
+        format!("{} -> {}", path.display(), written.display()),
+    );
+    if ui.verbose {
+        note!("{:>12} {}", "", stats_line(&res.stats));
+    }
+    summary.finish(ui).then_some(())
+}
+
+/// Show what is wrong in `qclang.toml`.
+fn wrong_project(problem: Problem) -> Option<()> {
+    let file = problem.file.clone();
+    // No program has been read yet.
+    let Build {
+        sources, result, ..
+    } = problem.build("", "");
+    let errors = result.err().unwrap_or_default();
+    show_all(&errors, &sources);
+    error(format!(
+        "could not build the project due to {} in `{file}`",
+        plural(errors.len(), "error")
+    ));
+    None
 }
 
 // --------------------------------------------------------------------- run
