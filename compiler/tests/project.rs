@@ -129,7 +129,7 @@ fn without_the_file_the_folder_of_the_program_is_the_limit() {
 1 | import \"../lib/x.qc\";
   |        ^^^^^^^^^^^^^
   |
-  = hint: move the file into the folder of `main.qc`, or compile a program in a folder above both
+  = hint: move the file into the folder of `main.qc`, compile a program in a folder above both, or write a `qclang.toml` in that folder
 
 error: could not compile `app/main.qc` due to 1 error
 ";
@@ -146,6 +146,9 @@ error: could not compile `app/main.qc` due to 1 error
     // Nothing else is needed for a program with imports from its own folder.
     write(&dir, "main.qc", MAIN.replace("../lib", "lib"));
     works(&dir, &["check", "main.qc", "lib/x.qc"]);
+    // The last way in the hint. The others are to move `x.qc`, or this `main.qc`.
+    write(&dir, "qclang.toml", "[project]\nname = \"a\"\n");
+    works(&dir, &["check", "app/main.qc"]);
 }
 
 #[test]

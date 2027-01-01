@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - `compile -o` does not accept a link to a folder anymore. Name the folder that it leads to. Links further up in the path still work.
+- If an import leads out of the folder of the program, the hint also names `qclang.toml`.
 
 ### Fixed
 - If there was a link with the name of an output, `compile`, `run` and `test --report` replaced the file that it leads to. Now this is an error, and nothing is written. `run --provider` notices it before the program is run or submitted.
