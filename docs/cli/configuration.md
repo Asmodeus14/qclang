@@ -70,4 +70,6 @@ There, activate the environment first, or set `QCLANG_PYTHON=/path/to/venv/bin/p
 
 If there is a link with the name of an output, `compile`, `build`, `run` and `test --report` stop with an error and leave it alone. In version 0.5.1 and older, `compile`, `run` and `test --report` replace the file that it leads to.
 
+The folder after `compile -o` cannot be a link either. Name the folder that it leads to. Links further up in the path are fine, as in `-o link/out`. In version 0.5.1 and older, `-o` accepts a link.
+
 `*.qir.txt`, `*.counts.json` and `test_report.json` are listed in `.gitignore`.

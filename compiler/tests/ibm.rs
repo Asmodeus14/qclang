@@ -3,7 +3,7 @@
 //! Most tests need only Python: `ibm_mock/qiskit` stands in for Qiskit too. The others use the real
 //! packages of `QCLANG_PYTHON`, and are skipped without it.
 mod common;
-use common::main_with;
+use common::{file_link, folder_link, main_with};
 use qclang_compiler::execution::{self, Provider, RunRequest};
 use qclang_compiler::Compiler;
 use std::fs;
@@ -320,6 +320,61 @@ fn a_lost_connection_does_not_lose_the_job() {
         );
         assert!(err(&o).ends_with(&expected), "{}", err(&o));
     }
+}
+
+/// A job can cost QPU time, so nothing is submitted if its result cannot be saved.
+#[test]
+fn a_linked_file_for_the_result_is_noticed_before_the_job() {
+    let Some(ibm) = Ibm::new("ibm_link", Mock::RuntimeAndQiskit) else {
+        return;
+    };
+    let outside = ibm.dir.join("home").join("outside");
+    fs::create_dir(&outside).unwrap();
+    fs::write(outside.join("mine.txt"), "mine").unwrap();
+    let link = ibm.dir.join("p.counts.json");
+    let refused = |args: &[&str]| {
+        let o = ibm.run(args);
+        assert_eq!(o.status.code(), Some(1));
+        let text = err(&o);
+        let expected = "error: `p.counts.json` is a link\n  \
+                        = hint: remove it. The output would go to the file that it leads to\n";
+        assert!(text.ends_with(expected), "{text}");
+        assert!(!text.contains("Submitting"), "{text}");
+        assert_eq!(ibm.calls(), [] as [serde_json::Value; 0]);
+        let names = fs::read_dir(&outside).unwrap();
+        let names: Vec<_> = names.map(|entry| entry.unwrap().file_name()).collect();
+        assert_eq!(names, ["mine.txt"]);
+        let mine = fs::read_to_string(outside.join("mine.txt")).unwrap();
+        assert_eq!(mine, "mine");
+    };
+    // On Windows, everybody can make a link to a folder, but not one to a file.
+    folder_link(&outside, &link);
+    refused(&[]);
+    refused(&["--no-wait"]);
+    fs::remove_dir(&link)
+        .or_else(|_| fs::remove_file(&link))
+        .unwrap();
+    for to in ["mine.txt", "missing.txt"] {
+        if file_link(&outside.join(to), &link) {
+            refused(&[]);
+            fs::remove_file(&link).unwrap();
+        }
+    }
+
+    // The `.qasm` file is written first, into the same folder. If that fails, there is no job.
+    fs::remove_file(ibm.dir.join("p.qasm")).unwrap();
+    fs::create_dir(ibm.dir.join("p.qasm")).unwrap();
+    let o = ibm.run(&[]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(err(&o).contains("error: cannot write `p.qasm`: "));
+    assert_eq!(ibm.calls(), [] as [serde_json::Value; 0]);
+    fs::remove_dir(ibm.dir.join("p.qasm")).unwrap();
+
+    // Without any of this, the same command submits the job and saves the result.
+    let o = ibm.run(&[]);
+    assert!(o.status.success(), "{}", err(&o));
+    ibm.call("run");
+    assert!(ibm.saved().contains("mock-job-1"), "{}", ibm.saved());
 }
 
 #[test]

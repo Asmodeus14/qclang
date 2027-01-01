@@ -432,11 +432,15 @@ fn read_source(path: &Path) -> Option<String> {
     None
 }
 
-/// Write an output. Its name comes from the program, so a link there can be a surprise.
-fn write_file(path: &Path, contents: impl AsRef<[u8]>) -> bool {
+/// Whether an output can have this name. It comes from the program, so a link there can be a
+/// surprise.
+fn is_no_link(output: &Path) -> bool {
     let link = "remove it. The output would go to the file that it leads to";
-    if let Err(reason) = project::refuse_link(path, link) {
-        refused(reason);
+    project::refuse_link(output, link).map_err(refused).is_ok()
+}
+
+fn write_file(path: &Path, contents: impl AsRef<[u8]>) -> bool {
+    if !is_no_link(path) {
         return false;
     }
     match fs::write(path, contents) {
@@ -996,8 +1000,11 @@ fn compile_files(
     let Some(bases) = output_bases(inputs, output_dir, format) else {
         return false;
     };
-    if !output_dir.is_none_or(create_dir) {
-        return false;
+    if let Some(dir) = output_dir {
+        let link = "name the folder that it leads to";
+        if project::refuse_link(dir, link).map_err(refused).is_err() || !create_dir(dir) {
+            return false;
+        }
     }
 
     let mut summary = Summary::new(inputs.len());
@@ -1335,6 +1342,11 @@ fn run_file(
 
 /// Execute a compiled program on a provider, print and save the result.
 fn run_on_provider(ui: Ui, path: &Path, res: &CompilationResult, request: &RunRequest) -> bool {
+    // Before the job, which can cost QPU time. The folder is there: it has the `.qasm` file.
+    let counts = path.with_extension("counts.json");
+    if !is_no_link(&counts) {
+        return false;
+    }
     let (name, shots) = (request.provider.name(), plural(request.shots, "shot"));
     if request.provider.is_hardware() {
         ui.status("Submitting", format!("to IBM Quantum hardware ({shots}). This uses the QPU time of your account, and queues can be long"));
@@ -1350,7 +1362,6 @@ fn run_on_provider(ui: Ui, path: &Path, res: &CompilationResult, request: &RunRe
     };
     out!("");
     print_execution(&result);
-    let counts = path.with_extension("counts.json");
     let json = serde_json::to_string_pretty(&result.raw).unwrap_or_default();
     if !write_file(&counts, json + "\n") {
         return false;

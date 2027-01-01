@@ -1,5 +1,7 @@
 //! `qclang new` and `qclang build` with the real binary: the files of a new project, where the output
 //! goes, and that nothing outside the project is ever written.
+mod common;
+use common::{file_link, folder_link};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -110,35 +112,6 @@ fn files(dir: &Path) -> Vec<String> {
     }
     found.sort();
     found
-}
-
-/// A link to a file. `false` if this computer does not let programs make one, as Windows without its
-/// developer mode. In CI it always works.
-fn file_link(target: &Path, link: &Path) -> bool {
-    #[cfg(windows)]
-    let made = std::os::windows::fs::symlink_file(target, link);
-    #[cfg(unix)]
-    let made = std::os::unix::fs::symlink(target, link);
-    if let Err(e) = &made {
-        assert!(std::env::var_os("CI").is_none(), "cannot make a link: {e}");
-        eprintln!("not tested, because this computer does not let programs make links: {e}");
-    }
-    made.is_ok()
-}
-
-/// A link to a folder. On Windows it is a junction, which every user can make.
-fn folder_link(target: &Path, link: &Path) {
-    #[cfg(windows)]
-    {
-        let made = Command::new("cmd")
-            .args(["/C", "mklink", "/J"])
-            .args([link, target])
-            .output()
-            .unwrap();
-        assert!(made.status.success(), "{made:?}");
-    }
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(target, link).unwrap();
 }
 
 // ----------------------------------------------------------------------- qclang new

@@ -25,7 +25,7 @@ Compiles each `.qc` file. Outputs are written next to the input, or into [`-o DI
 
 | Option | Description |
 |---|---|
-| `-o, --output <DIR>` | Output directory. It is always a directory, also for a single file |
+| `-o, --output <DIR>` | Output directory. It is always a directory, also for a single file, and [cannot be a link](configuration.md#files-written) |
 | `-f, --format <FMT>` | `qasm` (default) → `.qasm`; `json` → `.json` with stats, promises, warnings and QASM; `both` → both files; `qir` → `.qir.txt`, a dump of QCLang's internal IR (**not** QIR-Alliance QIR) |
 | `-s, --show` | Print the generated code to stdout, exactly as it is written to the file |
 | `-O, --optimize` | Enable [optimizations](../compiler/optimization.md) |
@@ -212,7 +212,7 @@ Compiles one file (optimizations **on** unless `--no-opt`), writes `<INPUT>.qasm
 
 An option that would have no effect is an error with exit status `2`, for example `--backend` with `local`, or `--shots` without `--provider`. Up to version 0.4.0, such options were ignored.
 
-Results are saved to `<INPUT>.counts.json`. In the bit strings, the first classical bit of the program is the [rightmost digit](../runtime/execution-model.md#bit-order). Setup for the Qiskit providers: [Execution on IBM Quantum](../runtime/ibm-quantum.md). They need Python: see [which one is used](configuration.md#which-python).
+Results are saved to `<INPUT>.counts.json`. If there is [a link](configuration.md#files-written) with this name, nothing is run or submitted. In the bit strings, the first classical bit of the program is the [rightmost digit](../runtime/execution-model.md#bit-order). Setup for the Qiskit providers: [Execution on IBM Quantum](../runtime/ibm-quantum.md). They need Python: see [which one is used](configuration.md#which-python).
 
 ## `job`
 

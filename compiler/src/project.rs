@@ -318,12 +318,18 @@ impl Output {
 const ONLY_HERE: &str = "remove it. `qclang build` only writes into the folder of the project";
 
 /// An error if there is a link at this path, also if it leads to nothing. An output that is
-/// written to a link goes to another place.
+/// written to a link goes to another place. Links further up in the path are fine.
 pub fn refuse_link(path: &Path, hint: &'static str) -> Result<(), Refused> {
-    match fs::symlink_metadata(path) {
+    // Without a `/` at the end: for `out/`, the system describes what the link `out` leads to.
+    let path: PathBuf = path.components().collect();
+    // `.` and `..` are folders, however somebody got there. Windows would answer for the whole path.
+    if path.file_name().is_none() {
+        return Ok(());
+    }
+    match fs::symlink_metadata(&path) {
         // On Windows, this includes junctions.
         Ok(kind) if kind.is_symlink() => {
-            let message = format!("`{}` is a link", plain(path).display());
+            let message = format!("`{}` is a link", plain(&path).display());
             Err((message, Some(hint)))
         }
         _ => Ok(()),
