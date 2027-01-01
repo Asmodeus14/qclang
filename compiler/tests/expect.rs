@@ -572,6 +572,82 @@ fn exactly_needs_a_function_that_fits_into_a_controlled_gate() {
 
 // ------------------------------------------------------------------- too large
 
+/// A function on 20 qubits that flips those with a 1.
+fn flip(bits: &str, promise: &str) -> String {
+    let ones = bits.bytes().enumerate().filter(|(_, bit)| *bit == b'1');
+    let gates: String = ones.map(|(i, _)| format!("X(q[{i}]); ")).collect();
+    format!("fn f(inout q: qreg[20]) {promise} {{ {gates}}}")
+}
+
+/// 20 digits that start with 1 are too long for an integer.
+#[test]
+fn twenty_qubits_need_no_ket() {
+    let zeros = "0".repeat(20);
+    for bits in ["10000000000000000000", "11111111111111111111"] {
+        for (given, expect) in [(zeros.as_str(), bits), (bits, zeros.as_str())] {
+            kept(&flip(bits, &format!("given {given} expect {expect}: 100%")));
+            kept(&flip(bits, &format!("given |{given}> expect |{expect}>")));
+        }
+        // A promise that is broken has the same error in both forms.
+        let broken = |promise: String| build(&flip(&zeros, &promise)).unwrap_err();
+        let errors = broken(format!("given {bits} expect {bits}: 50%, {zeros}: 50%"));
+        assert_eq!(errors.len(), 1);
+        assert!(errors[0].contains(bits), "{}", errors[0]);
+        let kets = broken(format!(
+            "given |{bits}> expect |{bits}>: 50%, |{zeros}>: 50%"
+        ));
+        assert_eq!(errors, kets);
+    }
+}
+
+/// The digits of qubits can be that long, but a number cannot.
+#[test]
+fn long_digits_are_no_numbers() {
+    let ones = "1".repeat(20);
+    let long = format!("integer literal '{ones}' is out of range for a 64-bit integer");
+    for promise in [
+        format!("given 0 expect 1: {ones}%"),
+        format!("given 0 expect {ones}|1>"),
+        format!("given 0 expect |1> + {ones}|0>"),
+        format!("given 0 expect ({ones} + i)|1>"),
+    ] {
+        fails(&gate(&promise, "X(q);"), &[&long]);
+    }
+    for body in [
+        format!("int a = {ones};"),
+        format!("int a = 1 + {ones} * 2;"),
+        format!("qreg r[{ones}] = |0>;"),
+        format!("for i in range(0, {ones}) {{ }}"),
+    ] {
+        fails(&gate("", &body), &[&long]);
+    }
+    // After any wrong size of a parameter, there is a second error about the `]`.
+    let size = build(&format!("fn g(a: qreg[{ones}]) {{ }}")).unwrap_err();
+    assert!(size[0].contains(&long), "{}", size.join("\n"));
+
+    let twos = "2".repeat(20);
+    let promise = format!("given 0 expect {twos}: 100%");
+    fails(&gate(&promise, "X(q);"), &[&twos, "is out of range"]);
+    let message = format!("Expected ':' and a percentage after '{ones}'");
+    let promise = format!("given 0 expect {ones}");
+    fails(&gate(&promise, "X(q);"), &[&message]);
+}
+
+/// Too many digits are the same mistake with and without a ket.
+#[test]
+fn more_digits_than_qubits() {
+    let ones = "1".repeat(21);
+    for digits in [ones.clone(), format!("|{ones}>")] {
+        fails(
+            &flip("", &format!("given {digits} expect same as input")),
+            &["The input has 21 digits, but 'f' takes 20 qubits"],
+        );
+        let promise = format!("given {} expect {digits}: 100%", "0".repeat(20));
+        let message = format!("'{ones}' has 21 digits, but the result of 'f' has 20 qubits");
+        fails(&flip("", &promise), &[&message]);
+    }
+}
+
 /// The user must hear about it, and must not be told that the promise was kept.
 #[track_caller]
 fn unchecked(functions: &str, reason: &str) {
@@ -604,7 +680,13 @@ fn a_promise_that_is_too_large_is_reported() {
     );
     kept(&f(11, "given 00000000001 expect 00000000001: 100%"));
     let zeros = "0".repeat(21);
-    for result in [format!("{}: 100%", zeros), format!("|{}>", zeros)] {
+    let ones = "1".repeat(21);
+    for result in [
+        format!("{}: 100%", zeros),
+        format!("|{}>", zeros),
+        format!("{}: 100%", ones),
+        format!("|{}>", ones),
+    ] {
         unchecked(
             &f(21, &format!("given {} expect {}", zeros, result)),
             "too large to simulate exactly",

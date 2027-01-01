@@ -432,7 +432,13 @@ fn read_source(path: &Path) -> Option<String> {
     None
 }
 
+/// Write an output. Its name comes from the program, so a link there can be a surprise.
 fn write_file(path: &Path, contents: impl AsRef<[u8]>) -> bool {
+    let link = "remove it. The output would go to the file that it leads to";
+    if let Err(reason) = project::refuse_link(path, link) {
+        refused(reason);
+        return false;
+    }
     match fs::write(path, contents) {
         Ok(()) => true,
         Err(e) => {
@@ -440,6 +446,11 @@ fn write_file(path: &Path, contents: impl AsRef<[u8]>) -> bool {
             false
         }
     }
+}
+
+fn refused((reason, why): project::Refused) {
+    error(reason);
+    why.iter().for_each(hint);
 }
 
 fn create_dir(dir: &Path) -> bool {
@@ -1220,10 +1231,6 @@ fn build_project(ui: Ui, optimize: bool, fail_on_unchecked: bool) -> Option<()> 
             return None;
         }
         Err(problem) => return wrong_project(problem),
-    };
-    let refused = |(reason, why): project::Refused| {
-        error(reason);
-        why.iter().for_each(hint);
     };
     let output = Output::clear(&project).map_err(refused).ok()?;
     let main = match project.main() {

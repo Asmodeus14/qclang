@@ -68,4 +68,6 @@ There, activate the environment first, or set `QCLANG_PYTHON=/path/to/venv/bin/p
 | `test --report` | `test_report.json` in the current directory |
 | `update` | replaces the program itself; the download is in a private temporary folder that is removed at the end |
 
+If there is a link with the name of an output, `compile`, `build`, `run` and `test --report` stop with an error and leave it alone. In version 0.5.1 and older, `compile`, `run` and `test --report` replace the file that it leads to.
+
 `*.qir.txt`, `*.counts.json` and `test_report.json` are listed in `.gitignore`.

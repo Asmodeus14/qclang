@@ -150,6 +150,33 @@ fn integer_overflow_is_an_error() {
 }
 
 #[test]
+fn digits_of_twenty_qubits_are_not_an_overflow() {
+    for (source, first) in [("10000000000000000000", 1), ("011111111111111111111", 0)] {
+        let (tokens, errors) = lex(source);
+        assert!(errors.is_empty(), "{errors:?}");
+        match &tokens[..] {
+            [(Token::LongBits(digits), 1, 1)] => {
+                assert_eq!((digits.bits.len(), digits.bits[0]), (source.len(), first));
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    // What fits is an integer, as it always was.
+    for (source, number) in [
+        ("1111111111111111111", 1_111_111_111_111_111_111),
+        ("00000000000000000001", 1),
+        ("9223372036854775807", i64::MAX),
+    ] {
+        assert_eq!(lex(source).0, [(Token::IntLiteral(number), 1, 1)]);
+    }
+    for source in ["9223372036854775808", "10000000000000000002"] {
+        let (tokens, errors) = lex(source);
+        assert!(tokens.is_empty(), "{tokens:?}");
+        assert!(errors[0].message.contains("out of range"));
+    }
+}
+
+#[test]
 fn unterminated_string_is_an_error() {
     let (_, errors) = lex("let s: string = \"abc");
     assert!(!errors.is_empty());

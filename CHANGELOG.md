@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`qclang build`** compiles the program of the project around the current folder, checks all its promises, and writes `target/<name>.qasm`. If the build fails, the output of an earlier one is removed, so that it does not look like the new one. Nothing outside the project is written, also if the project has links in it.
 - **`main`** in `qclang.toml` names that program. In 0.5.1, this key was an error.
 
+### Fixed
+- If there was a link with the name of an output, `compile`, `run` and `test --report` replaced the file that it leads to. Now this is an error, and nothing is written.
+- Promises with 20 digits that start with 1, such as `expect 11111111111111111111: 100%`, were an error, and only worked as `|11111111111111111111>`.
+
 ## [0.5.1] - 2026-12-31
 
 `--provider ibm` reports errors better, and does not submit circuits that IBM's devices reject. The language and the output of the compiler are the same as in 0.5.0.
