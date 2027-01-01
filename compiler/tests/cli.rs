@@ -823,10 +823,19 @@ fn colors_change_nothing_but_the_colors() {
         }
         plain
     };
+    // A program without `main` passes, and the last line then has the time, such as "in 0.01s".
+    let timeless = |text: String| match text.split_once(" file in ") {
+        Some((before, after)) => {
+            let after = after.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.');
+            format!("{before} file in {after}")
+        }
+        None => text,
+    };
     for path in broken_programs() {
         let file = path.to_str().unwrap();
-        let colored = qclang(&["check", "--color=always", file]);
-        assert_eq!(plain(stderr(&colored)), stderr(&qclang(&["check", file])));
+        let colored = plain(stderr(&qclang(&["check", "--color=always", file])));
+        let normal = stderr(&qclang(&["check", file]));
+        assert_eq!(timeless(colored), timeless(normal));
     }
 }
 
