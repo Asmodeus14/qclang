@@ -1,6 +1,6 @@
 # RFC: QCLang 1.0 as a standalone language
 
-**Status:** proposal of 29 December 2026. [Three points](#what-this-changes-in-earlier-plans) are decided: `pub`, the slices `q[a..b]`, and `qclang.toml` at the end of M2. The first part of [M2](#m2-projects-and-modules-v05) is in version 0.5.0: imports, `pub fn`, the first functions of `std`, and `qclang.toml` with two keys. After that came `qclang new` and `qclang build`. Nothing else on this page works yet, unless it says so. The version numbers are an order, not dates.
+**Status:** proposal of 29 December 2026. [Three points](#what-this-changes-in-earlier-plans) are decided: `pub`, the slices `q[a..b]`, and `qclang.toml` at the end of M2. The first part of [M2](#m2-projects-and-modules-v05) is in version 0.5.0: imports, `pub fn`, the first functions of `std`, and `qclang.toml` with two keys. Version 0.6.0 adds `qclang new` and `qclang build`. Nothing else on this page works yet, unless it says so. The version numbers are an order, not dates.
 
 QCLang started as a safer way to write circuits for Qiskit, with a playground to show it. This page plans what it should become: a language of its own, whose compiler tells you what it has checked and what it has not. It begins where [modules and the standard library](rfc-stdlib-and-modules.md) end, and it [changes some points](#what-this-changes-in-earlier-plans) of that plan.
 
@@ -252,6 +252,8 @@ Steps 1 and 2 belong to M2, 3 to M3, and 4 and 5 are the start of M4. None of th
 
 A milestone is finished when its list is, not at a date. If something in it turns out to be wrong, it moves out, and the page says so.
 
+M2 takes longer than planned here: version 0.6.0 still belongs to it. So M3 and what follows get higher numbers than in this table. The order stays.
+
 ### M2: projects and modules (v0.5)
 
 **What is in it**
@@ -260,7 +262,7 @@ A milestone is finished when its list is, not at a date. If something in it turn
 2. **`pub fn`** for functions that other files may call. This is done, in version 0.5.0. Everything else is private to its file, also for files of the same project. A `_` at the beginning of a name means nothing to the compiler. This is **decided**, and the other RFC has [the rules](rfc-stdlib-and-modules.md#which-name-means-what).
 3. **`std/`** inside the compiler: in the program, in the wheel and in WebAssembly, with [tier 1 of the library](rfc-stdlib-and-modules.md#two-tiers). It is there, with [two functions](../language/standard-library.md) so far.
 4. **Output files that do not overwrite each other.** This is done, in version 0.4.0. With several inputs, [the directories below their common one are kept](../cli/commands.md#several-files-in-one-directory): `qclang compile a/x.qc b/x.qc -o out` writes `out/a/x.qasm` and `out/b/x.qasm`. If two inputs would still give the same file, that is an error before anything is written. In 0.3.0, the second output replaced the first one without a message.
-5. **`qclang.toml`**, at the end, after 1 to 3 work without it. This is **decided:** a single file, a program that imports its own files, and `std` never need a manifest. The first part is in version 0.5.0: `name`, `version`, and [the folder of the project](#what-the-manifest-does-today). `main` came after it, with [`qclang new` and `qclang build`](#new-and-build).
+5. **`qclang.toml`**, at the end, after 1 to 3 work without it. This is **decided:** a single file, a program that imports its own files, and `std` never need a manifest. The first part is in version 0.5.0: `name`, `version`, and [the folder of the project](#what-the-manifest-does-today). `main` is in version 0.6.0, with [`qclang new` and `qclang build`](#new-and-build).
 6. **Four small decisions** about classical code, below.
 
 **The manifest** describes a project, and nothing that the source already says:
@@ -280,7 +282,7 @@ codes = { git = "https://example.org/codes.git", rev = "4f1c2ab…" }
 |---|---|
 | `name` | In 0.5.0, required |
 | `version` | In 0.5.0, optional |
-| `main` | On `master`. Only `qclang build` needs it |
+| `main` | In 0.6.0. Only `qclang build` needs it |
 | `[dependencies]` | Planned, together with `qclang fetch`. Until then an error: "not supported yet" |
 
 #### What the manifest does today
@@ -296,7 +298,7 @@ codes = { git = "https://example.org/codes.git", rev = "4f1c2ab…" }
 
 #### `new` and `build`
 
-[`qclang new`](../cli/commands.md#new) and [`qclang build`](../cli/commands.md#build) are on `master`. These points are **decided** since 1 January 2027:
+[`qclang new`](../cli/commands.md#new) and [`qclang build`](../cli/commands.md#build) are in version 0.6.0. These points are **decided** since 1 January 2027:
 
 * **`build` needs `main`.** Without it, there is an error and no guess, because a project can also be only a library.
 * **The output is `target/<name>.qasm`.** `target` is no key of the manifest, and `build` does not follow a link there. Otherwise, a project from somebody else could choose which file is replaced.

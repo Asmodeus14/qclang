@@ -2,8 +2,8 @@ cff-version: 1.2.0
 message: "If you use QCLang in your work, please cite it using this metadata."
 type: software
 title: "QCLang"
-version: "0.5.1"
-date-released: "2026-12-31"
+version: "0.6.0"
+date-released: "2027-01-02"
 license: Apache-2.0
 repository-code: "https://github.com/Asmodeus14/qclang"
 url: "https://asmodeus14.github.io/qclang/"

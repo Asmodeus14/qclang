@@ -208,42 +208,44 @@ jobs:
               sudo mv qclang /usr/local/bin/
               ```
 
+            To run programs with Qiskit's simulators, use `pip install "qclang[qiskit]"`. It needs Python 3.10 or newer.
+
             `qclang --version` shows whether it works. For other systems, [build from source](https://github.com/Asmodeus14/qclang/blob/${{ github.ref_name }}/docs/getting-started/installation.md).
 
-            ## New in 0.5.1
+            ## New in 0.6.0
 
-            A small release for `qclang run --provider ibm`, which is **still untested on real IBM Quantum hardware**. The changes to it are tested with a stand-in for IBM's SDK. The simulators `qiskit-sim` and `ibm-fake` are tested with the real `qiskit-ibm-runtime` 0.45.1, 0.50.0 and 0.53.0.
+            **Projects.** Two new commands make a project, and compile and check it:
 
-            * **`--max-execution-time <SECONDS>`** lets IBM cancel a job after this much QPU time. The time in the queue does not count.
-            * **An `if` that IBM's devices do not support is an error.** With `--provider ibm`, a circuit with an `if` inside another `if`, or with a measurement or a reset inside an `if`, is not submitted. `local` and `ibm-fake` still run it.
-            * **Clearer errors.** A failed job shows the reason that IBM gives. If the connection breaks while `run` waits, the error says how to get the result later.
-            * **`QISKIT_IBM_INSTANCE` now works with a saved account.** Check its value: it decides which instance runs the job and pays for it.
-            * **Account IDs stay out of messages.** The CRN of an instance is shown as `crn:***`.
-            * **Documentation.** The link on PyPI leads to the documentation site, and two mistakes are corrected.
+            ```bash
+            qclang new bell
+            cd bell
+            qclang build
+            ```
 
-            The language and the output of the compiler are the same as in 0.5.0. To update, use `pip install --upgrade qclang`, or `qclang update --latest` for the program from this page.
+            * **`qclang new`** writes a `qclang.toml`, a first program with a promise, and a `.gitignore`. The folder has to be new or empty.
+            * **`qclang build`** compiles the program of the project, checks all its promises, and writes `target/bell.qasm`. It works in every folder of the project. If the build fails, the output of an earlier one is removed.
+            * **`main`** in `qclang.toml` names that program. See [Projects](https://github.com/Asmodeus14/qclang/blob/${{ github.ref_name }}/docs/language/modules.md#projects-with-several-folders).
 
-            `pip install "qclang[qiskit]"` needs Python 3.10 or newer. `qiskit-ibm-runtime` 0.53.0 needs Python 3.11 or newer, so with Python 3.10, pip installs an older version of it.
+            **Fixed**
 
-            ## New in 0.5.0
+            * If there was a link with the name of an output, `compile`, `run` and `test --report` replaced the file that it leads to. Now this is an error, and nothing is written.
+            * Promises with 20 digits that start with 1, such as `expect 11111111111111111111: 100%`, were an error.
 
-            * **Programs with several files.** `import "lib/adders.qc";` makes the functions of another file available as `adders::half(a, b);`. Only functions with `pub fn` can be called from other files. See [Modules](https://github.com/Asmodeus14/qclang/blob/${{ github.ref_name }}/docs/language/modules.md).
-            * **A library, `std`**, inside the program. It starts with `states::ghz3` and `gates::ccz`. See [the library](https://github.com/Asmodeus14/qclang/blob/${{ github.ref_name }}/docs/language/standard-library.md).
-            * **`qclang.toml`** describes a project with a `name` and optionally a `version`. Its programs can import files from every folder of the project.
-            * **`&&` and `||`** skip the right side if the left side already decides the result.
-            * **The gate `U(theta, phi, lambda, q)`** is every gate on one qubit. In the output it is `p`, `ry` and `p`, and counts as three gates.
-            * **Fixed: some loops that depend on a measurement compiled to a wrong circuit** without an error, such as `while (measure(q[i]) == 1) { i += 1; }`. They are errors now.
+            To update, use `pip install --upgrade qclang`, or `qclang update --latest` for the program from this page.
 
-            ## Coming from 0.4.1
+            ## Coming from 0.5.1
 
-            Programs do not have to change, with these exceptions. The output of all others is the same.
+            Programs do not have to change, and the OpenQASM output is the same. Two things that worked before are an error now:
 
-            * **Loops that depend on a measurement.** A gate or a measurement in the condition of such a loop is an error. A variable that is assigned in a condition or range in such a loop depends on the measurement afterwards. New: such a loop can call functions without qubits.
-            * **`qclang.toml`.** A mistake in this file stops every program in its folder and below. 0.4.1 ignored the file.
-            * **Files without `main`** pass `qclang check` and `qclang test`. `compile` and `run` still need a `main`.
+            * **A link with the name of an output,** for `compile`, `run` and `test --report`. Delete the link, or use `compile -o` with another folder.
+            * **A link as the folder after `compile -o`.** Name the folder that it leads to.
+
+            If other people use your project with 0.5.0 or 0.5.1, leave `main` out of `qclang.toml`. It is an error there.
 
             ## Coming from an older version
 
+            * **From 0.5.0:** `QISKIT_IBM_INSTANCE` now works with a saved IBM account. Check its value: it decides which instance runs the job and pays for it.
+            * **From 0.4.1:** some loops that depend on a measurement compiled to a wrong circuit, and are errors now. A mistake in a `qclang.toml` stops every program in its folder and below; 0.4.1 ignored the file. Files without `main` pass `qclang check` and `qclang test`.
             * **From 0.4.0:** `qclang update --latest` and `--tag` need `--yes` in a script. Options that would do nothing are an error, such as `qclang run` with `--shots` but without `--provider`.
             * **From 0.3.0: the output has a register for each variable**, instead of one `q` and one `c`. In Python, replace `result[0].data.c` with `result[0].join_data()`. If a program has a variable `c` next to other measured variables, `data.c` gives no error, but holds only the bits of that variable. `qclang compile -o DIR` also keeps the directories of programs from different directories.
             * **From 0.2.1:** it wrote OpenQASM 2.0. Read what changed in 0.3.0 too.
@@ -251,6 +253,7 @@ jobs:
             ## What it does
 
             * **Promises.** Write `given 00 expect |00> + |11>` next to a function. The compiler simulates the function exactly on every build, and stops with the expected and the actual result if they differ. This also finds wrong phases, which percentages do not show. It works up to 20 qubits; anything larger gets a warning and is not checked. See [Promises](https://github.com/Asmodeus14/qclang/blob/${{ github.ref_name }}/docs/language/promises.md).
+            * **Programs with several files,** with `import` and `pub fn`, and a small library called `std`. See [Modules](https://github.com/Asmodeus14/qclang/blob/${{ github.ref_name }}/docs/language/modules.md).
             * **OpenQASM 3.** `qclang compile program.qc` writes OpenQASM 3, which Qiskit and other tools can read.
             * **Qubit safety.** Copying a qubit, using it after its measurement and passing it twice to one gate are compile errors.
 
@@ -260,6 +263,6 @@ jobs:
 
             * **Comparison with Guppy and Q#.** In a test with 20 real quantum bugs, chosen before any of them was tried, QCLang caught 19. Guppy and Q# caught all 20, so QCLang did not reach the pass mark that we had set. It needed 38 lines of tests, against 103 and 136, but its programs were longer. Two things were fixed afterwards: the missed bug (B01) is a compile error now, and a misleading hint (B12) is corrected. The score stays 19. See the [full results](https://github.com/Asmodeus14/qclang/blob/${{ github.ref_name }}/benchmarks/stage3/RESULTS.md).
             * **IBM hardware is untested.** `qclang run --provider ibm` has never been tried on the live IBM Quantum service. The simulators `local`, `qiskit-sim` and `ibm-fake` work.
-            * **Not in 0.5.1:** the constant `PI`, the remainder `%`, the gates `CU`, `U1`, `U2` and `U3`, importing a `struct` or a `type`, and `main` and `[dependencies]` in `qclang.toml`.
+            * **Not in 0.6.0:** the constant `PI`, the remainder `%`, the gates `CU`, `U1`, `U2` and `U3`, importing a `struct` or a `type`, `[dependencies]` in `qclang.toml`, and `check`, `test` and `run` for a whole project.
 
             The [changelog](https://github.com/Asmodeus14/qclang/blob/${{ github.ref_name }}/CHANGELOG.md) lists every change.
