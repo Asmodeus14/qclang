@@ -30,5 +30,5 @@
 <text x="16" y="512" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  </tspan><tspan fill="#56d4dd" font-weight="bold">-h</tspan><tspan fill="#d7dde5">, </tspan><tspan fill="#56d4dd" font-weight="bold">--help</tspan><tspan fill="#d7dde5">          Print help</tspan></text>
 <text x="16" y="530" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">  </tspan><tspan fill="#56d4dd" font-weight="bold">-V</tspan><tspan fill="#d7dde5">, </tspan><tspan fill="#56d4dd" font-weight="bold">--version</tspan><tspan fill="#d7dde5">       Print version</tspan></text>
 <text x="16" y="566" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">Run `qclang help &lt;COMMAND&gt;` for the options of a command.</tspan></text>
-<text x="16" y="610" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="10.5" fill="#7f8794">exit status 0 · Captured from qclang 0.5.1 (commit a6f4311) on Windows 11 by script/docs/capture_cli.py</text>
+<text x="16" y="610" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" font-size="10.5" fill="#7f8794">exit status 0 · Captured from qclang 0.6.0 (commit dee6e54) on Windows 11 by script/docs/capture_cli.py</text>
 </svg>
