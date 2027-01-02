@@ -1,6 +1,6 @@
 # Implementation status
 
-Last checked on 2026-12-31 against `master` (version 0.5.1). A feature is marked **Implemented** only if it is lowered correctly end-to-end *and* covered by tests.
+Last checked on 2027-01-02 against `master` (version 0.6.0). A feature is marked **Implemented** only if it is lowered correctly end-to-end *and* covered by tests.
 
 Legend: **Implemented** · **Partially implemented** · **Experimental** · **Planned** · **Not implemented**
 
