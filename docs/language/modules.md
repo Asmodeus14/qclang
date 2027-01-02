@@ -113,7 +113,7 @@ main = "app/main.qc"
 | `version` | no | three numbers without zeros in front of them, such as `0.1.0` or `1.12.3` |
 | `main` | for `qclang build` | the program of the project, as a path from the folder of `qclang.toml`. It has `/` between folders, no `.` or `..`, and ends in `.qc` |
 
-There are two commands for projects: [`qclang new`](../cli/commands.md#new) makes one, and [`qclang build`](../cli/commands.md#build) compiles its `main`. These commands and the key `main` are on `master`, and not in version 0.5.1 yet, where `main` is an error. A project without `main` is fine for all other commands.
+There are two commands for projects: [`qclang new`](../cli/commands.md#new) makes one, and [`qclang build`](../cli/commands.md#build) compiles its `main`. These commands and the key `main` need version 0.6.0 or newer. In 0.5.0 and 0.5.1, `main` is an error. A project without `main` is fine for all other commands.
 
 You do not need this file for a single program, for `std`, or for imports from the folder of the program and below.
 

@@ -5,7 +5,17 @@ All notable changes to the **QCLang** project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.6.0] - 2027-01-02
+
+`qclang new` makes a project, and `qclang build` compiles and checks it. `compile`, `run` and `test --report` do not replace the file behind a link anymore.
+
+### Coming from 0.5.1
+Programs do not have to change, and the OpenQASM output is the same. Two things that worked before are an error now:
+
+- **A link with the name of an output,** for `compile`, `run` and `test --report`. Delete the link, or use `compile -o` with another folder.
+- **A link as the folder after `compile -o`.** Name the folder that it leads to.
+
+If other people use your project with 0.5.0 or 0.5.1, leave `main` out of `qclang.toml`. It is an error there.
 
 ### Added
 - **`qclang new <PATH>`** makes a project with `qclang.toml`, a first program with a promise, and a `.gitignore`. The folder has to be new or empty.
@@ -19,6 +29,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - If there was a link with the name of an output, `compile`, `run` and `test --report` replaced the file that it leads to. Now this is an error, and nothing is written. `run --provider` notices it before the program is run or submitted.
 - Promises with 20 digits that start with 1, such as `expect 11111111111111111111: 100%`, were an error, and only worked as `|11111111111111111111>`.
+
+### Not in this version
+- `[dependencies]` in `qclang.toml`, and `qclang fetch`.
+- `check`, `test` and `run` for a whole project. They need the name of a file or a folder.
+- The constant `PI` and the remainder `%`.
+- The gates `CU`, `U1`, `U2` and `U3`. `P(λ, q)` is the same as `U1`, and `U` can replace `U2` and `U3`.
+- Importing a `struct` or a `type` from another file. Only functions can be imported.
 
 ## [0.5.1] - 2026-12-31
 

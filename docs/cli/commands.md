@@ -108,7 +108,7 @@ A broken promise is an error too, with the expected and the actual result:
 qclang new <PATH> [--name <NAME>]
 ```
 
-Makes a [project](../language/modules.md#projects-with-several-folders) that works as it is. This command is on `master`, and not in version 0.5.1 yet. `qclang new bell` writes three files:
+Makes a [project](../language/modules.md#projects-with-several-folders) that works as it is. This command needs version 0.6.0 or newer. `qclang new bell` writes three files:
 
 * `bell/qclang.toml` describes the project:
 
@@ -156,7 +156,7 @@ Makes a [project](../language/modules.md#projects-with-several-folders) that wor
 qclang build [-O] [--fail-on-unchecked]
 ```
 
-Compiles the program that `main` in [`qclang.toml`](../language/modules.md#projects-with-several-folders) names, and checks its promises. This command is on `master`, and not in version 0.5.1 yet.
+Compiles the program that `main` in [`qclang.toml`](../language/modules.md#projects-with-several-folders) names, and checks its promises. This command needs version 0.6.0 or newer.
 
 ```text
     Compiled src/main.qc -> target/bell.qasm

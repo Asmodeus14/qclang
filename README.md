@@ -148,7 +148,7 @@ This table describes version 0.6.0.
 | Classical code | Runs at compile time: arithmetic, loops, constant `if`. `&&` and `\|\|` skip the right side if the left side decides |
 | `if`/`else` on a measurement result | Implemented as a real OpenQASM 3 `if`; tests one bit at a time |
 | Functions | Implemented by inlining; recursion is an error. `inout` parameters leave a qubit with the caller |
-| Several files | [`import`, `pub fn` and `qclang.toml`](docs/language/modules.md) are implemented. The [library `std`](docs/language/standard-library.md) has two functions so far |
+| Several files | [`import`, `pub fn` and `qclang.toml`](docs/language/modules.md) are implemented. [`qclang new`](docs/cli/commands.md#new) makes a project, and [`qclang build`](docs/cli/commands.md#build) compiles it. The [library `std`](docs/language/standard-library.md) has two functions so far |
 | Gates | `H X Y Z S T Sdg Tdg SX P RX RY RZ CNOT CY CZ CH CP CRX CRY CRZ SWAP CCX CSWAP`, and [`U`](docs/language/quantum-operations.md#u-every-gate-on-one-qubit) for every gate on one qubit. There is no constant `PI` yet |
 | OpenQASM 3 output | Implemented; checked with Qiskit through `qiskit-qasm3-import` |
 | Simulators and noisy IBM device models | Implemented (`qclang run --provider local\|qiskit-sim\|ibm-fake`) |
